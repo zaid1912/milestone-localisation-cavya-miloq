@@ -1,0 +1,20 @@
+export type StyleGuideData = {
+  user_id: string;
+  fileUrl: string;
+  file_name: string;
+  file_type: string;
+  source_language: string;
+  target_languages: string[];
+  document_type: string;
+  client: string;
+  target_audience: string;
+  generated_text: string;
+  input_tokens: number;
+  output_tokens: number;
+  style_guide_id?: string;
+  thread_id?: string;
+  is_multiple_files?: boolean;
+  file_count?: number;
+  ai_provider: string;
+  total_file_size: number;
+};

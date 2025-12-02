@@ -1,0 +1,933 @@
+import Anthropic from "@anthropic-ai/sdk";
+import { SupabaseClient } from "@supabase/supabase-js";
+import filterDocTypesFromPrompt from "./glossary/filterDocTypesFromPrompt";
+import { getActiveModel } from "@/utils/modelLoader";
+import OpenAI from "openai";
+import { getAllDocDescriptions } from "./actions/doctype-actions";
+import { customLog } from "@/utils/customlog";
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { GoogleGenerativeAI } = require("@google/generative-ai");
+
+const MODEL = await getActiveModel();
+
+const anthropic = new Anthropic({
+  apiKey: process.env.NEXT_PUBLIC_ANTHROPIC_API_KEY!,
+});
+
+export async function fetchPromptFromDB(
+  supabase: SupabaseClient,
+  keyName: string
+) {
+  const { data, error } = await supabase
+    .from("prompt")
+    .select("prompt_text,preprompt_text,ai_summary")
+    .eq("key_name", keyName)
+    .single();
+  if (error) throw error;
+  return data;
+}
+
+export function processPromptTemplate(
+  preprompt_text: string,
+  prompt_text: string,
+  variables: Record<string, string>,
+  document_type_description?: string
+): string {
+  let combinedText;
+  if (preprompt_text) {
+    combinedText = `${preprompt_text}\n${prompt_text}`;
+  } else {
+    combinedText = prompt_text;
+  }
+  if (document_type_description) {
+    combinedText = filterDocTypesFromPrompt(
+      document_type_description,
+      combinedText
+    );
+  }
+  return Object.keys(variables).reduce((result, key) => {
+    return result.replace(`\${${key}}`, variables[key]);
+  }, combinedText);
+}
+
+export async function generateCompletion(
+  model: string,
+  maxTokens: number,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  messages: any[],
+  temperature = 0.2,
+  systemPrompt: string
+) {
+  console.log("Generating completion with model:", model);
+  // console.log("System prompt:", systemPrompt);
+  // console.log("Messages:", messages);
+  console.log("Max tokens:", maxTokens);
+  console.log("Temperature:", temperature);
+  return await anthropic.messages.create({
+    model,
+    system: systemPrompt,
+    max_tokens: maxTokens,
+    messages,
+    temperature: temperature,
+  });
+}
+
+const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY!);
+
+async function uploadFileToGemini(fileBlob: Blob, apiKey: string) {
+  const formData = new FormData();
+  formData.append("file", fileBlob);
+
+  const uploadResponse = await fetch(
+    `https://generativelanguage.googleapis.com/upload/v1beta/files?key=${apiKey}`,
+    {
+      method: "POST",
+      body: formData,
+    }
+  );
+
+  if (!uploadResponse.ok) {
+    throw new Error(`File upload failed: ${uploadResponse.statusText}`);
+  }
+
+  return uploadResponse.json();
+}
+
+// Helper function to get file status
+async function getFileStatus(fileName: string, apiKey: string) {
+  const response = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/${fileName}?key=${apiKey}`,
+    {
+      method: "GET",
+    }
+  );
+
+  if (!response.ok) {
+    throw new Error(`Failed to get file status: ${response.statusText}`);
+  }
+
+  return response.json();
+}
+
+// Helper function to delete file
+async function deleteFile(fileName: string, apiKey: string) {
+  const response = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/${fileName}?key=${apiKey}`,
+    {
+      method: "DELETE",
+    }
+  );
+
+  if (!response.ok) {
+    console.warn(`Failed to delete file: ${response.statusText}`);
+  }
+
+  return response.ok;
+}
+
+export async function generateGeminiCompletion(
+  modelName: string,
+  content: string,
+  systemPrompt: string,
+  userPrompt: string,
+  maxTokens: number = 4000,
+  temperature: number = 0.2,
+  isDocument: boolean = false
+) {
+  console.log("TEMPERATURE", temperature);
+  const model = genAI.getGenerativeModel({
+    model: modelName,
+    generationConfig: {
+      maxOutputTokens: maxTokens,
+      temperature,
+    },
+    systemInstruction: systemPrompt,
+  });
+
+  let result;
+
+  if (isDocument) {
+    // For PDF documents, use the File API for large files
+    try {
+      console.log("Processing PDF with File API...");
+
+      // Fetch the PDF from the URL
+      const response = await fetch(content);
+      if (!response.ok) {
+        throw new Error(`Failed to fetch PDF: ${response.statusText}`);
+      }
+
+      const arrayBuffer = await response.arrayBuffer();
+      const fileBlob = new Blob([arrayBuffer], { type: "application/pdf" });
+
+      // Check file size - use File API for files larger than 20MB
+      const fileSizeInMB = fileBlob.size / (1024 * 1024);
+      console.log(`PDF file size: ${fileSizeInMB.toFixed(2)} MB`);
+
+      if (fileSizeInMB > 20) {
+        // Use File API for large files
+        console.log("Using File API for large PDF...");
+
+        const uploadedFile = await uploadFileToGemini(
+          fileBlob,
+          process.env.GEMINI_API_KEY!
+        );
+        console.log(`Uploaded file: ${uploadedFile.file.name}`);
+
+        // Wait for the file to be processed
+        let fileStatus = await getFileStatus(
+          uploadedFile.file.name,
+          process.env.GEMINI_API_KEY!
+        );
+        let retryCount = 0;
+        const maxRetries = 60; // 5 minutes max wait time
+
+        while (fileStatus.state === "PROCESSING" && retryCount < maxRetries) {
+          console.log(
+            `File processing status: ${fileStatus.state} (${
+              retryCount + 1
+            }/${maxRetries})`
+          );
+          await new Promise((resolve) => setTimeout(resolve, 5000)); // Wait 5 seconds
+          fileStatus = await getFileStatus(
+            uploadedFile.file.name,
+            process.env.GEMINI_API_KEY!
+          );
+          retryCount++;
+        }
+
+        if (fileStatus.state === "FAILED") {
+          throw new Error("File processing failed");
+        }
+
+        if (fileStatus.state === "PROCESSING") {
+          throw new Error(
+            "File processing timeout - file is still being processed"
+          );
+        }
+
+        console.log(`File processed successfully: ${fileStatus.state}`);
+
+        // Generate content using the uploaded file
+        const fileUri = fileStatus.uri;
+        const fileMimeType = fileStatus.mimeType;
+
+        if (fileUri && fileMimeType) {
+          result = await model.generateContent([
+            {
+              text: userPrompt,
+            },
+            {
+              fileData: {
+                fileUri: fileUri,
+                mimeType: fileMimeType,
+              },
+            },
+          ]);
+        } else {
+          throw new Error("File URI or MIME type not available");
+        }
+
+        // Clean up - delete the uploaded file after processing
+        try {
+          await deleteFile(uploadedFile.file.name, process.env.GEMINI_API_KEY!);
+          console.log(`Cleaned up uploaded file: ${uploadedFile.file.name}`);
+        } catch (cleanupError) {
+          console.warn("Failed to cleanup uploaded file:", cleanupError);
+          // Don't throw here as the main operation succeeded
+        }
+      } else {
+        // Use inline data for smaller files (< 20MB)
+        console.log("Using inline data for smaller PDF...");
+
+        const filePart = {
+          inlineData: {
+            data: Buffer.from(arrayBuffer).toString("base64"),
+            mimeType: "application/pdf",
+          },
+        };
+
+        result = await model.generateContent([filePart, { text: userPrompt }]);
+      }
+    } catch (error) {
+      console.error("Error processing PDF:", error);
+      throw new Error(
+        `PDF processing failed: ${
+          error instanceof Error ? error.message : String(error)
+        }`
+      );
+    }
+  } else {
+    // For text content
+    const prompt = `${userPrompt}\n\nContent to analyze:\n${content}`;
+    result = await model.generateContent([{ text: prompt }]);
+    console.log("Gemini text result generated successfully");
+  }
+
+  const response = await result.response;
+  const text = response.text();
+
+  // Get usage info
+  const usageMetadata = response.usageMetadata;
+
+  return {
+    content: [{ text }],
+    usage: {
+      input_tokens: usageMetadata?.promptTokenCount || 0,
+      output_tokens: usageMetadata?.candidatesTokenCount || 0,
+    },
+  };
+}
+
+async function waitForFileProcessing(
+  fileName: string,
+  apiKey: string,
+  maxRetries: number = 60
+) {
+  let fileStatus = await getFileStatus(fileName, apiKey);
+  let retryCount = 0;
+
+  while (fileStatus.state === "PROCESSING" && retryCount < maxRetries) {
+    console.log(
+      `File processing status: ${fileStatus.state} (${
+        retryCount + 1
+      }/${maxRetries})`
+    );
+    await new Promise((resolve) => setTimeout(resolve, 5000)); // Wait 5 seconds
+    fileStatus = await getFileStatus(fileName, apiKey);
+    retryCount++;
+  }
+
+  if (fileStatus.state === "FAILED") {
+    throw new Error("File processing failed");
+  }
+
+  if (fileStatus.state === "PROCESSING") {
+    throw new Error("File processing timeout - file is still being processed");
+  }
+
+  return fileStatus;
+}
+
+export async function generateGeminiCompletionForMultipleFiles(
+  modelName: string,
+  textContent: string,
+  pdfUrls: string[],
+  systemPrompt: string,
+  userPrompt: string,
+  maxTokens: number = 4000,
+  temperature: number = 0.2
+) {
+  const model = genAI.getGenerativeModel({
+    model: modelName,
+    generationConfig: {
+      maxOutputTokens: maxTokens,
+      temperature,
+    },
+    systemInstruction: systemPrompt,
+  });
+
+  const contentParts = [];
+  const uploadedFiles = []; // Track uploaded files for cleanup
+  let totalPdfSize = 0;
+  const LARGE_FILE_THRESHOLD = 20 * 1024 * 1024; // 20MB
+  const MAX_INLINE_TOTAL_SIZE = 100 * 1024 * 1024; // 100MB total for inline
+
+  try {
+    // First, check all PDF file sizes
+    const pdfFileInfos = [];
+
+    if (pdfUrls.length > 0) {
+      console.log(`Processing ${pdfUrls.length} PDF files...`);
+
+      for (let i = 0; i < pdfUrls.length; i++) {
+        const pdfUrl = pdfUrls[i];
+        try {
+          console.log(
+            `Fetching PDF ${i + 1}/${pdfUrls.length} from URL: ${pdfUrl}`
+          );
+          const response = await fetch(pdfUrl);
+
+          if (!response.ok) {
+            throw new Error(
+              `Failed to fetch PDF: ${response.status} ${response.statusText}`
+            );
+          }
+
+          const arrayBuffer = await response.arrayBuffer();
+          const fileSize = arrayBuffer.byteLength;
+          totalPdfSize += fileSize;
+
+          console.log(
+            `PDF ${i + 1} fetched successfully, size: ${(
+              fileSize /
+              (1024 * 1024)
+            ).toFixed(2)} MB`
+          );
+
+          pdfFileInfos.push({
+            url: pdfUrl,
+            arrayBuffer,
+            size: fileSize,
+            index: i,
+          });
+        } catch (error) {
+          console.error(`Error fetching PDF ${i + 1} from ${pdfUrl}:`, error);
+          throw new Error(
+            `Failed to fetch PDF ${i + 1}: ${
+              error instanceof Error ? error.message : String(error)
+            }`
+          );
+        }
+      }
+    }
+
+    console.log(
+      `Total PDF size: ${(totalPdfSize / (1024 * 1024)).toFixed(2)} MB`
+    );
+
+    // Decide processing strategy based on file sizes and count
+    const shouldUseFileAPI =
+      pdfFileInfos.some((info) => info.size > LARGE_FILE_THRESHOLD) ||
+      totalPdfSize > MAX_INLINE_TOTAL_SIZE ||
+      pdfUrls.length > 5; // Use File API for many files to avoid hitting limits
+
+    if (shouldUseFileAPI && pdfFileInfos.length > 0) {
+      console.log("Using File API for PDF processing...");
+
+      // Process PDFs using File API
+      for (const pdfInfo of pdfFileInfos) {
+        try {
+          const fileBlob = new Blob([pdfInfo.arrayBuffer], {
+            type: "application/pdf",
+          });
+          // const displayName = `pdf-${pdfInfo.index + 1}`;
+
+          console.log(
+            `Uploading PDF ${pdfInfo.index + 1} to Gemini File API...`
+          );
+          const uploadedFile = await uploadFileToGemini(
+            fileBlob,
+            process.env.GEMINI_API_KEY!
+            // displayName
+          );
+
+          console.log(`Uploaded file: ${uploadedFile.file.name}`);
+          uploadedFiles.push(uploadedFile.file.name);
+
+          // Wait for processing
+          const fileStatus = await waitForFileProcessing(
+            uploadedFile.file.name,
+            process.env.GEMINI_API_KEY!
+          );
+          console.log(`File processed successfully: ${fileStatus.state}`);
+
+          // Add to content parts
+          if (fileStatus.uri && fileStatus.mimeType) {
+            contentParts.push({
+              fileData: {
+                fileUri: fileStatus.uri,
+                mimeType: fileStatus.mimeType,
+              },
+            });
+          } else {
+            throw new Error("File URI or MIME type not available");
+          }
+        } catch (error) {
+          console.error(`Error processing PDF ${pdfInfo.index + 1}:`, error);
+          throw new Error(
+            `Failed to process PDF ${pdfInfo.index + 1}: ${
+              error instanceof Error ? error.message : String(error)
+            }`
+          );
+        }
+      }
+    } else if (pdfFileInfos.length > 0) {
+      console.log("Using inline data for PDF processing...");
+
+      // Process PDFs using inline data
+      for (const pdfInfo of pdfFileInfos) {
+        const filePart = {
+          inlineData: {
+            data: Buffer.from(pdfInfo.arrayBuffer).toString("base64"),
+            mimeType: "application/pdf",
+          },
+        };
+
+        contentParts.push(filePart);
+        console.log(
+          `PDF ${
+            pdfInfo.index + 1
+          } processed successfully and added to contentParts`
+        );
+      }
+    }
+
+    // Add text content if available
+    if (textContent && textContent.trim()) {
+      contentParts.push({
+        text: `TEXT FILE CONTENT TO ANALYZE:\n\n${textContent}`,
+      });
+      console.log(`Text content added to contentParts`);
+    }
+
+    // Add the main prompt
+    contentParts.push({
+      text: userPrompt,
+    });
+
+    console.log(
+      `Total contentParts: ${contentParts.length}, PDFs processed: ${pdfFileInfos.length}`
+    );
+
+    // Generate content
+    let result;
+    try {
+      result = await model.generateContent(contentParts);
+    } catch (error) {
+      console.error("Error with Gemini generation:", error);
+
+      // Enhanced fallback logic
+      if (textContent && textContent.trim()) {
+        console.log(
+          "Falling back to text-only generation due to PDF processing issues"
+        );
+        const fallbackPrompt = `${userPrompt}\n\nContent to analyze:\n${textContent}`;
+        result = await model.generateContent([{ text: fallbackPrompt }]);
+      } else {
+        // If no text content and PDF processing failed, provide more specific error
+        const errorMessage =
+          error instanceof Error ? error.message : String(error);
+        throw new Error(
+          `PDF processing failed and no text content available for fallback: ${errorMessage}`
+        );
+      }
+    }
+
+    const response = await result.response;
+    const text = response.text();
+
+    // Get usage info
+    const usageMetadata = response.usageMetadata;
+
+    return {
+      content: [{ text }],
+      usage: {
+        input_tokens: usageMetadata?.promptTokenCount || 0,
+        output_tokens: usageMetadata?.candidatesTokenCount || 0,
+      },
+    };
+  } catch (error) {
+    console.error("Error in generateGeminiCompletionForMultipleFiles:", error);
+    throw error;
+  } finally {
+    // Cleanup uploaded files
+    if (uploadedFiles.length > 0) {
+      console.log(`Cleaning up ${uploadedFiles.length} uploaded files...`);
+      for (const fileName of uploadedFiles) {
+        try {
+          await deleteFile(fileName, process.env.GEMINI_API_KEY!);
+          console.log(`Cleaned up uploaded file: ${fileName}`);
+        } catch (cleanupError) {
+          console.warn(
+            `Failed to cleanup uploaded file: ${fileName}`,
+            cleanupError
+          );
+        }
+      }
+    }
+  }
+}
+
+export function buildSystemPrompt(
+  styleGuideDefinition: {
+    prompt_text: string;
+    preprompt_text: string;
+    ai_summary: string;
+  },
+  styleGuideTemplate: {
+    prompt_text: string;
+    preprompt_text: string;
+    ai_summary: string;
+  },
+  styleGuidePrompt: { prompt_text: string } | undefined
+) {
+  let systemPrompt =
+    "You are a Style Guide Assistant that helps users understand and apply style guides.";
+
+  // Add the AI summary from style guide definition if available
+  if (styleGuideDefinition?.ai_summary) {
+    systemPrompt += `\n\n${styleGuideDefinition.ai_summary}`;
+  }
+
+  // Add the prompt text from style guide template if available
+  if (styleGuideTemplate?.prompt_text) {
+    systemPrompt += `\n\n${styleGuideTemplate.prompt_text}`;
+  }
+  if (styleGuidePrompt?.prompt_text) {
+    systemPrompt += `\n\n${styleGuidePrompt.prompt_text}`;
+  }
+
+  return systemPrompt;
+}
+
+export async function updateGlossaryAssistant(
+  supabase: SupabaseClient,
+  instructions: string,
+  model: string
+) {
+  const openai = new OpenAI({ apiKey: process.env.NEXT_PUBLIC_OPENAI_API_KEY });
+
+  // Step 1: Find and delete the existing assistant
+  const { data: assistantData, error: assistantError } = await supabase
+    .from("assistants")
+    .select("assistant_id")
+    .eq("type", "glossary")
+    .maybeSingle();
+
+  if (assistantError) {
+    console.error("❌ Error checking for existing assistant:", assistantError);
+    // throw new Error(
+    //   `Failed to check for existing assistant: ${assistantError.message}`
+    // );
+  }
+
+  // Delete the existing assistant if found
+  if (assistantData?.assistant_id) {
+    try {
+      customLog(
+        `🗑️ Deleting existing assistant: ${assistantData.assistant_id}`
+      );
+      // Delete from OpenAI
+      await openai.beta.assistants.del(assistantData.assistant_id);
+
+      // Delete from our database
+      const { error: deleteError } = await supabase
+        .from("assistants")
+        .delete()
+        .eq("assistant_id", assistantData.assistant_id);
+
+      if (deleteError) {
+        console.error(
+          "❌ Error deleting assistant from database:",
+          deleteError
+        );
+        throw new Error(
+          `Failed to delete assistant from database: ${deleteError.message}`
+        );
+      }
+
+      customLog(
+        `✅ Assistant ${assistantData.assistant_id} deleted successfully`
+      );
+    } catch (error) {
+      console.error("❌ Error during assistant deletion:", error);
+
+      // Even if OpenAI deletion fails, try to clean up our database
+      const { error: deleteError } = await supabase
+        .from("assistants")
+        .delete()
+        .eq("assistant_id", assistantData.assistant_id);
+
+      if (deleteError) {
+        console.error(
+          "❌ Error cleaning up assistant in database:",
+          deleteError
+        );
+      }
+
+      // Continue to create a new assistant despite deletion errors
+      customLog(
+        "⚠️ Proceeding with assistant creation despite deletion errors"
+      );
+    }
+  } else {
+    customLog("ℹ️ No existing assistant found to delete");
+  }
+
+  // Step 2: Create a new assistant with the provided instructions
+  customLog("🤖 Creating new OpenAI glossary assistant");
+  try {
+    const combinedText = filterDocTypesFromPrompt(
+      await getAllDocDescriptions(),
+      instructions
+    );
+    customLog("instruction set", combinedText);
+    const assistant = await openai.beta.assistants.create({
+      name: "Glossary Assistant",
+      instructions: combinedText,
+      tools: [{ type: "file_search" }],
+      model: model,
+    });
+
+    customLog(`✅ New assistant created, id: ${assistant.id}`);
+
+    // Store the new assistant in our database
+    const { error: insertError } = await supabase.from("assistants").insert([
+      {
+        assistant_id: assistant.id,
+        type: "glossary",
+      },
+    ]);
+
+    if (insertError) {
+      console.error("❌ Error storing assistant in database:", insertError);
+      throw new Error(
+        `Failed to store assistant in database: ${insertError.message}`
+      );
+    }
+
+    return assistant;
+  } catch (error) {
+    const errorMessage = error instanceof Error ? error.message : String(error);
+    console.error("❌ Error creating new glossary assistant:", errorMessage);
+    throw new Error(`Failed to create new glossary assistant: ${errorMessage}`);
+  }
+}
+export async function updateStyleGuideAssistant(
+  supabase: SupabaseClient,
+  instructions: string,
+  model: string
+) {
+  const openai = new OpenAI({ apiKey: process.env.NEXT_PUBLIC_OPENAI_API_KEY });
+  customLog("🔄 Updating style guide assistant");
+
+  // Step 1: Find and delete the existing assistant
+  const { data: assistantData, error: assistantError } = await supabase
+    .from("assistants")
+    .select("assistant_id")
+    .eq("type", "style-guide")
+    .maybeSingle();
+
+  if (assistantError) {
+    console.error("❌ Error checking for existing assistant:", assistantError);
+    throw new Error(
+      `Failed to check for existing assistant: ${assistantError.message}`
+    );
+  }
+
+  // Delete the existing assistant if found
+  if (assistantData?.assistant_id) {
+    try {
+      customLog(
+        `🗑️ Deleting existing assistant: ${assistantData.assistant_id}`
+      );
+      // Delete from OpenAI
+      await openai.beta.assistants.del(assistantData.assistant_id);
+
+      // Delete from our database
+      const { error: deleteError } = await supabase
+        .from("assistants")
+        .delete()
+        .eq("assistant_id", assistantData.assistant_id);
+
+      if (deleteError) {
+        console.error(
+          "❌ Error deleting assistant from database:",
+          deleteError
+        );
+        throw new Error(
+          `Failed to delete assistant from database: ${deleteError.message}`
+        );
+      }
+
+      customLog(
+        `✅ Assistant ${assistantData.assistant_id} deleted successfully`
+      );
+    } catch (error) {
+      console.error("❌ Error during assistant deletion:", error);
+
+      // Even if OpenAI deletion fails, try to clean up our database
+      const { error: deleteError } = await supabase
+        .from("assistants")
+        .delete()
+        .eq("assistant_id", assistantData.assistant_id);
+
+      if (deleteError) {
+        console.error(
+          "❌ Error cleaning up assistant in database:",
+          deleteError
+        );
+      }
+
+      // Continue to create a new assistant despite deletion errors
+      customLog(
+        "⚠️ Proceeding with assistant creation despite deletion errors"
+      );
+    }
+  } else {
+    customLog("ℹ️ No existing style guide assistant found to delete");
+  }
+
+  // Step 2: Create a new assistant with the provided instructions
+  customLog("🤖 Creating new OpenAI style guide assistant");
+  try {
+    const assistant = await openai.beta.assistants.create({
+      name: "Style Guide Assistant",
+      instructions: instructions,
+      tools: [{ type: "file_search" }],
+      model: model,
+    });
+
+    customLog(`✅ New assistant created, id: ${assistant.id}`);
+
+    // Store the new assistant in our database
+    const { error: insertError } = await supabase.from("assistants").insert([
+      {
+        assistant_id: assistant.id,
+        type: "style-guide",
+      },
+    ]);
+
+    if (insertError) {
+      console.error("❌ Error storing assistant in database:", insertError);
+      throw new Error(
+        `Failed to store assistant in database: ${insertError.message}`
+      );
+    }
+
+    return assistant;
+  } catch (error) {
+    const errorMessage = error instanceof Error ? error.message : String(error);
+    console.error("❌ Error creating new style guide assistant:", errorMessage);
+    throw new Error(
+      `Failed to create new style guide assistant: ${errorMessage}`
+    );
+  }
+}
+export async function deleteStyleGuideAssistant(supabase: SupabaseClient) {
+  const openai = new OpenAI({ apiKey: process.env.NEXT_PUBLIC_OPENAI_API_KEY });
+  customLog("🗑️ Deleting existing style guide assistant");
+
+  // Find the existing assistant
+  const { data: assistantData, error: assistantError } = await supabase
+    .from("assistants")
+    .select("assistant_id")
+    .eq("type", "style-guide")
+    .maybeSingle();
+
+  if (assistantError) {
+    console.error("❌ Error checking for existing assistant:", assistantError);
+    return false;
+  }
+
+  if (assistantData?.assistant_id) {
+    try {
+      // Delete from OpenAI
+      await openai.beta.assistants.del(assistantData.assistant_id);
+
+      // Delete from our database
+      const { error: deleteError } = await supabase
+        .from("assistants")
+        .delete()
+        .eq("assistant_id", assistantData.assistant_id);
+
+      if (deleteError) {
+        console.error(
+          "❌ Error deleting assistant from database:",
+          deleteError
+        );
+        return false;
+      }
+
+      customLog(
+        `✅ Assistant ${assistantData.assistant_id} deleted successfully`
+      );
+      return true;
+    } catch (error) {
+      console.error("❌ Error deleting assistant from OpenAI:", error);
+
+      // Even if OpenAI deletion fails, try to remove from our DB
+      const { error: deleteError } = await supabase
+        .from("assistants")
+        .delete()
+        .eq("assistant_id", assistantData.assistant_id);
+      if (deleteError) {
+        console.error(
+          "❌ Error deleting assistant from database:",
+          deleteError
+        );
+        return false;
+      }
+      return false;
+    }
+  }
+
+  return true; // No assistant to delete
+}
+
+/**
+ * Processes multiple files for a multi-document request to Claude
+ */
+export async function processMultipleFiles(
+  fileUrls: string,
+  processedPrompt: string,
+  model: string = MODEL.keyname,
+  maxTokens: number = 8192,
+  temperature: number = 0.4,
+  systemPrompt?: string
+) {
+  try {
+    const splittedFileUrls = fileUrls.split(",");
+    console.log("TEMPERATURE", temperature);
+
+    // Create content array with multiple file references first, then the prompt
+    const content = [
+      // Add all documents first
+      ...splittedFileUrls.map((url) => ({
+        type: "document",
+        source: {
+          type: "url",
+          url: url.trim(),
+        },
+      })),
+      // Then add the text prompt
+      { type: "text", text: processedPrompt },
+    ];
+
+    // Create message request
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const messageOptions: any = {
+      model,
+      max_tokens: maxTokens,
+      messages: [{ role: "user", content }],
+      temperature,
+    };
+
+    // Add system prompt if provided
+    if (systemPrompt) {
+      messageOptions.system = systemPrompt;
+    }
+
+    // Send request to Anthropic API
+    const completion = await anthropic.messages.create(messageOptions);
+
+    return completion;
+  } catch (error) {
+    console.error("Error processing multiple files:", error);
+    throw error;
+  }
+}
+
+export async function getAssistant(
+  supabase: SupabaseClient,
+  type: "style-guide" | "glossary"
+) {
+  customLog("🔍 Looking for existing style guide assistant");
+
+  // Check for any existing assistant with the 'style-guide' type
+  const { data: assistantData, error: assistantError } = await supabase
+    .from("assistants")
+    .select("assistant_id")
+    .eq("type", type)
+    .maybeSingle();
+
+  if (assistantError) {
+    console.error("❌ Error checking for existing assistant:", assistantError);
+    throw new Error(
+      `Failed to check for existing assistant: ${assistantError.message}`
+    );
+  }
+
+  return { id: assistantData!.assistant_id };
+}
