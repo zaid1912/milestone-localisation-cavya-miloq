@@ -1,0 +1,1115 @@
+/* eslint-disable @typescript-eslint/no-unsafe-member-access */
+/* eslint-disable @typescript-eslint/no-unsafe-assignment */
+/* eslint-disable @typescript-eslint/no-unsafe-argument */
+import { Injectable, Logger, HttpException, HttpStatus } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import Anthropic from '@anthropic-ai/sdk';
+import { GoogleGenerativeAI } from '@google/generative-ai';
+import { ParsedXliffData } from '../files/file-validation.service';
+import { AIProvidersService } from '../ai-providers/ai-providers.service';
+import { PromptsService } from '../prompts/prompts.service';
+
+export interface IndividualAIResult {
+  result: 'YES' | 'NO' | 'SKIPPED';
+  reasons?: string;
+  details?: string;
+  suggestedFix?: string;
+}
+
+export interface SegmentAnalysisResult {
+  segmentId: string;
+  result: 'YES' | 'NO' | 'SKIPPED' | 'NOT_SURE';
+  reasons?: string;
+  suggestedFix?: string;
+  claudeResult: IndividualAIResult;
+  geminiResult: IndividualAIResult;
+}
+
+export interface TokenUsage {
+  inputTokens: number;
+  outputTokens: number;
+  costUSD: number;
+}
+
+export interface QAAnalysisResult {
+  segments: SegmentAnalysisResult[];
+  totalSegments: number;
+  confirmedSegments: number;
+  issuesFound: number;
+  notSureCount: number;
+  tokenUsage: {
+    claude?: TokenUsage;
+    gemini?: TokenUsage;
+    totalCostUSD: number;
+  };
+}
+
+@Injectable()
+export class AIService {
+  private readonly logger = new Logger(AIService.name);
+  private anthropic: Anthropic;
+  private gemini: GoogleGenerativeAI;
+
+  // Token tracking for current analysis
+  private currentAnalysisTokens = {
+    claude: { inputTokens: 0, outputTokens: 0, costUSD: 0 },
+    gemini: { inputTokens: 0, outputTokens: 0, costUSD: 0 },
+  };
+
+  // Model-specific pricing per 1K tokens (divide per-million prices by 1000)
+  private readonly PRICING_BY_MODEL: Record<
+    string,
+    { input: number; output: number }
+  > = {
+    // Claude Sonnet 4.5 (claude-sonnet-4-5-20250929)
+    'claude-sonnet-4-5-20250929': {
+      input: 0.003, // $3 per 1M tokens
+      output: 0.015, // $15 per 1M tokens
+    },
+    // Claude Sonnet 3.5 (claude-sonnet-4-20250514) - using Sonnet 4 pricing from image
+    'claude-sonnet-4-20250514': {
+      input: 0.003, // $3 per 1M tokens
+      output: 0.015, // $15 per 1M tokens
+    },
+    // Claude Haiku 4.5
+    'claude-haiku-4-5-20251001': {
+      input: 0.001, // $0.1 per 1M tokens
+      output: 0.005, // $5 per 1M tokens
+    },
+    // Gemini 2.5 Flash
+    'gemini-2.5-flash': {
+      input: 0.0003, // $0.30 per 1M tokens (text/image/video)
+      output: 0.0025, // $2.50 per 1M tokens
+    },
+    'gemini-2.0-flash-exp': {
+      input: 0.0003, // $0.30 per 1M tokens (text/image/video)
+      output: 0.0025, // $2.50 per 1M tokens
+    },
+    // Gemini 2.5 Flash Lite
+    'gemini-2.5-flash-lite': {
+      input: 0.0001, // $0.10 per 1M tokens (text/image/video)
+      output: 0.0004, // $0.40 per 1M tokens
+    },
+  };
+
+  // Fallback pricing for unknown models (use most conservative pricing)
+  private readonly DEFAULT_PRICING = {
+    claude: {
+      input: 0.003, // Default to Sonnet pricing
+      output: 0.015,
+    },
+    gemini: {
+      input: 0.0003, // Default to Flash pricing
+      output: 0.0025,
+    },
+  };
+
+  constructor(
+    private configService: ConfigService,
+    private aiProvidersService: AIProvidersService,
+    private promptsService: PromptsService,
+  ) {
+    const claudeApiKey = this.configService.get<string>('CLAUDE_API_KEY');
+    const geminiApiKey = this.configService.get<string>('GEMINI_API_KEY');
+
+    if (!claudeApiKey) {
+      throw new Error(
+        'CLAUDE_API_KEY must be defined in environment variables',
+      );
+    }
+
+    if (!geminiApiKey) {
+      throw new Error(
+        'GEMINI_API_KEY must be defined in environment variables',
+      );
+    }
+
+    this.anthropic = new Anthropic({
+      apiKey: claudeApiKey,
+    });
+
+    this.gemini = new GoogleGenerativeAI(geminiApiKey);
+
+    this.logger.log('AI services (Claude & Gemini) initialized');
+  }
+
+  private calculateCost(
+    inputTokens: number,
+    outputTokens: number,
+    provider: 'claude' | 'gemini',
+    modelName?: string,
+  ): number {
+    let pricing;
+
+    // Try to get model-specific pricing first
+    if (modelName && this.PRICING_BY_MODEL[modelName]) {
+      pricing = this.PRICING_BY_MODEL[modelName];
+      this.logger.log(`Using specific pricing for model: ${modelName}`);
+    } else {
+      // Fallback to default provider pricing
+      pricing = this.DEFAULT_PRICING[provider];
+      if (modelName) {
+        this.logger.warn(
+          `No specific pricing found for model ${modelName}, using default ${provider} pricing`,
+        );
+      }
+    }
+
+    const inputCost = (inputTokens / 1000) * pricing.input;
+    const outputCost = (outputTokens / 1000) * pricing.output;
+    return parseFloat((inputCost + outputCost).toFixed(6));
+  }
+
+  private resetTokenTracking(): void {
+    this.currentAnalysisTokens = {
+      claude: { inputTokens: 0, outputTokens: 0, costUSD: 0 },
+      gemini: { inputTokens: 0, outputTokens: 0, costUSD: 0 },
+    };
+  }
+
+  private addTokenUsage(
+    provider: 'claude' | 'gemini',
+    inputTokens: number,
+    outputTokens: number,
+    modelName?: string,
+  ): void {
+    this.currentAnalysisTokens[provider].inputTokens += inputTokens;
+    this.currentAnalysisTokens[provider].outputTokens += outputTokens;
+    this.currentAnalysisTokens[provider].costUSD += this.calculateCost(
+      inputTokens,
+      outputTokens,
+      provider,
+      modelName,
+    );
+  }
+
+  private getTokenUsageSummary() {
+    const claudeUsed =
+      this.currentAnalysisTokens.claude.inputTokens > 0 ||
+      this.currentAnalysisTokens.claude.outputTokens > 0;
+    const geminiUsed =
+      this.currentAnalysisTokens.gemini.inputTokens > 0 ||
+      this.currentAnalysisTokens.gemini.outputTokens > 0;
+
+    return {
+      claude: claudeUsed ? this.currentAnalysisTokens.claude : undefined,
+      gemini: geminiUsed ? this.currentAnalysisTokens.gemini : undefined,
+      totalCostUSD:
+        this.currentAnalysisTokens.claude.costUSD +
+        this.currentAnalysisTokens.gemini.costUSD,
+    };
+  }
+
+  async processQAAnalysis(
+    xliffData: ParsedXliffData,
+    glossaryPairs: Array<{ source: string; target: string }>,
+    project: any,
+    projectInstructions?: {
+      projectContext?: string;
+      tone?: string;
+      genderHandling?: string;
+      styleGuideHighlights?: string;
+    },
+    audience?: string,
+    progressCallback?: (progress: number) => Promise<void>,
+    tagParams?: Record<string, any>,
+    userAiModeOverride?: string, // Optional: User's preferred AI mode (overrides global setting)
+  ): Promise<QAAnalysisResult> {
+    try {
+      // Reset token tracking for this analysis
+      this.resetTokenTracking();
+
+      // Get current AI configuration from settings (or use user's preference)
+      let mode: string;
+      if (userAiModeOverride) {
+        mode = userAiModeOverride;
+        this.logger.log(`Using user's preferred AI mode: ${mode}`);
+      } else {
+        const aiConfig = await this.aiProvidersService.getCurrentAIConfig();
+        mode = aiConfig.mode;
+        this.logger.log(`Using global AI mode: ${mode}`);
+      }
+
+      this.logger.log(
+        `Processing ${xliffData.segments.length} segments with AI mode: ${mode}`,
+      );
+
+      // Build tag parameters from project instructions and audience
+      const processedTagParams = this.buildTagParams(
+        projectInstructions,
+        audience,
+        tagParams,
+      );
+
+      // Build batched prompts for all segments
+      const { prompts, segmentBatches } = await this.buildBatchPrompts(
+        xliffData,
+        glossaryPairs,
+        project,
+        projectInstructions,
+        audience,
+        20, // maxSegmentsPerBatch - aggressively reduced to avoid token limit
+        processedTagParams,
+      );
+
+      this.logger.log(
+        `Received ${prompts.length} prompts and ${segmentBatches.length} batches from buildBatchPrompts`,
+      );
+      let segmentResults: SegmentAnalysisResult[];
+
+      if (mode === 'dual') {
+        // Process with both AI providers (dual mode)
+        segmentResults = await this.processDualAIBatched(
+          prompts,
+          segmentBatches,
+          progressCallback,
+        );
+      } else if (
+        mode === 'claude-sonnet' ||
+        mode === 'claude-haiku' ||
+        mode === 'claude'
+      ) {
+        // Process with Claude only (any Claude model)
+        segmentResults = await this.processSingleAIBatched(
+          prompts,
+          segmentBatches,
+          'claude',
+          progressCallback,
+        );
+      } else if (
+        mode === 'gemini-flash' ||
+        mode === 'gemini-lite' ||
+        mode === 'gemini'
+      ) {
+        // Process with Gemini only (any Gemini model)
+        segmentResults = await this.processSingleAIBatched(
+          prompts,
+          segmentBatches,
+          'gemini',
+          progressCallback,
+        );
+      } else {
+        throw new Error(`Unknown AI mode: ${mode}`);
+      }
+
+      // Calculate statistics
+      const confirmedCount = segmentResults.filter(
+        (r) => r.result === 'YES',
+      ).length;
+      const issuesCount = segmentResults.filter(
+        (r) => r.result === 'NO',
+      ).length;
+      const notSureCount = segmentResults.filter(
+        (r) => r.result === 'NOT_SURE',
+      ).length;
+
+      const result: QAAnalysisResult = {
+        segments: segmentResults,
+        totalSegments: xliffData.segments.length,
+        confirmedSegments: confirmedCount,
+        issuesFound: issuesCount,
+        notSureCount: notSureCount,
+        tokenUsage: this.getTokenUsageSummary(),
+      };
+
+      this.logger.log(
+        `AI processing (${mode}) completed: ${confirmedCount} confirmed, ${issuesCount} issues, ${notSureCount} not sure`,
+      );
+      return result;
+    } catch (error: any) {
+      console.error('AI processing failed:', error.message, error.stack);
+      this.logger.error(`AI processing failed: ${error.message}`);
+      throw new HttpException(
+        `AI processing failed: ${error.message}`,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+  }
+
+  private async processDualAIBatched(
+    prompts: string[],
+    segmentBatches: any[][],
+    progressCallback?: (progress: number) => Promise<void>,
+  ): Promise<SegmentAnalysisResult[]> {
+    const allResults: SegmentAnalysisResult[] = [];
+
+    this.logger.log(`Processing ${prompts.length} batches with dual AI`);
+
+    for (let i = 0; i < prompts.length; i++) {
+      this.logger.log(`Processing batch ${i + 1}/${prompts.length}`);
+
+      // Process batch with both AI providers in parallel
+      const [claudeResponse, geminiResponse] = await Promise.all([
+        this.processWithClaude(prompts[i]).catch((error) => {
+          console.error(
+            `Claude processing failed for batch ${i + 1}:`,
+            error.message,
+          );
+          throw error;
+        }),
+        this.processWithGemini(prompts[i]).catch((error) => {
+          console.error(
+            `Gemini processing failed for batch ${i + 1}:`,
+            error.message,
+          );
+          throw error;
+        }),
+      ]);
+
+      // Parse individual AI responses for this batch
+      const claudeResults = this.parseIndividualAIResponse(
+        claudeResponse,
+        segmentBatches[i],
+        'Claude',
+      );
+      const geminiResults = this.parseIndividualAIResponse(
+        geminiResponse,
+        segmentBatches[i],
+        'Gemini',
+      );
+
+      // Apply consensus logic and combine results for this batch
+      const batchResults = this.applyConsensusLogic(
+        segmentBatches[i],
+        claudeResults,
+        geminiResults,
+      );
+      allResults.push(...batchResults);
+
+      // Report progress after completing this batch
+      if (progressCallback) {
+        const progress = Math.round(((i + 1) / prompts.length) * 100);
+        await progressCallback(progress);
+      }
+    }
+
+    return allResults;
+  }
+
+  private async processSingleAIBatched(
+    prompts: string[],
+    segmentBatches: any[][],
+    provider: 'claude' | 'gemini',
+    progressCallback?: (progress: number) => Promise<void>,
+  ): Promise<SegmentAnalysisResult[]> {
+    const allResults: SegmentAnalysisResult[] = [];
+
+    this.logger.log(`Processing ${prompts.length} batches with ${provider}`);
+
+    for (let i = 0; i < prompts.length; i++) {
+      this.logger.log(`Processing batch ${i + 1}/${prompts.length}`);
+
+      let aiResponse: string;
+
+      if (provider === 'claude') {
+        aiResponse = await this.processWithClaude(prompts[i]);
+      } else {
+        aiResponse = await this.processWithGemini(prompts[i]);
+      }
+
+      // Parse AI response for this batch
+      const aiResults = this.parseIndividualAIResponse(
+        aiResponse,
+        segmentBatches[i],
+        provider === 'claude' ? 'Claude' : 'Gemini',
+      );
+
+      // Convert single AI results to SegmentAnalysisResult format for this batch
+      const batchResults = segmentBatches[i].map((segment) => {
+        const aiResult = aiResults.get(segment.segmentId) || {
+          result: 'SKIPPED',
+        };
+        const emptyResult: IndividualAIResult = { result: 'SKIPPED' };
+
+        return {
+          segmentId: segment.segmentId,
+          result: aiResult.result as 'YES' | 'NO' | 'SKIPPED' | 'NOT_SURE',
+          reasons: aiResult.reasons,
+          suggestedFix: aiResult.suggestedFix,
+          claudeResult: provider === 'claude' ? aiResult : emptyResult,
+          geminiResult: provider === 'gemini' ? aiResult : emptyResult,
+        };
+      });
+
+      allResults.push(...batchResults);
+
+      // Report progress after completing this batch
+      if (progressCallback) {
+        const progress = Math.round(((i + 1) / prompts.length) * 100);
+        await progressCallback(progress);
+      }
+    }
+
+    return allResults;
+  }
+
+  private async processDualAI(
+    batchPrompt: string,
+    segments: any[],
+  ): Promise<SegmentAnalysisResult[]> {
+    // Process with both AI providers in parallel
+    const [claudeResponse, geminiResponse] = await Promise.all([
+      this.processWithClaude(batchPrompt).catch((error) => {
+        console.error('Claude processing failed:', error.message);
+        throw error;
+      }),
+      this.processWithGemini(batchPrompt).catch((error) => {
+        console.error('Gemini processing failed:', error.message);
+        throw error;
+      }),
+    ]);
+
+    // Parse individual AI responses
+    const claudeResults = this.parseIndividualAIResponse(
+      claudeResponse,
+      segments,
+      'Claude',
+    );
+    const geminiResults = this.parseIndividualAIResponse(
+      geminiResponse,
+      segments,
+      'Gemini',
+    );
+
+    // Apply consensus logic and combine results
+    return this.applyConsensusLogic(segments, claudeResults, geminiResults);
+  }
+
+  private async processSingleAI(
+    batchPrompt: string,
+    segments: any[],
+    provider: 'claude' | 'gemini',
+  ): Promise<SegmentAnalysisResult[]> {
+    let aiResponse: string;
+
+    if (provider === 'claude') {
+      aiResponse = await this.processWithClaude(batchPrompt);
+    } else {
+      aiResponse = await this.processWithGemini(batchPrompt);
+    }
+
+    // Parse AI response
+    const aiResults = this.parseIndividualAIResponse(
+      aiResponse,
+      segments,
+      provider === 'claude' ? 'Claude' : 'Gemini',
+    );
+
+    // Convert single AI results to SegmentAnalysisResult format
+    return segments.map((segment) => {
+      const aiResult = aiResults.get(segment.segmentId) || {
+        result: 'SKIPPED',
+      };
+      const emptyResult: IndividualAIResult = { result: 'SKIPPED' };
+
+      return {
+        segmentId: segment.segmentId,
+        result: aiResult.result as 'YES' | 'NO' | 'SKIPPED' | 'NOT_SURE',
+        reasons: aiResult.reasons,
+        suggestedFix: aiResult.suggestedFix,
+        claudeResult: provider === 'claude' ? aiResult : emptyResult,
+        geminiResult: provider === 'gemini' ? aiResult : emptyResult,
+      };
+    });
+  }
+
+  private async buildBatchPrompts(
+    xliffData: ParsedXliffData,
+    glossaryPairs: Array<{ source: string; target: string }>,
+    project: any,
+    projectInstructions?: {
+      projectContext?: string;
+      tone?: string;
+      genderHandling?: string;
+      styleGuideHighlights?: string;
+    },
+    audience?: string,
+    maxSegmentsPerBatch: number = 20,
+    tagParams?: Record<string, any>,
+  ): Promise<{ prompts: string[]; segmentBatches: any[][] }> {
+    this.logger.log(
+      `buildBatchPrompts called with maxSegmentsPerBatch: ${maxSegmentsPerBatch}, total segments: ${xliffData.segments.length}`,
+    );
+    const glossaryJson = JSON.stringify(glossaryPairs, null, 2);
+
+    // Get the QA analysis prompt from database
+    const prompt = await this.promptsService.getDefaultPrompt('qa-analysis');
+    if (!prompt) {
+      throw new Error('No default QA analysis prompt found in database');
+    }
+
+    // Determine batch size based on language type
+    const isArabic = this.isArabicLanguage(xliffData.targetLanguage);
+    const isRoman = this.isRomanLanguage(xliffData.targetLanguage);
+    const isNonRoman = this.isNonRomanLanguage(xliffData.targetLanguage);
+
+    let adjustedMaxSegmentsPerBatch: number;
+
+    if (isArabic) {
+      // Arabic requires the smallest batch size due to complexity and token usage
+      adjustedMaxSegmentsPerBatch = 10;
+      this.logger.log(
+        `Arabic language detected (${xliffData.targetLanguage}), using batch size: ${adjustedMaxSegmentsPerBatch}`,
+      );
+    } else if (isNonRoman) {
+      // Non-Roman languages (Chinese, Japanese, Korean, Thai, Hindi, etc.) use 15 segments
+      adjustedMaxSegmentsPerBatch = 15;
+      this.logger.log(
+        `Non-Roman language detected (${xliffData.targetLanguage}), using batch size: ${adjustedMaxSegmentsPerBatch}`,
+      );
+    } else if (isRoman) {
+      // Roman/Latin script languages can handle larger batches (120 segments)
+      adjustedMaxSegmentsPerBatch = 80;
+      this.logger.log(
+        `Roman language detected (${xliffData.targetLanguage}), using batch size: ${adjustedMaxSegmentsPerBatch}`,
+      );
+    } else {
+      // Fallback for unknown languages: use conservative batch size
+      adjustedMaxSegmentsPerBatch = 15;
+      this.logger.log(
+        `Unknown language (${xliffData.targetLanguage}), using conservative batch size: ${adjustedMaxSegmentsPerBatch}`,
+      );
+    }
+
+    // Estimate tokens for dynamic batch sizing
+    const basePromptTokens = this.estimateTokens(prompt.prompt_text);
+    const glossaryTokens = this.estimateTokens(glossaryJson);
+    const avgSegmentTokens =
+      xliffData.segments.length > 0
+        ? this.estimateSegmentTokens(xliffData.segments[0])
+        : 200; // fallback estimate
+
+    // Calculate safe batch size (leaving 50% buffer for Claude's 200K limit)
+    const maxTokensPerBatch = 100000; // 50% of 200K limit for safety
+    const fixedTokens = basePromptTokens + glossaryTokens;
+    const tokensPerSegment = avgSegmentTokens + 100; // +100 for formatting and safety
+    const calculatedBatchSize = Math.floor(
+      (maxTokensPerBatch - fixedTokens) / tokensPerSegment,
+    );
+    const safeBatchSize = Math.min(
+      Math.max(calculatedBatchSize, 5),
+      adjustedMaxSegmentsPerBatch,
+    );
+
+    this.logger.log(
+      `Token estimation: base=${basePromptTokens}, glossary=${glossaryTokens}, segment=${avgSegmentTokens}, calculated batch size=${calculatedBatchSize}, using=${safeBatchSize}`,
+    );
+
+    // Use the safeBatchSize (which respects language-based limits)
+    const finalBatchSize = safeBatchSize;
+
+    // Split segments into batches
+    const segmentBatches: any[][] = [];
+    for (let i = 0; i < xliffData.segments.length; i += finalBatchSize) {
+      segmentBatches.push(xliffData.segments.slice(i, i + finalBatchSize));
+    }
+
+    this.logger.log(
+      `Split ${xliffData.segments.length} segments into ${segmentBatches.length} batches of max ${finalBatchSize} segments`,
+    );
+
+    // Build prompts for each batch
+    const prompts: string[] = [];
+    for (const batch of segmentBatches) {
+      // Build segments WITHOUT glossary (glossary will be added once to the prompt template)
+      const segmentsPrompts = batch
+        .map((segment) => {
+          return `segment_id: ${segment.segmentId}
+source_text: ${segment.sourceText}
+target_text: ${segment.targetText}`;
+        })
+        .join('\n\n---SEGMENT_SEPARATOR---\n\n');
+
+      // Use the prompt from database and substitute variables
+      // Include glossary ONCE per batch in the template variables
+      const variables: any = {
+        segmentsPrompts,
+        glossaryPairsJson: glossaryJson, // Add glossary as a template variable
+      };
+
+      // Add variables based on existing tags
+      if (tagParams?.Audience) variables.targetAudience = tagParams.Audience;
+      if (tagParams?.Tone) variables.tone = tagParams.Tone;
+      if (tagParams?.Gender) variables.gender = tagParams.Gender;
+      if (tagParams?.Context) variables.context = tagParams.Context;
+      if (tagParams?.Style) variables.styleGuideHighlights = tagParams.Style;
+
+      const batchPrompt = await this.promptsService.getPromptWithVariables(
+        'qa-analysis',
+        variables,
+        tagParams,
+      );
+
+      prompts.push(batchPrompt);
+    }
+    console.log('prompts', prompts);
+    this.logger.log(
+      `buildBatchPrompts returning ${prompts.length} prompts for ${segmentBatches.length} batches`,
+    );
+    return { prompts, segmentBatches };
+  }
+
+  private async buildBatchPrompt(
+    xliffData: ParsedXliffData,
+    glossaryPairs: Array<{ source: string; target: string }>,
+    project: any,
+    projectInstructions?: {
+      projectContext?: string;
+      tone?: string;
+      genderHandling?: string;
+      styleGuideHighlights?: string;
+    },
+    audience?: string,
+  ): Promise<string> {
+    // Legacy method - use buildBatchPrompts instead
+    const { prompts } = await this.buildBatchPrompts(
+      xliffData,
+      glossaryPairs,
+      project,
+      projectInstructions,
+      audience,
+      xliffData.segments.length, // Single batch
+    );
+    return prompts[0];
+  }
+
+  private async processWithClaude(prompt: string): Promise<string> {
+    try {
+      this.logger.log('Sending batch request to Claude AI...');
+
+      // Get current AI mode
+      const aiConfig = await this.aiProvidersService.getCurrentAIConfig();
+      const { mode } = aiConfig;
+
+      // Get all providers from database
+      const allProviders = await this.aiProvidersService.getAllProviders();
+
+      let claudeProvider;
+
+      // Select Claude model based on mode
+      if (mode === 'claude-sonnet' || mode === 'dual') {
+        claudeProvider = allProviders.find((p) => p.providerKey === 'claude');
+      } else if (mode === 'claude-haiku') {
+        claudeProvider = allProviders.find(
+          (p) => p.providerKey === 'claude-haiku',
+        );
+      } else {
+        // Fallback: find any Claude provider
+        claudeProvider = allProviders.find((p) =>
+          p.providerKey.toLowerCase().includes('claude'),
+        );
+      }
+
+      // Fallback to default model if no provider found
+      const modelName = claudeProvider?.modelName || 'claude-sonnet-4-20250514';
+      const maxTokens = (claudeProvider?.config as any)?.maxTokens || 8000;
+      const temperature = (claudeProvider?.config as any)?.temperature || 0.1;
+
+      this.logger.log(`Using Claude model: ${modelName} (mode: ${mode})`);
+
+      const response = await this.anthropic.messages.create({
+        model: modelName,
+        max_tokens: maxTokens,
+        temperature: temperature,
+        messages: [
+          {
+            role: 'user',
+            content: prompt,
+          },
+        ],
+      });
+
+      const result = response.content[0];
+      if (result.type === 'text') {
+        this.logger.log('Claude AI batch response received successfully');
+
+        // Track token usage with model name for accurate pricing
+        const inputTokens = response.usage.input_tokens;
+        const outputTokens = response.usage.output_tokens;
+        this.addTokenUsage('claude', inputTokens, outputTokens, modelName);
+
+        return result.text;
+      } else {
+        throw new Error('Unexpected response format from Claude AI');
+      }
+    } catch (error) {
+      this.logger.error(`Claude API error: ${error.message}`);
+      throw new Error(`Claude AI processing failed: ${error.message}`);
+    }
+  }
+
+  private async processWithGemini(prompt: string): Promise<string> {
+    try {
+      this.logger.log('Sending batch request to Gemini AI...');
+
+      // Get current AI mode
+      const aiConfig = await this.aiProvidersService.getCurrentAIConfig();
+      const { mode } = aiConfig;
+
+      // Get all providers from database
+      const allProviders = await this.aiProvidersService.getAllProviders();
+
+      let geminiProvider;
+
+      // Select Gemini model based on mode
+      if (mode === 'gemini-flash' || mode === 'dual') {
+        geminiProvider = allProviders.find((p) => p.providerKey === 'gemini');
+      } else if (mode === 'gemini-lite') {
+        geminiProvider = allProviders.find(
+          (p) => p.providerKey === 'gemini-lite',
+        );
+      } else {
+        // Fallback: find any Gemini provider
+        geminiProvider = allProviders.find((p) =>
+          p.providerKey.toLowerCase().includes('gemini'),
+        );
+      }
+
+      // Fallback to default model if no provider found
+      const modelName = geminiProvider?.modelName || 'gemini-2.5-flash';
+
+      this.logger.log(`Using Gemini model: ${modelName} (mode: ${mode})`);
+
+      const model = this.gemini.getGenerativeModel({
+        model: modelName,
+      });
+      const result = await model.generateContent(prompt);
+      const response = result.response;
+
+      this.logger.log('Gemini AI batch response received successfully');
+
+      // Track token usage with model name for accurate pricing
+      const usageMetadata = response.usageMetadata;
+      const inputTokens = usageMetadata?.promptTokenCount || 0;
+      const outputTokens = usageMetadata?.candidatesTokenCount || 0;
+      this.addTokenUsage('gemini', inputTokens, outputTokens, modelName);
+
+      return response.text();
+    } catch (error) {
+      this.logger.error(`Gemini API error: ${error.message}`);
+      throw new Error(`Gemini AI processing failed: ${error.message}`);
+    }
+  }
+
+  private parseIndividualAIResponse(
+    aiResponse: string,
+    segments: any[],
+    providerName: string,
+  ): Map<string, IndividualAIResult> {
+    console.log(`Parsing ${providerName} response...`);
+    const results = new Map<string, IndividualAIResult>();
+    const lines = aiResponse.split('\n').filter((line) => line.trim());
+
+    for (const line of lines) {
+      const match = line.match(/^(\d+|[a-zA-Z0-9_-]+):\s*(.+)$/);
+      if (match) {
+        let segmentId = match[1];
+        // Handle Gemini returning SEGMENT_ID_ prefix
+        if (segmentId.startsWith('SEGMENT_ID_')) {
+          segmentId = segmentId.replace('SEGMENT_ID_', '');
+        }
+        const responseText = match[2].trim();
+
+        let result: IndividualAIResult;
+
+        if (responseText === 'YES') {
+          result = { result: 'YES' };
+        } else if (responseText === 'SKIPPED') {
+          result = { result: 'SKIPPED' };
+        } else if (responseText.startsWith('NO:')) {
+          // Parse NO response: "NO: reasons=...; details=...; fix=..."
+          const reasonsMatch = responseText.match(/reasons=([^;]+);/);
+          const detailsMatch = responseText.match(/details=([^;]+);/);
+          const fixMatch = responseText.match(/fix=(.+)$/);
+
+          result = {
+            result: 'NO',
+            reasons: reasonsMatch ? reasonsMatch[1].trim() : 'Issues found',
+            details: detailsMatch ? detailsMatch[1].trim() : '',
+            suggestedFix: fixMatch ? fixMatch[1].trim() : '',
+          };
+        } else {
+          // Fallback for unexpected format
+          result = { result: 'SKIPPED' };
+        }
+
+        results.set(segmentId, result);
+      }
+    }
+
+    // Ensure all segments have results, add SKIPPED for missing ones
+    segments.forEach((segment) => {
+      if (!results.has(segment.segmentId)) {
+        results.set(segment.segmentId, { result: 'SKIPPED' });
+      }
+    });
+
+    console.log(`${providerName} parsed ${results.size} segment results`);
+    return results;
+  }
+
+  private applyConsensusLogic(
+    segments: any[],
+    claudeResults: Map<string, IndividualAIResult>,
+    geminiResults: Map<string, IndividualAIResult>,
+  ): SegmentAnalysisResult[] {
+    console.log('Applying consensus logic...');
+    const consensusResults: SegmentAnalysisResult[] = [];
+
+    for (const segment of segments) {
+      const segmentId = segment.segmentId;
+      const claudeResult = claudeResults.get(segmentId) || {
+        result: 'SKIPPED',
+      };
+      const geminiResult = geminiResults.get(segmentId) || {
+        result: 'SKIPPED',
+      };
+
+      // Apply consensus logic:
+      // - Both YES → YES
+      // - Either NO → NO
+      // - Both NO → NOT_SURE
+      // - Any SKIPPED → Use the other's result, or SKIPPED if both
+      let consensusResult: 'YES' | 'NO' | 'SKIPPED' | 'NOT_SURE';
+      let consensusReasons: string | undefined;
+      let consensusFix: string | undefined;
+
+      if (claudeResult.result === 'YES' && geminiResult.result === 'YES') {
+        consensusResult = 'YES';
+      } else if (claudeResult.result === 'NO' && geminiResult.result === 'NO') {
+        consensusResult = 'NOT_SURE';
+        consensusReasons = `Claude: ${claudeResult.reasons || 'Issues found'} | Gemini: ${geminiResult.reasons || 'Issues found'}`;
+        consensusFix = claudeResult.suggestedFix || geminiResult.suggestedFix;
+      } else if (claudeResult.result === 'NO' || geminiResult.result === 'NO') {
+        consensusResult = 'NO';
+        const noResult =
+          claudeResult.result === 'NO' ? claudeResult : geminiResult;
+        const provider = claudeResult.result === 'NO' ? 'Claude' : 'Gemini';
+        consensusReasons = `${provider}: ${noResult.reasons || 'Issues found'}`;
+        consensusFix = noResult.suggestedFix;
+      } else if (
+        claudeResult.result === 'SKIPPED' &&
+        geminiResult.result === 'SKIPPED'
+      ) {
+        consensusResult = 'SKIPPED';
+      } else if (claudeResult.result === 'SKIPPED') {
+        consensusResult = geminiResult.result;
+        consensusReasons = geminiResult.reasons;
+        consensusFix = geminiResult.suggestedFix;
+      } else if (geminiResult.result === 'SKIPPED') {
+        consensusResult = claudeResult.result;
+        consensusReasons = claudeResult.reasons;
+        consensusFix = claudeResult.suggestedFix;
+      } else {
+        // Default fallback
+        consensusResult = 'SKIPPED';
+      }
+
+      consensusResults.push({
+        segmentId,
+        result: consensusResult,
+        reasons: consensusReasons,
+        suggestedFix: consensusFix,
+        claudeResult,
+        geminiResult,
+      });
+    }
+
+    console.log(`Consensus applied to ${consensusResults.length} segments`);
+    return consensusResults;
+  }
+
+  // Token estimation helper methods
+  private estimateTokens(text: string): number {
+    // More conservative estimation: ~3 characters per token (Claude tends to use more tokens)
+    return Math.ceil(text.length / 3);
+  }
+
+  private estimateSegmentTokens(segment: any): number {
+    const sourceTokens = this.estimateTokens(segment.sourceText || '');
+    const targetTokens = this.estimateTokens(segment.targetText || '');
+    const idTokens = this.estimateTokens(segment.segmentId || '');
+    return sourceTokens + targetTokens + idTokens + 20; // +20 for labels and formatting
+  }
+
+  // Language detection helper methods
+  private isArabicLanguage(languageCode: string): boolean {
+    if (!languageCode) return false;
+
+    const normalizedCode = languageCode.toLowerCase().trim();
+
+    // Check for Arabic language codes (ISO 639-1: 'ar', and variants like 'ar-SA', 'ar-EG', etc.)
+    return normalizedCode === 'ar' || normalizedCode.startsWith('ar-');
+  }
+
+  private isRomanLanguage(languageCode: string): boolean {
+    if (!languageCode) return false;
+
+    const normalizedCode = languageCode.toLowerCase().trim();
+
+    // Extract base language code (e.g., 'en' from 'en-US')
+    const baseCode = normalizedCode.split('-')[0];
+
+    // List of Roman/Latin script languages (ISO 639-1 codes)
+    const romanLanguages = new Set([
+      'en', // English
+      'es', // Spanish
+      'fr', // French
+      'de', // German
+      'it', // Italian
+      'pt', // Portuguese
+      'nl', // Dutch
+      'pl', // Polish
+      'ro', // Romanian
+      'cs', // Czech
+      'sk', // Slovak
+      'hu', // Hungarian
+      'da', // Danish
+      'sv', // Swedish
+      'no', // Norwegian
+      'fi', // Finnish
+      'tr', // Turkish
+      'id', // Indonesian
+      'ms', // Malay
+      'tl', // Tagalog
+      'vi', // Vietnamese (uses Latin script with diacritics)
+      'sq', // Albanian
+      'hr', // Croatian
+      'sl', // Slovenian
+      'et', // Estonian
+      'lv', // Latvian
+      'lt', // Lithuanian
+      'mt', // Maltese
+      'ga', // Irish
+      'cy', // Welsh
+      'eu', // Basque
+      'ca', // Catalan
+      'gl', // Galician
+      'af', // Afrikaans
+      'sw', // Swahili
+      'zu', // Zulu
+      'xh', // Xhosa
+      'sn', // Shona
+      'st', // Sotho
+      'rw', // Kinyarwanda
+      'ny', // Chichewa
+      'mg', // Malagasy
+      'sm', // Samoan
+      'to', // Tongan
+      'fj', // Fijian
+      'haw', // Hawaiian
+      'is', // Icelandic
+      'fo', // Faroese
+      'lb', // Luxembourgish
+    ]);
+
+    return romanLanguages.has(baseCode);
+  }
+
+  private isNonRomanLanguage(languageCode: string): boolean {
+    if (!languageCode) return false;
+
+    const normalizedCode = languageCode.toLowerCase().trim();
+
+    // Extract base language code
+    const baseCode = normalizedCode.split('-')[0];
+
+    // List of non-Roman script languages
+    const nonRomanLanguages = new Set([
+      'ar', // Arabic
+      'he', // Hebrew
+      'fa', // Persian (Farsi)
+      'ur', // Urdu
+      'ps', // Pashto
+      'yi', // Yiddish
+      'zh', // Chinese
+      'ja', // Japanese
+      'ko', // Korean
+      'th', // Thai
+      'lo', // Lao
+      'my', // Burmese
+      'km', // Khmer
+      'ru', // Russian
+      'uk', // Ukrainian
+      'bg', // Bulgarian
+      'sr', // Serbian (Cyrillic)
+      'mk', // Macedonian
+      'be', // Belarusian
+      'kk', // Kazakh
+      'ky', // Kyrgyz
+      'tg', // Tajik
+      'mn', // Mongolian
+      'hi', // Hindi
+      'bn', // Bengali
+      'pa', // Punjabi
+      'gu', // Gujarati
+      'or', // Oriya
+      'ta', // Tamil
+      'te', // Telugu
+      'kn', // Kannada
+      'ml', // Malayalam
+      'si', // Sinhala
+      'ne', // Nepali
+      'mr', // Marathi
+      'sd', // Sindhi
+      'as', // Assamese
+      'ks', // Kashmiri
+      'dz', // Dzongkha
+      'bo', // Tibetan
+      'am', // Amharic
+      'ti', // Tigrinya
+      'om', // Oromo
+      'so', // Somali (can use both scripts, but often non-Roman)
+      'el', // Greek
+      'hy', // Armenian
+      'ka', // Georgian
+      'iu', // Inuktitut
+      'chr', // Cherokee
+    ]);
+
+    return nonRomanLanguages.has(baseCode);
+  }
+
+  // Method to build tag parameters from project instructions
+  private buildTagParams(
+    projectInstructions?: {
+      projectContext?: string;
+      tone?: string;
+      genderHandling?: string;
+      styleGuideHighlights?: string;
+    },
+    audience?: string,
+    additionalTagParams?: Record<string, any>,
+  ): Record<string, any> {
+    const tagParams: Record<string, any> = {};
+
+    // Map project instruction fields to tag parameters
+    if (projectInstructions?.projectContext?.trim()) {
+      tagParams.Context = projectInstructions.projectContext.trim();
+    }
+
+    if (projectInstructions?.tone?.trim()) {
+      tagParams.Tone = projectInstructions.tone.trim();
+    }
+
+    if (projectInstructions?.genderHandling?.trim()) {
+      tagParams.Gender = projectInstructions.genderHandling.trim();
+    }
+
+    if (projectInstructions?.styleGuideHighlights?.trim()) {
+      tagParams.Style = projectInstructions.styleGuideHighlights.trim();
+    }
+
+    if (audience?.trim()) {
+      tagParams.Audience = audience.trim();
+    }
+
+    // Merge with any additional tag parameters
+    if (additionalTagParams) {
+      Object.assign(tagParams, additionalTagParams);
+    }
+
+    this.logger.log(`Built tag parameters: ${JSON.stringify(tagParams)}`);
+    return tagParams;
+  }
+}

@@ -1,0 +1,418 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model User {
+  id                              String                          @id @default(uuid())
+  name                            String
+  email                           String                          @unique
+  password                        String
+  role                            String                          @default("user")
+  preferredAiMode                 String?                         @map("preferred_ai_mode") // User's preferred AI mode (overrides global setting if set)
+  createdAt                       DateTime                        @default(now())
+  updatedAt                       DateTime                        @updatedAt
+  files                           File[]
+  projects                        Project[]
+  qaAnalyses                      QAAnalysis[]
+  invitations                     Invitation[]                    @relation("InvitedByUser")
+  crossFileConsistencyAnalyses    CrossFileConsistencyAnalysis[]
+  reviewedCrossFileChecks         CrossFileConsistencyCheck[]
+
+  @@map("users")
+}
+
+model Client {
+  id        String    @id @default(uuid())
+  name      String
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@map("clients")
+}
+
+model Project {
+  id                            String                          @id @default(uuid())
+  userId                        String
+  clientName                    String                          @map("clientId")
+  title                         String
+  description                   String?
+  sourceLanguage                String
+  targetLanguage                String
+  domain                        String?                         // Made optional - no longer required
+  status                        ProjectStatus                   @default(draft)
+  progress                      Int                             @default(0)
+  creator                       String
+  projectInstructions           String?                         // JSON string containing project instructions
+  createdAt                     DateTime                        @default(now())
+  updatedAt                     DateTime                        @updatedAt
+  files                         File[]
+  qaAnalyses                    QAAnalysis[]
+  crossFileConsistencyAnalyses  CrossFileConsistencyAnalysis[]
+  user                          User                            @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("projects")
+}
+
+model File {
+  id              String        @id @default(uuid())
+  projectId       String
+  userId          String
+  type            FileType
+  fileUrl         String
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  fileName        String
+  fileSize        Int
+  mimeType        String
+  project         Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user            User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Relations for QA analyses that use this file
+  qaAnalysesAsSource     QAAnalysis[] @relation("QAAnalysisSourceFile")
+  qaAnalysesAsTermList   QAAnalysis[] @relation("QAAnalysisTermListFile")
+
+  @@map("files")
+}
+
+enum FileType {
+  xliff
+  termList
+  styleGuide
+  result
+}
+
+enum ProjectStatus {
+  draft
+  inProgress
+  completed
+  cancelled
+}
+
+enum AIProvider {
+  claude
+  gemini
+}
+
+model AIProviders {
+  id          Int      @id @default(autoincrement())
+  name        String   
+  providerKey String   @unique @map("provider_key") // claude, gemini
+  description String?
+  modelName   String   @map("model_name")
+  isActive    Boolean  @default(false) @map("is_active")
+  config      Json?    // For storing provider-specific configurations like temperature, etc.
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@map("ai_providers")
+}
+
+model AppSettings {
+  id                  Int      @id @default(autoincrement())
+  aiMode              String   @default("dual") @map("ai_mode") // dual, claude-sonnet, claude-haiku, gemini-flash, gemini-lite
+  selectedClaudeId    Int?     @map("selected_claude_id") // For dual mode: which Claude model to use
+  selectedGeminiId    Int?     @map("selected_gemini_id") // For dual mode: which Gemini model to use
+  autoRunRulesChecks  Boolean  @default(true) @map("auto_run_rules_checks") // Automatically run rules checks after QA analysis
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  @@map("app_settings")
+}
+
+enum SegmentStatus {
+  YES
+  NO
+  SKIPPED
+  NOT_SURE
+}
+
+model QAAnalysis {
+  id                    String          @id @default(uuid())
+  projectId             String
+  userId                String
+  sourceFileId          String?         // ID of the XLIFF file used for this analysis
+  termListFileId        String?         // ID of the term list file used for this analysis
+  analysisName          String?         // User-defined name for this analysis
+  aiProvider            String          @default("dual") // "dual" for both Claude + Gemini
+  styleGuide            String?         // Legacy field - will be migrated to projectInstructions
+  toneInstruction       String?         // Legacy field - will be migrated to projectInstructions
+  projectInstructions   String?         // JSON string containing structured project instructions
+  audience              String?         // Target audience for the translations
+  sourceLanguage        String?         // Source language from XLIFF file
+  targetLanguage        String?         // Target language from XLIFF file
+  status                String          @default("processing") // processing, completed, failed
+  totalSegments         Int
+  confirmedSegments     Int             @default(0)
+  issuesFound           Int             @default(0)
+  notSureCount          Int             @default(0) // count of NOT_SURE results
+  checksPerformed       Boolean         @default(false) // Whether rule-based QA checks have been performed
+  // Token tracking fields
+  claudeInputTokens     Int?            @default(0) // Total input tokens used by Claude
+  claudeOutputTokens    Int?            @default(0) // Total output tokens generated by Claude
+  geminiInputTokens     Int?            @default(0) // Total input tokens used by Gemini
+  geminiOutputTokens    Int?            @default(0) // Total output tokens generated by Gemini
+  totalCostUSD          Decimal?        @default(0) @db.Decimal(10, 6) // Total cost in USD
+  createdAt             DateTime        @default(now())
+  updatedAt             DateTime        @updatedAt
+
+  project               Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user                  User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sourceFile            File?           @relation("QAAnalysisSourceFile", fields: [sourceFileId], references: [id], onDelete: SetNull)
+  termListFile          File?           @relation("QAAnalysisTermListFile", fields: [termListFileId], references: [id], onDelete: SetNull)
+  segmentResults        SegmentResult[]
+  ruleBasedChecks       RuleBasedCheck[]
+  qaChecks              QACheck[]
+
+  @@map("qa_analyses")
+}
+
+model SegmentResult {
+  id            String        @id @default(uuid())
+  qaAnalysisId  String
+  segmentId     String        // from XLIFF
+  segmentOrder  Int           // order of segment in the XLIFF file (1, 2, 3...)
+  sourceText    String
+  targetText    String
+  result        SegmentStatus // consensus result
+  reasons       String?       // consensus reasons for NO/NOT_SURE
+  suggestedFix  String?       // consensus corrected target for NO/NOT_SURE
+  claudeResult  Json?         // Claude's individual response: {result, reasons, suggestedFix}
+  geminiResult  Json?         // Gemini's individual response: {result, reasons, suggestedFix}
+  isConfirmed   Boolean       @default(false) // manual QA confirmation
+  reviewedBy    String?       // user who reviewed it
+  reviewedAt    DateTime?
+  comments      Json?         // Array of comments: [{id, content, userId, user: {id, name, email, avatarUrl}, createdAt, updatedAt}]
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  qaAnalysis    QAAnalysis    @relation(fields: [qaAnalysisId], references: [id], onDelete: Cascade)
+
+  @@unique([qaAnalysisId, segmentId])
+  @@map("segment_results")
+}
+
+model Job {
+  id          String   @id @default(cuid())
+  userId      String
+  projectId   String?  // Link to project being processed
+  status      String   @default("pending")
+  createdAt   DateTime @default(now())
+  completedAt DateTime?
+  progress    Int      @default(0) // percentage 0–100
+  @@map("jobs")
+}
+
+model Invitation {
+  id        String   @id @default(uuid())
+  email     String
+  token     String   @unique
+  invitedBy String
+  status    String   @default("pending") // pending, accepted, expired
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  usedAt    DateTime?
+
+  inviter   User     @relation("InvitedByUser", fields: [invitedBy], references: [id], onDelete: Cascade)
+
+  @@map("invitations")
+}
+
+model Prompt {
+  id                Int      @id @default(autoincrement())
+  name              String   @unique @db.VarChar(255)
+  description       String
+  promptText        String   @map("prompt_text")
+  type              String   @default("qa-analysis") @db.VarChar(100)
+  requiredVariables String[] @default([]) @map("required_variables")
+  requiredTags      String[] @default([]) @map("required_tags")
+  summarizable      Boolean? @default(false)
+  aiSummary         String?  @map("ai_summary")
+  isActive          Boolean? @default(true) @map("is_active")
+  isDefault         Boolean? @default(false) @map("is_default")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@index([isActive], map: "idx_prompts_active")
+  @@index([isDefault], map: "idx_prompts_default")
+  @@index([type], map: "idx_prompts_type")
+  @@index([updatedAt(sort: Desc)], map: "idx_prompts_updated_at")
+  @@map("prompts")
+}
+
+enum CheckType {
+  inconsistency_in_target  // Same source text -> different target translations
+  inconsistency_in_source  // Different source texts -> same target translation
+  date_number_mismatch     // Dates or numbers in source don't match target
+  alphanumeric_mismatch    // Alphanumeric codes/IDs mismatch between source and target
+}
+
+enum Severity {
+  error
+  warning
+  info
+}
+
+enum CheckStatus {
+  pending
+  reviewed
+  ignored
+}
+
+enum CheckCategory {
+  TAGS
+  DATES_NUMBERS
+  PUNCTUATION
+  SPELLING
+  CONSISTENCY
+  FORMATTING
+  TERMINOLOGY
+  TRANSLATION_MEMORY
+  OTHER
+}
+
+enum QACheckStatus {
+  pending
+  reviewed
+  ignored
+  false_positive
+}
+
+model RuleBasedCheck {
+  id                  String      @id @default(uuid())
+  qaAnalysisId        String
+  checkType           CheckType
+  severity            Severity    @default(warning)
+  affectedSegmentIds  String[]    // Array of segment IDs involved in this inconsistency
+  sourceText          String?     // The source text (for inconsistency_in_target)
+  targetText          String?     // The target text (for inconsistency_in_source)
+  description         String      // AI-generated explanation of the inconsistency
+  suggestedAction     String?     // AI-generated suggestion to resolve
+  occurrences         Json        // Detailed occurrence data: [{segmentId, segmentOrder, sourceText, targetText}]
+  status              CheckStatus @default(pending)
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
+
+  qaAnalysis          QAAnalysis  @relation(fields: [qaAnalysisId], references: [id], onDelete: Cascade)
+
+  @@index([qaAnalysisId])
+  @@index([checkType])
+  @@index([status])
+  @@map("rule_based_checks")
+}
+
+model QACheck {
+  id              String         @id @default(uuid())
+  qaAnalysisId    String         @map("qa_analysis_id")
+  segmentId       String         @map("segment_id")
+  segmentOrder    Int            @map("segment_order")
+  checkCategory   CheckCategory  @map("check_category")
+  checkType       String         @map("check_type")
+  severity        Severity       @default(warning)
+  description     String
+  sourceText      String         @map("source_text")
+  targetText      String         @map("target_text")
+  expectedValue   String?        @map("expected_value")
+  actualValue     String?        @map("actual_value")
+  position        Int?           // Character position in text where issue occurs
+  context         Json?          // Additional context data
+  status          QACheckStatus  @default(pending)
+  isConfirmed     Boolean        @default(false) @map("is_confirmed")
+  reviewedBy      String?        @map("reviewed_by")
+  reviewedAt      DateTime?      @map("reviewed_at")
+  createdAt       DateTime       @default(now()) @map("created_at")
+  updatedAt       DateTime       @updatedAt @map("updated_at")
+
+  qaAnalysis      QAAnalysis     @relation(fields: [qaAnalysisId], references: [id], onDelete: Cascade)
+  comments        CheckComment[]
+
+  @@index([qaAnalysisId], map: "qa_checks_qa_analysis_id_idx")
+  @@index([segmentId], map: "qa_checks_segment_id_idx")
+  @@index([checkCategory], map: "qa_checks_check_category_idx")
+  @@index([severity], map: "qa_checks_severity_idx")
+  @@index([status], map: "qa_checks_status_idx")
+  @@index([qaAnalysisId, checkCategory], map: "qa_checks_qa_analysis_category_idx")
+  @@map("qa_checks")
+}
+
+model CheckComment {
+  id        String   @id @default(uuid())
+  checkId   String   @map("check_id")
+  userId    String   @map("user_id")
+  content   String
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  check     QACheck  @relation(fields: [checkId], references: [id], onDelete: Cascade)
+
+  @@index([checkId], map: "check_comments_check_id_idx")
+  @@index([userId], map: "check_comments_user_id_idx")
+  @@map("check_comments")
+}
+
+enum CrossFileCheckType {
+  cross_file_target_inconsistency  // Same source text has different targets across files
+  terms_list_violation              // XLIFF doesn't follow terms list
+  cross_file_source_inconsistency  // Different sources have same target across files
+}
+
+model CrossFileConsistencyAnalysis {
+  id                    String                        @id @default(uuid())
+  projectId             String                        @map("project_id")
+  analysisName          String                        @map("analysis_name")
+  selectedFileIds       String[]                      @map("selected_file_ids")
+  termListFileId        String?                       @map("term_list_file_id")
+  totalIssuesFound      Int                           @default(0) @map("total_issues_found")
+  targetInconsistencies Int                           @default(0) @map("target_inconsistencies")
+  sourceInconsistencies Int                           @default(0) @map("source_inconsistencies")
+  termListViolations    Int                           @default(0) @map("term_list_violations")
+  status                String                        @default("pending")
+  createdAt             DateTime                      @default(now()) @map("created_at")
+  createdById           String                        @map("created_by_id")
+  updatedAt             DateTime                      @updatedAt @map("updated_at")
+
+  project               Project                       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdBy             User                          @relation(fields: [createdById], references: [id])
+  checks                CrossFileConsistencyCheck[]
+
+  @@index([projectId])
+  @@index([createdById])
+  @@index([createdAt])
+  @@map("cross_file_consistency_analyses")
+}
+
+model CrossFileConsistencyCheck {
+  id                    String                        @id @default(uuid())
+  consistencyAnalysisId String                        @map("consistency_analysis_id")
+  checkType             String                        @map("check_type")
+  severity              Severity                      @default(warning)
+  description           String
+  sourceText            String                        @map("source_text")
+  targetText            String?                       @map("target_text")
+  expectedValue         String?                       @map("expected_value")
+  actualValue           String?                       @map("actual_value")
+  affectedFiles         Json                          @map("affected_files")
+  context               Json?
+  status                QACheckStatus                 @default(pending)
+  isConfirmed           Boolean                       @default(false) @map("is_confirmed")
+  reviewedById          String?                       @map("reviewed_by_id")
+  reviewedAt            DateTime?                     @map("reviewed_at")
+  comments              Json?
+  createdAt             DateTime                      @default(now()) @map("created_at")
+  updatedAt             DateTime                      @updatedAt @map("updated_at")
+
+  consistencyAnalysis   CrossFileConsistencyAnalysis  @relation(fields: [consistencyAnalysisId], references: [id], onDelete: Cascade)
+  reviewedBy            User?                         @relation(fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@index([consistencyAnalysisId])
+  @@index([checkType])
+  @@index([status])
+  @@index([severity])
+  @@index([isConfirmed])
+  @@map("cross_file_consistency_checks")
+}

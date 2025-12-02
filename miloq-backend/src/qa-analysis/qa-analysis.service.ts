@@ -1,0 +1,1711 @@
+import {
+  Injectable,
+  NotFoundException,
+  ForbiddenException,
+  Inject,
+  forwardRef,
+} from '@nestjs/common';
+import { PrismaService } from '../database/prisma.service';
+import { Prisma } from '@prisma/client';
+import {
+  UpdateSegmentConfirmationDto,
+  UpdateSegmentTargetTextDto,
+  CreateSegmentCommentDto,
+  UpdateSegmentCommentDto,
+} from './dto/qa-analysis-response.dto';
+import * as XLSX from 'xlsx';
+import { AIService } from '../ai-processing/ai.service';
+import { FileValidationService } from '../files/file-validation.service';
+import { SupabaseService } from '../supabase/supabase.service';
+import { AIProvidersService } from '../ai-providers/ai-providers.service';
+import { QAChecksService } from '../qa-checks/qa-checks.service';
+import { FileType } from '@prisma/client';
+import { AuthService } from '../auth/auth.service';
+
+@Injectable()
+export class QAAnalysisService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly aiService: AIService,
+    private readonly fileValidationService: FileValidationService,
+    private readonly supabaseService: SupabaseService,
+    private readonly aiProvidersService: AIProvidersService,
+    @Inject(forwardRef(() => QAChecksService))
+    private readonly qaChecksService: QAChecksService,
+    @Inject(forwardRef(() => AuthService))
+    private readonly authService: AuthService,
+  ) {}
+
+  // Get all QA analyses for a project
+  async getQAAnalysesByProjectId(projectId: string, userId: string, userRole: string) {
+    // Everyone can access all projects
+    const projectWhereClause = { id: projectId };
+
+    // First, verify the project exists
+    const project = await this.prisma.project.findFirst({
+      where: projectWhereClause,
+    });
+
+    if (!project) {
+      throw new NotFoundException('Project not found');
+    }
+
+    // Get all QA analyses for this project
+    const qaAnalyses = await this.prisma.qAAnalysis.findMany({
+      where: { projectId },
+      include: {
+        sourceFile: {
+          select: { id: true, fileName: true, type: true }
+        },
+        termListFile: {
+          select: { id: true, fileName: true, type: true }
+        }
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    return qaAnalyses;
+  }
+
+  // Get single QA analysis by project ID (latest one for backward compatibility)
+  async getQAAnalysisByProjectId(projectId: string, userId: string, userRole: string = 'user') {
+    const qaAnalyses = await this.getQAAnalysesByProjectId(projectId, userId, userRole);
+
+    if (qaAnalyses.length === 0) {
+      throw new NotFoundException('No QA analysis found for this project');
+    }
+
+    return qaAnalyses[0]; // Return the latest one
+  }
+
+  async getSegmentsByQAAnalysisId(qaAnalysisId: string, userId: string, userRole: string = 'user') {
+    // Everyone can access all QA analyses
+    const qaAnalysisWhereClause = { id: qaAnalysisId };
+
+    // First, verify the QA analysis exists
+    const qaAnalysis = await this.prisma.qAAnalysis.findFirst({
+      where: qaAnalysisWhereClause,
+    });
+
+    if (!qaAnalysis) {
+      throw new NotFoundException('QA analysis not found');
+    }
+
+    // Get all segment results for this QA analysis
+    const segments = await this.prisma.segmentResult.findMany({
+      where: { qaAnalysisId },
+      orderBy: { segmentOrder: 'asc' }, // Order by segment order from XLIFF file
+    });
+
+    return segments;
+  }
+
+  async getSegmentsByProjectId(projectId: string, userId: string, userRole: string = 'user') {
+    try {
+      // Get the QA analysis first
+      const qaAnalysis = await this.getQAAnalysisByProjectId(projectId, userId, userRole);
+
+      // Then get the segments
+      return this.getSegmentsByQAAnalysisId(qaAnalysis.id, userId, userRole);
+    } catch (error) {
+      // If no QA analysis exists yet, return empty array
+      if (error instanceof NotFoundException) {
+        return [];
+      }
+      throw error;
+    }
+  }
+
+  async updateSegmentConfirmation(
+    segmentId: string,
+    userId: string,
+    updateDto: UpdateSegmentConfirmationDto,
+    userRole: string = 'user',
+  ) {
+    // Everyone can access all segments
+    const segmentWhereClause = { id: segmentId };
+
+    // First, verify the segment exists
+    const segment = await this.prisma.segmentResult.findFirst({
+      where: segmentWhereClause,
+      include: {
+        qaAnalysis: true,
+      },
+    });
+
+    if (!segment) {
+      throw new NotFoundException('Segment not found');
+    }
+
+    // Update the segment confirmation
+    const updatedSegment = await this.prisma.segmentResult.update({
+      where: { id: segmentId },
+      data: {
+        isConfirmed: updateDto.isConfirmed,
+        reviewedBy: userId,
+        reviewedAt: new Date(),
+      },
+    });
+
+    // Update the QA analysis confirmed segments count
+    await this.updateQAAnalysisStats(segment.qaAnalysisId);
+
+    return updatedSegment;
+  }
+
+  async updateSegmentTargetText(
+    segmentId: string,
+    userId: string,
+    updateDto: UpdateSegmentTargetTextDto,
+  ) {
+    // Everyone can access all segments
+    const segment = await this.prisma.segmentResult.findFirst({
+      where: {
+        id: segmentId,
+      },
+      include: {
+        qaAnalysis: true,
+      },
+    });
+
+    if (!segment) {
+      throw new NotFoundException('Segment not found');
+    }
+
+    // Update the segment target text
+    const updatedSegment = await this.prisma.segmentResult.update({
+      where: { id: segmentId },
+      data: {
+        targetText: updateDto.targetText,
+        updatedAt: new Date(),
+      },
+    });
+
+    return updatedSegment;
+  }
+
+  private async updateQAAnalysisStats(qaAnalysisId: string) {
+    // Count confirmed segments and issues
+    const stats = await this.prisma.segmentResult.groupBy({
+      by: ['result'],
+      where: { qaAnalysisId },
+      _count: {
+        result: true,
+      },
+    });
+
+    const confirmedCount = await this.prisma.segmentResult.count({
+      where: {
+        qaAnalysisId,
+        OR: [
+          { result: 'YES' }, // Automatically confirmed by AI
+          { result: 'NO', isConfirmed: true }, // Manual confirmations of flagged segments
+          { result: 'NOT_SURE', isConfirmed: true }, // Manual confirmations of unclear segments
+        ],
+      },
+    });
+
+    const issuesCount = await this.prisma.segmentResult.count({
+      where: {
+        qaAnalysisId,
+        result: 'NO',
+        isConfirmed: false,
+      },
+    });
+
+    const notSureCount = await this.prisma.segmentResult.count({
+      where: {
+        qaAnalysisId,
+        result: 'NOT_SURE',
+      },
+    });
+
+    const totalSegments = await this.prisma.segmentResult.count({
+      where: { qaAnalysisId },
+    });
+
+    // Update the QA analysis with current stats
+    await this.prisma.qAAnalysis.update({
+      where: { id: qaAnalysisId },
+      data: {
+        totalSegments,
+        confirmedSegments: confirmedCount,
+        issuesFound: issuesCount,
+        notSureCount: notSureCount,
+        updatedAt: new Date(),
+      },
+    });
+  }
+
+  async getQAAnalysisStats(projectId: string, userId: string) {
+    try {
+      const qaAnalysis = await this.getQAAnalysisByProjectId(projectId, userId);
+
+      const segments = await this.prisma.segmentResult.findMany({
+        where: { qaAnalysisId: qaAnalysis.id },
+        select: { result: true, isConfirmed: true },
+      });
+
+      const stats = {
+        total: segments.length,
+        confirmed: segments.filter(
+          (s) => s.result === 'YES' || (s.result === 'NO' && s.isConfirmed),
+        ).length,
+        issues: segments.filter((s) => s.result === 'NO' && !s.isConfirmed)
+          .length,
+        skipped: segments.filter((s) => s.result === 'SKIPPED').length,
+        notSure: segments.filter((s) => s.result === 'NOT_SURE').length,
+      };
+
+      return {
+        ...qaAnalysis,
+        stats,
+      };
+    } catch (error) {
+      // If no QA analysis exists yet, return default stats
+      if (error instanceof NotFoundException) {
+        return {
+          id: null,
+          status: 'pending',
+          stats: {
+            total: 0,
+            confirmed: 0,
+            issues: 0,
+            skipped: 0,
+            notSure: 0,
+          },
+        };
+      }
+      throw error;
+    }
+  }
+
+  async exportQAAnalysisToExcel(
+    projectId: string,
+    userId: string,
+    userRole: string = 'user',
+    filterType: string = 'issues_only',
+  ): Promise<Buffer> {
+    // Everyone can access all projects
+    const projectWhereClause = { id: projectId };
+
+    // Get project details
+    const project = await this.prisma.project.findFirst({
+      where: projectWhereClause,
+    });
+
+    if (!project) {
+      throw new NotFoundException('Project not found');
+    }
+
+    // Get QA analysis and segments
+    const qaAnalysis = await this.getQAAnalysisByProjectId(projectId, userId, userRole);
+    const allSegments = await this.getSegmentsByProjectId(projectId, userId, userRole);
+
+    // Conditionally filter segments based on filterType
+    let segments = allSegments;
+    if (filterType === 'issues_only') {
+      // Filter only segments with issues (result = "NO" and not confirmed, or result = "NOT_SURE")
+      segments = allSegments.filter(
+        (segment) =>
+          (segment.result === 'NO' && !segment.isConfirmed) ||
+          segment.result === 'NOT_SURE',
+      );
+    }
+    // If filterType is 'all', use all segments without filtering
+
+    // Create Excel workbook
+    const workbook = XLSX.utils.book_new();
+
+    // Prepare data with single QA Issues column based on AI provider and detailed results
+    const excelData = segments.map((segment) => {
+      let qaIssues = '';
+      let suggestions = '';
+
+      // Cast JSONB fields to proper types for access
+      const claudeResult = segment.claudeResult as any;
+      const geminiResult = segment.geminiResult as any;
+
+      // Determine QA issues based on AI provider and available results
+      // Check if both Claude and Gemini results exist (dual mode)
+      const hasBothResults = claudeResult && geminiResult;
+      const isClaudeProvider = qaAnalysis.aiProvider?.startsWith('claude');
+      const isGeminiProvider = qaAnalysis.aiProvider?.startsWith('gemini');
+
+      if (hasBothResults) {
+        // For dual mode, combine both AI results with clear labeling
+        const claudeIssues =
+          claudeResult?.details || claudeResult?.reasons || '';
+        const geminiIssues =
+          geminiResult?.details || geminiResult?.reasons || '';
+
+        const issuesParts: string[] = [];
+        if (claudeIssues && claudeResult?.result === 'NO') {
+          issuesParts.push(`Claude: ${claudeIssues}`);
+        }
+        if (geminiIssues && geminiResult?.result === 'NO') {
+          issuesParts.push(`Gemini: ${geminiIssues}`);
+        }
+
+        if (issuesParts.length > 0) {
+          qaIssues = issuesParts.join(' | ');
+        } else if (segment.result === 'NOT_SURE') {
+          qaIssues = segment.reasons || 'Review needed';
+        } else if (segment.result === 'YES') {
+          qaIssues = 'No issues';
+        } else {
+          qaIssues = segment.reasons || '';
+        }
+      } else if (isClaudeProvider && claudeResult) {
+        // For Claude-only mode (claude, claude-sonnet, claude-haiku)
+        if (claudeResult?.result === 'NO') {
+          qaIssues =
+            claudeResult?.details ||
+            claudeResult?.reasons ||
+            segment.reasons ||
+            'Issues found';
+        } else if (segment.result === 'NOT_SURE') {
+          qaIssues = claudeResult?.reasons || segment.reasons || 'Review needed';
+        } else if (segment.result === 'YES') {
+          qaIssues = 'No issues';
+        } else {
+          qaIssues = segment.reasons || '';
+        }
+      } else if (isGeminiProvider && geminiResult) {
+        // For Gemini-only mode (gemini, gemini-flash, gemini-flash-lite)
+        if (geminiResult?.result === 'NO') {
+          qaIssues =
+            geminiResult?.details ||
+            geminiResult?.reasons ||
+            segment.reasons ||
+            'Issues found';
+        } else if (segment.result === 'NOT_SURE') {
+          qaIssues = geminiResult?.reasons || segment.reasons || 'Review needed';
+        } else if (segment.result === 'YES') {
+          qaIssues = 'No issues';
+        } else {
+          qaIssues = segment.reasons || '';
+        }
+      } else {
+        // Fallback based on segment result
+        if (segment.result === 'NO' && !segment.isConfirmed) {
+          qaIssues = segment.reasons || 'Issues found';
+        } else if (segment.result === 'NOT_SURE') {
+          qaIssues = segment.reasons || 'Review needed';
+        } else if (segment.result === 'YES') {
+          qaIssues = 'No issues';
+        } else {
+          qaIssues = segment.reasons || '';
+        }
+      }
+
+      // Extract suggestions from the appropriate AI result or general suggestedFix
+      if (isClaudeProvider && claudeResult?.suggestedFix) {
+        suggestions = claudeResult.suggestedFix;
+      } else if (isGeminiProvider && geminiResult?.suggestedFix) {
+        suggestions = geminiResult.suggestedFix;
+      } else if (hasBothResults) {
+        // For dual mode, prefer the one that has a suggestion, or combine both
+        const claudeSuggestion = claudeResult?.suggestedFix || '';
+        const geminiSuggestion = geminiResult?.suggestedFix || '';
+        if (claudeSuggestion && geminiSuggestion) {
+          suggestions = `Claude: ${claudeSuggestion} | Gemini: ${geminiSuggestion}`;
+        } else {
+          suggestions =
+            claudeSuggestion || geminiSuggestion || segment.suggestedFix || '';
+        }
+      } else {
+        suggestions = segment.suggestedFix || '';
+      }
+
+      // Format segment comments for better Excel display
+      let segmentComments = '';
+      if (
+        segment.comments &&
+        Array.isArray(segment.comments) &&
+        segment.comments.length > 0
+      ) {
+        segmentComments = (segment.comments as any[])
+          .map((comment: any, idx: number) => {
+            return `[${idx + 1}] ${comment.content}`;
+          })
+          .join(' | ');
+      } else {
+        segmentComments = 'No comments';
+      }
+
+      return {
+        'Segment no.': segment.segmentOrder,
+        Source: segment.sourceText,
+        Translation: segment.targetText,
+        'QA Issues': qaIssues,
+        'Suggested Fix': suggestions || 'No suggestions',
+        'Segment Comments': segmentComments,
+      };
+    });
+
+    // Create worksheet
+    const worksheet = XLSX.utils.json_to_sheet(excelData);
+
+    // Set column widths for better formatting with comments column
+    const columnWidths = [
+      { wch: 12 }, // Segment no.
+      { wch: 35 }, // Source
+      { wch: 35 }, // Translation
+      { wch: 60 }, // QA Issues (wider to accommodate detailed information)
+      { wch: 40 }, // Suggested Fix
+      { wch: 50 }, // Segment Comments
+    ];
+    worksheet['!cols'] = columnWidths;
+
+    // Auto-size row heights based on content length
+    const rowHeights: { hpt?: number }[] = [];
+
+    // Header row - standard height
+    rowHeights[0] = { hpt: 20 };
+
+    // Data rows - calculate height based on content with better estimation
+    segments.forEach((segment, index) => {
+      const rowIndex = index + 1; // +1 because row 0 is header
+
+      // Get content for each column with their respective widths
+      const segmentData = excelData[index];
+      const columnContents = [
+        { content: segmentData['Segment no.'], width: 12 },
+        { content: segmentData['Source'], width: 35 },
+        { content: segmentData['Translation'], width: 35 },
+        { content: segmentData['QA Issues'], width: 60 },
+        { content: segmentData['Suggested Fix'], width: 40 },
+        { content: segmentData['Segment Comments'], width: 50 },
+      ];
+
+      // Calculate lines needed for each column more accurately
+      let maxLines = 1;
+      columnContents.forEach(({ content, width }) => {
+        const contentStr = String(content);
+        if (contentStr.length === 0) return;
+
+        // More accurate line calculation considering:
+        // - Average characters per line based on column width
+        // - Word wrapping (count spaces to estimate line breaks)
+        const avgCharsPerLine = Math.floor(width * 1.2); // More realistic estimate
+        const words = contentStr.split(' ');
+        let currentLineLength = 0;
+        let lines = 1;
+
+        words.forEach((word) => {
+          if (currentLineLength + word.length + 1 > avgCharsPerLine) {
+            lines++;
+            currentLineLength = word.length;
+          } else {
+            currentLineLength += word.length + 1; // +1 for space
+          }
+        });
+
+        maxLines = Math.max(maxLines, lines);
+      });
+
+      // Set height with better scaling - increased base height and cap
+      const baseHeight = 18; // Slightly larger base height
+      const lineHeight = 14; // Height per line
+      const maxHeight = 200; // Increased maximum height for very long content
+
+      const calculatedHeight = Math.max(
+        baseHeight,
+        Math.min(maxLines * lineHeight, maxHeight),
+      );
+      rowHeights[rowIndex] = { hpt: calculatedHeight };
+    });
+
+    worksheet['!rows'] = rowHeights;
+
+    // Style the header row (make it bold and colored)
+    const headerStyle = {
+      font: { bold: true },
+      fill: { fgColor: { rgb: '366092' } }, // Blue background like in the image
+      alignment: { horizontal: 'center' },
+    };
+
+    // Apply header styling (updated for 6 columns)
+    ['A1', 'B1', 'C1', 'D1', 'E1', 'F1'].forEach((cell) => {
+      if (worksheet[cell]) {
+        worksheet[cell].s = headerStyle;
+      }
+    });
+
+    // Apply text wrapping to all data cells for better readability
+    const wrapTextStyle = {
+      alignment: {
+        wrapText: true,
+        vertical: 'top', // Align text to top of cell
+      },
+    };
+
+    // Apply wrapping style to all data cells
+    segments.forEach((_, index) => {
+      const rowIndex = index + 2; // +2 because Excel is 1-indexed and row 1 is header
+      ['A', 'B', 'C', 'D', 'E', 'F'].forEach((col) => {
+        const cellRef = `${col}${rowIndex}`;
+        if (worksheet[cellRef]) {
+          worksheet[cellRef].s = { ...worksheet[cellRef].s, ...wrapTextStyle };
+        }
+      });
+    });
+
+    // Add the worksheet to workbook
+    XLSX.utils.book_append_sheet(workbook, worksheet, 'QA Analysis Report');
+
+    // Generate Excel buffer
+    const excelBuffer = XLSX.write(workbook, {
+      type: 'buffer',
+      bookType: 'xlsx',
+      compression: true,
+    });
+
+    return Buffer.from(excelBuffer);
+  }
+
+  async exportQAAnalysisToExcelById(
+    qaAnalysisId: string,
+    userId: string,
+    userRole: string = 'user',
+    filterType: string = 'issues_only',
+  ): Promise<Buffer> {
+    // Everyone can access all QA analyses
+    // Get QA analysis with project information
+    const qaAnalysis = await this.prisma.qAAnalysis.findFirst({
+      where: { id: qaAnalysisId },
+      include: {
+        project: true,
+      },
+    });
+
+    if (!qaAnalysis) {
+      throw new NotFoundException('QA analysis not found');
+    }
+
+    // Get segments for this specific QA analysis
+    const allSegments = await this.getSegmentsByQAAnalysisId(
+      qaAnalysisId,
+      userId,
+      userRole,
+    );
+
+    // Conditionally filter segments based on filterType
+    let segments = allSegments;
+    if (filterType === 'issues_only') {
+      // Filter only segments with issues (result = "NO" and not confirmed, or result = "NOT_SURE")
+      segments = allSegments.filter(
+        (segment) =>
+          (segment.result === 'NO' && !segment.isConfirmed) ||
+          segment.result === 'NOT_SURE',
+      );
+    }
+    // If filterType is 'all', use all segments without filtering
+
+    // Create Excel workbook
+    const workbook = XLSX.utils.book_new();
+
+    // Prepare data with single QA Issues column based on AI provider and detailed results
+    const excelData = segments.map((segment) => {
+      let qaIssues = '';
+      let suggestions = '';
+
+      // Cast JSONB fields to proper types for access
+      const claudeResult = segment.claudeResult as any;
+      const geminiResult = segment.geminiResult as any;
+
+      // Determine QA issues based on AI provider and available results
+      // Check if both Claude and Gemini results exist (dual mode)
+      const hasBothResults = claudeResult && geminiResult;
+      const isClaudeProvider = qaAnalysis.aiProvider?.startsWith('claude');
+      const isGeminiProvider = qaAnalysis.aiProvider?.startsWith('gemini');
+
+      if (hasBothResults) {
+        // For dual mode, combine both AI results with clear labeling
+        const claudeIssues =
+          claudeResult?.details || claudeResult?.reasons || '';
+        const geminiIssues =
+          geminiResult?.details || geminiResult?.reasons || '';
+
+        const issuesParts: string[] = [];
+        if (claudeIssues && claudeResult?.result === 'NO') {
+          issuesParts.push(`Claude: ${claudeIssues}`);
+        }
+        if (geminiIssues && geminiResult?.result === 'NO') {
+          issuesParts.push(`Gemini: ${geminiIssues}`);
+        }
+
+        if (issuesParts.length > 0) {
+          qaIssues = issuesParts.join(' | ');
+        } else if (segment.result === 'NOT_SURE') {
+          qaIssues = segment.reasons || 'Review needed';
+        } else if (segment.result === 'YES') {
+          qaIssues = 'No issues';
+        } else {
+          qaIssues = segment.reasons || '';
+        }
+      } else if (isClaudeProvider && claudeResult) {
+        // For Claude-only mode (claude, claude-sonnet, claude-haiku)
+        if (claudeResult?.result === 'NO') {
+          qaIssues =
+            claudeResult?.details ||
+            claudeResult?.reasons ||
+            segment.reasons ||
+            'Issues found';
+        } else if (segment.result === 'NOT_SURE') {
+          qaIssues = claudeResult?.reasons || segment.reasons || 'Review needed';
+        } else if (segment.result === 'YES') {
+          qaIssues = 'No issues';
+        } else {
+          qaIssues = segment.reasons || '';
+        }
+      } else if (isGeminiProvider && geminiResult) {
+        // For Gemini-only mode (gemini, gemini-flash, gemini-flash-lite)
+        if (geminiResult?.result === 'NO') {
+          qaIssues =
+            geminiResult?.details ||
+            geminiResult?.reasons ||
+            segment.reasons ||
+            'Issues found';
+        } else if (segment.result === 'NOT_SURE') {
+          qaIssues = geminiResult?.reasons || segment.reasons || 'Review needed';
+        } else if (segment.result === 'YES') {
+          qaIssues = 'No issues';
+        } else {
+          qaIssues = segment.reasons || '';
+        }
+      } else {
+        // Fallback based on segment result
+        if (segment.result === 'NO' && !segment.isConfirmed) {
+          qaIssues = segment.reasons || 'Issues found';
+        } else if (segment.result === 'NOT_SURE') {
+          qaIssues = segment.reasons || 'Review needed';
+        } else if (segment.result === 'YES') {
+          qaIssues = 'No issues';
+        } else {
+          qaIssues = segment.reasons || '';
+        }
+      }
+
+      // Extract suggestions from the appropriate AI result or general suggestedFix
+      if (isClaudeProvider && claudeResult?.suggestedFix) {
+        suggestions = claudeResult.suggestedFix;
+      } else if (isGeminiProvider && geminiResult?.suggestedFix) {
+        suggestions = geminiResult.suggestedFix;
+      } else if (hasBothResults) {
+        // For dual mode, prefer the one that has a suggestion, or combine both
+        const claudeSuggestion = claudeResult?.suggestedFix || '';
+        const geminiSuggestion = geminiResult?.suggestedFix || '';
+        if (claudeSuggestion && geminiSuggestion) {
+          suggestions = `Claude: ${claudeSuggestion} | Gemini: ${geminiSuggestion}`;
+        } else {
+          suggestions =
+            claudeSuggestion || geminiSuggestion || segment.suggestedFix || '';
+        }
+      } else {
+        suggestions = segment.suggestedFix || '';
+      }
+
+      // Format segment comments for better Excel display
+      let segmentComments = '';
+      if (
+        segment.comments &&
+        Array.isArray(segment.comments) &&
+        segment.comments.length > 0
+      ) {
+        segmentComments = (segment.comments as any[])
+          .map((comment: any, idx: number) => {
+            return `[${idx + 1}] ${comment.content}`;
+          })
+          .join(' | ');
+      } else {
+        segmentComments = 'No comments';
+      }
+
+      return {
+        'Segment no.': segment.segmentOrder,
+        Source: segment.sourceText,
+        Translation: segment.targetText,
+        'QA Issues': qaIssues,
+        'Suggested Fix': suggestions || 'No suggestions',
+        'Segment Comments': segmentComments,
+      };
+    });
+
+    // Create worksheet
+    const worksheet = XLSX.utils.json_to_sheet(excelData);
+
+    // Set column widths for better formatting with comments column
+    const columnWidths = [
+      { wch: 12 }, // Segment no.
+      { wch: 35 }, // Source
+      { wch: 35 }, // Translation
+      { wch: 60 }, // QA Issues (wider to accommodate detailed information)
+      { wch: 40 }, // Suggested Fix
+      { wch: 50 }, // Segment Comments
+    ];
+    worksheet['!cols'] = columnWidths;
+
+    // Auto-size row heights based on content length
+    const rowHeights: { hpt?: number }[] = [];
+
+    // Header row - standard height
+    rowHeights[0] = { hpt: 20 };
+
+    // Data rows - calculate height based on content with better estimation
+    segments.forEach((segment, index) => {
+      const rowIndex = index + 1; // +1 because row 0 is header
+
+      // Get content for each column with their respective widths
+      const segmentData = excelData[index];
+      const columnContents = [
+        { content: segmentData['Segment no.'], width: 12 },
+        { content: segmentData['Source'], width: 35 },
+        { content: segmentData['Translation'], width: 35 },
+        { content: segmentData['QA Issues'], width: 60 },
+        { content: segmentData['Suggested Fix'], width: 40 },
+        { content: segmentData['Segment Comments'], width: 50 },
+      ];
+
+      // Calculate lines needed for each column more accurately
+      let maxLines = 1;
+      columnContents.forEach(({ content, width }) => {
+        const contentStr = String(content);
+        if (contentStr.length === 0) return;
+
+        // More accurate line calculation considering:
+        // - Average characters per line based on column width
+        // - Word wrapping (count spaces to estimate line breaks)
+        const avgCharsPerLine = Math.floor(width * 1.2); // More realistic estimate
+        const words = contentStr.split(' ');
+        let currentLineLength = 0;
+        let lines = 1;
+
+        words.forEach((word) => {
+          if (currentLineLength + word.length + 1 > avgCharsPerLine) {
+            lines++;
+            currentLineLength = word.length;
+          } else {
+            currentLineLength += word.length + 1; // +1 for space
+          }
+        });
+
+        maxLines = Math.max(maxLines, lines);
+      });
+
+      // Set height with better scaling - increased base height and cap
+      const baseHeight = 18; // Slightly larger base height
+      const lineHeight = 14; // Height per line
+      const maxHeight = 200; // Increased maximum height for very long content
+
+      const calculatedHeight = Math.max(
+        baseHeight,
+        Math.min(maxLines * lineHeight, maxHeight),
+      );
+      rowHeights[rowIndex] = { hpt: calculatedHeight };
+    });
+
+    worksheet['!rows'] = rowHeights;
+
+    // Style the header row (make it bold and colored)
+    const headerStyle = {
+      font: { bold: true },
+      fill: { fgColor: { rgb: '366092' } }, // Blue background like in the image
+      alignment: { horizontal: 'center' },
+    };
+
+    // Apply header styling (updated for 6 columns)
+    ['A1', 'B1', 'C1', 'D1', 'E1', 'F1'].forEach((cell) => {
+      if (worksheet[cell]) {
+        worksheet[cell].s = headerStyle;
+      }
+    });
+
+    // Apply text wrapping to all data cells for better readability
+    const wrapTextStyle = {
+      alignment: {
+        wrapText: true,
+        vertical: 'top', // Align text to top of cell
+      },
+    };
+
+    // Apply wrapping style to all data cells
+    segments.forEach((_, index) => {
+      const rowIndex = index + 2; // +2 because Excel is 1-indexed and row 1 is header
+      ['A', 'B', 'C', 'D', 'E', 'F'].forEach((col) => {
+        const cellRef = `${col}${rowIndex}`;
+        if (worksheet[cellRef]) {
+          worksheet[cellRef].s = { ...worksheet[cellRef].s, ...wrapTextStyle };
+        }
+      });
+    });
+
+    // Add the worksheet to workbook
+    XLSX.utils.book_append_sheet(workbook, worksheet, 'QA Analysis Report');
+
+    // Generate Excel buffer
+    const excelBuffer = XLSX.write(workbook, {
+      type: 'buffer',
+      bookType: 'xlsx',
+      compression: true,
+    });
+
+    return Buffer.from(excelBuffer);
+  }
+
+  // Comment methods
+  async getSegmentComments(segmentId: string, userId: string, userRole: string = 'user') {
+    // Everyone can access all segments
+    const segmentWhereClause = { id: segmentId };
+
+    // First, verify the segment exists
+    const segment = await this.prisma.segmentResult.findFirst({
+      where: segmentWhereClause,
+      select: {
+        id: true,
+        comments: true,
+      },
+    });
+
+    if (!segment) {
+      throw new NotFoundException('Segment not found');
+    }
+
+    // Return the comments array from the JSON field, or empty array if null
+    return (segment.comments as any[]) || [];
+  }
+
+  async addSegmentComment(
+    segmentId: string,
+    userId: string,
+    createCommentDto: CreateSegmentCommentDto,
+    userRole: string = 'user',
+  ) {
+    // Everyone can access all segments
+    const segmentWhereClause = { id: segmentId };
+
+    // First, verify the segment exists
+    const segment = await this.prisma.segmentResult.findFirst({
+      where: segmentWhereClause,
+      select: {
+        id: true,
+        comments: true,
+      },
+    });
+
+    if (!segment) {
+      throw new NotFoundException('Segment not found');
+    }
+
+    // Get user details for the comment
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        // Note: Add avatarUrl field to User model in the future if needed
+      },
+    });
+
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+
+    // Create new comment object
+    const newComment = {
+      id: crypto.randomUUID(), // Generate UUID for comment
+      content: createCommentDto.content,
+      userId: userId,
+      user: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        avatarUrl: null, // Add this field to User model later if needed
+      },
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+
+    // Get existing comments and add the new one
+    const existingComments = (segment.comments as any[]) || [];
+    const updatedComments = [...existingComments, newComment];
+
+    // Update the segment with the new comments array
+    await this.prisma.segmentResult.update({
+      where: { id: segmentId },
+      data: {
+        comments: updatedComments,
+        updatedAt: new Date(),
+      },
+    });
+
+    return newComment;
+  }
+
+  async updateSegmentComment(
+    commentId: string,
+    userId: string,
+    updateCommentDto: UpdateSegmentCommentDto,
+    userRole: string = 'user',
+  ) {
+    // Everyone can access all segments
+    const segmentWhereClause = {
+      comments: {
+        not: Prisma.JsonNull,
+      },
+    };
+
+    // Find the segment that contains this comment
+    // Since we can't easily query JSON arrays in Prisma, we'll get all segments
+    // and filter in JavaScript (for now - consider indexing for performance later)
+    const segments = await this.prisma.segmentResult.findMany({
+      where: segmentWhereClause,
+      select: {
+        id: true,
+        comments: true,
+      },
+    });
+
+    // Filter segments that contain the comment ID
+    const segmentsWithComment = segments.filter((segment) => {
+      const comments = (segment.comments as any[]) || [];
+      return comments.some((c) => c.id === commentId);
+    });
+
+    if (segmentsWithComment.length === 0) {
+      throw new NotFoundException('Comment not found or access denied');
+    }
+
+    const segment = segmentsWithComment[0];
+    const comments = (segment.comments as any[]) || [];
+
+    // Find the specific comment and verify ownership
+    const commentIndex = comments.findIndex((c) => c.id === commentId);
+    if (commentIndex === -1) {
+      throw new NotFoundException('Comment not found');
+    }
+
+    const comment = comments[commentIndex];
+    if (comment.userId !== userId) {
+      throw new ForbiddenException('You can only update your own comments');
+    }
+
+    // Update the comment
+    comments[commentIndex] = {
+      ...comment,
+      content: updateCommentDto.content,
+      updatedAt: new Date().toISOString(),
+    };
+
+    // Update the segment with the modified comments array
+    await this.prisma.segmentResult.update({
+      where: { id: segment.id },
+      data: {
+        comments: comments,
+        updatedAt: new Date(),
+      },
+    });
+
+    return comments[commentIndex];
+  }
+
+  async deleteSegmentComment(commentId: string, userId: string, userRole: string = 'user') {
+    // Everyone can access all segments
+    const segmentWhereClause = {
+      comments: {
+        not: Prisma.JsonNull,
+      },
+    };
+
+    // Find the segment that contains this comment
+    // Since we can't easily query JSON arrays in Prisma, we'll get all segments
+    // and filter in JavaScript (for now - consider indexing for performance later)
+    const segments = await this.prisma.segmentResult.findMany({
+      where: segmentWhereClause,
+      select: {
+        id: true,
+        comments: true,
+      },
+    });
+
+    // Filter segments that contain the comment ID
+    const segmentsWithComment = segments.filter((segment) => {
+      const comments = (segment.comments as any[]) || [];
+      return comments.some((c) => c.id === commentId);
+    });
+
+    if (segmentsWithComment.length === 0) {
+      throw new NotFoundException('Comment not found or access denied');
+    }
+
+    const segment = segmentsWithComment[0];
+    const comments = (segment.comments as any[]) || [];
+
+    // Find the specific comment and verify ownership
+    const commentIndex = comments.findIndex((c) => c.id === commentId);
+    if (commentIndex === -1) {
+      throw new NotFoundException('Comment not found');
+    }
+
+    const comment = comments[commentIndex];
+    if (comment.userId !== userId) {
+      throw new ForbiddenException('You can only delete your own comments');
+    }
+
+    // Remove the comment from the array
+    const updatedComments = comments.filter((c) => c.id !== commentId);
+
+    // Update the segment with the modified comments array
+    await this.prisma.segmentResult.update({
+      where: { id: segment.id },
+      data: {
+        comments: updatedComments,
+        updatedAt: new Date(),
+      },
+    });
+
+    return { message: 'Comment deleted successfully' };
+  }
+
+  // Start a new QA analysis manually
+  async startQAAnalysis(
+    projectId: string,
+    userId: string,
+    sourceFileId: string,
+    termListFileId: string | null,
+    analysisName: string | null,
+    projectInstructions?: {
+      projectContext?: string;
+      tone?: string;
+      genderHandling?: string;
+      styleGuideHighlights?: string;
+    },
+    audience?: string,
+    progressCallback?: (progress: number) => Promise<void>,
+  ) {
+    // Everyone can access all projects
+    const project = await this.prisma.project.findFirst({
+      where: { id: projectId },
+    });
+
+    if (!project) {
+      throw new NotFoundException('Project not found');
+    }
+
+    // Verify source file exists and belongs to project
+    const sourceFile = await this.prisma.file.findFirst({
+      where: {
+        id: sourceFileId,
+        projectId,
+        type: FileType.xliff
+      },
+    });
+
+    if (!sourceFile) {
+      throw new NotFoundException('Source XLIFF file not found');
+    }
+
+    // Verify term list file exists if provided
+    let termListFile: any = null;
+    if (termListFileId) {
+      termListFile = await this.prisma.file.findFirst({
+        where: {
+          id: termListFileId,
+          projectId,
+          type: FileType.termList,
+        },
+      });
+
+      if (!termListFile) {
+        throw new NotFoundException('Term list file not found');
+      }
+    }
+
+    if (progressCallback) await progressCallback(10);
+
+    // Download and parse XLIFF file
+    const xliffContent = await this.supabaseService.downloadFileAsString(sourceFile.fileUrl);
+    const xliffData = this.fileValidationService.parseXLIFFContent(xliffContent);
+
+    // Download and parse term list file if provided
+    let glossaryPairs: any[] = [];
+    if (termListFile && termListFile.fileUrl) {
+      // Download as Buffer for Excel files
+      const termListBuffer = await this.supabaseService.downloadFileAsBuffer(termListFile.fileUrl);
+
+      // Convert XLSX to CSV
+      const xlsxValidation = this.fileValidationService.validateXLSXContent(termListBuffer);
+
+      if (!xlsxValidation.isValid || !xlsxValidation.csvContent) {
+        console.error('Failed to parse term list XLSX file:', xlsxValidation.errors);
+        throw new Error('Invalid term list XLSX file');
+      }
+
+      // Parse CSV content to get term pairs
+      glossaryPairs = this.fileValidationService.parseTermListToJSON(xlsxValidation.csvContent);
+      console.log(`Loaded ${glossaryPairs.length} terms from term list file`);
+    }
+
+    if (progressCallback) await progressCallback(20);
+
+    // Get user's effective AI mode (user preference or global setting)
+    const effectiveAiMode = await this.authService.getEffectiveAIMode(userId);
+
+    // Process with AI (reserve space for rules-based checks)
+    const aiProgressCallback = progressCallback ? async (aiProgress: number) => {
+      const overallProgress = 20 + (aiProgress * 50) / 100; // Map 0-100% to 20-70%
+      await progressCallback(Math.round(overallProgress));
+    } : undefined;
+
+    const analysisResult = await this.aiService.processQAAnalysis(
+      xliffData,
+      glossaryPairs,
+      project,
+      projectInstructions,
+      audience,
+      aiProgressCallback,
+      undefined, // tagParams
+      effectiveAiMode, // User's preferred AI mode (overrides global setting)
+    );
+
+    if (progressCallback) await progressCallback(70);
+
+    // Create QA Analysis record
+    const qaAnalysis = await this.prisma.qAAnalysis.create({
+      data: {
+        projectId,
+        userId,
+        sourceFileId,
+        termListFileId,
+        analysisName: analysisName || `QA Analysis ${new Date().toLocaleString()}`,
+        aiProvider: effectiveAiMode, // Store the actual AI mode used (user preference or global)
+        projectInstructions: projectInstructions
+          ? JSON.stringify(projectInstructions)
+          : null,
+        audience,
+        sourceLanguage: xliffData.sourceLanguage || null,
+        targetLanguage: xliffData.targetLanguage || null,
+        status: 'completed',
+        totalSegments: analysisResult.totalSegments,
+        confirmedSegments: analysisResult.confirmedSegments,
+        issuesFound: analysisResult.issuesFound,
+        notSureCount: analysisResult.notSureCount,
+        // Token usage data
+        claudeInputTokens: analysisResult.tokenUsage.claude?.inputTokens || 0,
+        claudeOutputTokens: analysisResult.tokenUsage.claude?.outputTokens || 0,
+        geminiInputTokens: analysisResult.tokenUsage.gemini?.inputTokens || 0,
+        geminiOutputTokens: analysisResult.tokenUsage.gemini?.outputTokens || 0,
+        totalCostUSD: analysisResult.tokenUsage.totalCostUSD,
+      } as any,
+    });
+
+    // Create segment results
+    const segmentResultsData = analysisResult.segments.map((segment, index) => ({
+      qaAnalysisId: qaAnalysis.id,
+      segmentId: segment.segmentId,
+      segmentOrder: index + 1, // Store the order starting from 1
+      sourceText:
+        xliffData.segments.find((s) => s.segmentId === segment.segmentId)
+          ?.sourceText || '',
+      targetText:
+        xliffData.segments.find((s) => s.segmentId === segment.segmentId)
+          ?.targetText || '',
+      result: segment.result as any,
+      reasons: segment.reasons,
+      suggestedFix: segment.suggestedFix,
+      claudeResult: segment.claudeResult as any,
+      geminiResult: segment.geminiResult as any,
+      isConfirmed: segment.result === 'YES',
+    }));
+
+    await this.prisma.segmentResult.createMany({
+      data: segmentResultsData,
+    });
+
+    if (progressCallback) await progressCallback(95);
+
+    return qaAnalysis;
+  }
+
+  // Start a new QA analysis as a background job
+  async startQAAnalysisAsJob(
+    projectId: string,
+    userId: string,
+    sourceFileId: string,
+    termListFileId: string | null,
+    analysisName: string | null,
+    projectInstructions?: {
+      projectContext?: string;
+      tone?: string;
+      genderHandling?: string;
+      styleGuideHighlights?: string;
+    },
+    audience?: string,
+  ): Promise<{ jobId: string }> {
+    // Everyone can access all projects
+    const project = await this.prisma.project.findFirst({
+      where: { id: projectId },
+    });
+
+    if (!project) {
+      throw new NotFoundException('Project not found');
+    }
+
+    // Create job record
+    const job = await this.prisma.job.create({
+      data: {
+        userId,
+        projectId,
+        status: 'pending',
+        progress: 0,
+      },
+    });
+
+    // Update project status to inProgress when job is created
+    await this.prisma.project.update({
+      where: { id: projectId },
+      data: { status: 'inProgress' },
+    });
+
+    // Start background processing
+    void this.processQAAnalysisInBackground(
+      job.id,
+      projectId,
+      userId,
+      sourceFileId,
+      termListFileId,
+      analysisName,
+      projectInstructions,
+      audience,
+    );
+
+    return { jobId: job.id };
+  }
+
+  // Process QA analysis in background with job tracking
+  private async processQAAnalysisInBackground(
+    jobId: string,
+    projectId: string,
+    userId: string,
+    sourceFileId: string,
+    termListFileId: string | null,
+    analysisName: string | null,
+    projectInstructions?: {
+      projectContext?: string;
+      tone?: string;
+      genderHandling?: string;
+      styleGuideHighlights?: string;
+    },
+    audience?: string,
+  ): Promise<void> {
+    console.log(`Starting QA analysis job ${jobId} for project ${projectId}`);
+
+    try {
+      // Update job status to in-progress
+      console.log(`Updating job ${jobId} status to in-progress`);
+      await this.prisma.job.update({
+        where: { id: jobId },
+        data: {
+          status: 'in-progress',
+          progress: 5,
+        },
+      });
+
+      // Create progress callback that updates the job
+      const progressCallback = async (progress: number): Promise<void> => {
+        try {
+          console.log(`Updating job ${jobId} progress to ${progress}%`);
+          await this.prisma.job.update({
+            where: { id: jobId },
+            data: { progress: Math.round(progress) },
+          });
+        } catch (error) {
+          console.error(`Failed to update job ${jobId} progress:`, error);
+        }
+      };
+
+      // Call the original startQAAnalysis method with progress tracking
+      console.log(`Starting QA analysis for job ${jobId}`);
+      let qaAnalysis;
+
+      try {
+        qaAnalysis = await this.startQAAnalysis(
+          projectId,
+          userId,
+          sourceFileId,
+          termListFileId,
+          analysisName,
+          projectInstructions,
+          audience,
+          progressCallback,
+        );
+        console.log(`QA analysis completed successfully for job ${jobId}`);
+
+        // Check if automatic rules checks are enabled
+        const appSettings = await this.aiProvidersService.getAppSettings();
+        if (appSettings.autoRunRulesChecks) {
+          // Run QA checks after analysis completes (if enabled in settings)
+          console.log(`Starting QA checks for analysis ${qaAnalysis.id} (auto-run enabled)`);
+          try {
+            // Create progress callback for rules checks (70-95%)
+            const rulesProgressCallback = async (rulesProgress: number) => {
+              try {
+                const overallProgress = 70 + (rulesProgress * 25) / 100; // Map 0-100% to 70-95%
+                console.log(`Rules checks progress: ${rulesProgress}%, overall: ${overallProgress}%`);
+                await this.prisma.job.update({
+                  where: { id: jobId },
+                  data: { progress: Math.round(overallProgress) },
+                });
+              } catch (error) {
+                console.error(`Failed to update rules checks progress:`, error);
+              }
+            };
+
+            await this.qaChecksService.runQAChecks(qaAnalysis.id, rulesProgressCallback);
+            console.log(`QA checks completed for analysis ${qaAnalysis.id}`);
+          } catch (checksError) {
+            console.error(`QA checks failed for analysis ${qaAnalysis.id}:`, checksError);
+            // Don't throw - checks failure shouldn't fail the main analysis
+          }
+        } else {
+          console.log(`Skipping automatic QA checks for analysis ${qaAnalysis.id} (auto-run disabled in settings)`);
+        }
+      } catch (analysisError) {
+        console.error(`QA analysis failed for job ${jobId}:`, analysisError);
+        throw analysisError; // Re-throw to be caught by outer catch block
+      }
+
+      console.log(`QA analysis completed for job ${jobId}, updating status to completed`);
+
+      // Mark job as completed - use a separate try-catch to ensure this always happens
+      try {
+        const updatedJob = await this.prisma.job.update({
+          where: { id: jobId },
+          data: {
+            status: 'completed',
+            progress: 100,
+            completedAt: new Date(),
+          },
+        });
+        console.log(`Successfully marked job ${jobId} as completed. Status: ${updatedJob.status}, Progress: ${updatedJob.progress}`);
+      } catch (updateError) {
+        console.error(`Failed to mark job ${jobId} as completed:`, updateError);
+        // Even if the status update fails, log it but don't throw since the analysis itself succeeded
+      }
+
+      // Update project status to completed when QA analysis finishes successfully
+      try {
+        await this.prisma.project.update({
+          where: { id: projectId },
+          data: { status: 'completed' },
+        });
+        console.log(`Successfully updated project ${projectId} status to completed`);
+      } catch (projectUpdateError) {
+        console.error(`Failed to update project ${projectId} status to completed:`, projectUpdateError);
+        // Log error but don't throw since the analysis itself succeeded
+      }
+
+      console.log(`QA analysis job ${jobId} completed successfully`);
+
+    } catch (error) {
+      console.error(`QA analysis job ${jobId} failed:`, error);
+
+      try {
+        // Mark job as failed
+        await this.prisma.job.update({
+          where: { id: jobId },
+          data: {
+            status: 'failed',
+            completedAt: new Date(),
+          },
+        });
+        console.log(`Marked job ${jobId} as failed`);
+      } catch (updateError) {
+        console.error(`Failed to update job ${jobId} status to failed:`, updateError);
+      }
+
+      // Reset project status to draft when QA analysis fails
+      try {
+        await this.prisma.project.update({
+          where: { id: projectId },
+          data: { status: 'draft' },
+        });
+        console.log(`Reset project ${projectId} status to draft due to analysis failure`);
+      } catch (projectUpdateError) {
+        console.error(`Failed to reset project ${projectId} status to draft:`, projectUpdateError);
+      }
+    }
+  }
+
+  // Get aggregated tokens and cost for all QA analyses in a project
+  async getProjectQAAnalysesAggregatedStats(projectId: string, userId: string, userRole: string = 'user') {
+    // Everyone can access all projects
+    const projectWhereClause = { id: projectId };
+
+    // First, verify the project exists
+    const project = await this.prisma.project.findFirst({
+      where: projectWhereClause,
+    });
+
+    if (!project) {
+      throw new NotFoundException('Project not found');
+    }
+
+    // Get aggregated stats for all QA analyses in the project
+    const aggregatedStats = await this.prisma.qAAnalysis.aggregate({
+      where: { projectId },
+      _sum: {
+        claudeInputTokens: true,
+        claudeOutputTokens: true,
+        geminiInputTokens: true,
+        geminiOutputTokens: true,
+        totalCostUSD: true,
+      },
+      _count: {
+        id: true,
+      },
+    });
+
+    // Calculate totals with null-safe handling
+    const totalClaudeTokens = (aggregatedStats._sum.claudeInputTokens || 0) + (aggregatedStats._sum.claudeOutputTokens || 0);
+    const totalGeminiTokens = (aggregatedStats._sum.geminiInputTokens || 0) + (aggregatedStats._sum.geminiOutputTokens || 0);
+    const totalTokens = totalClaudeTokens + totalGeminiTokens;
+
+    return {
+      totalAnalyses: aggregatedStats._count.id,
+      tokenUsage: {
+        claude: {
+          inputTokens: aggregatedStats._sum.claudeInputTokens || 0,
+          outputTokens: aggregatedStats._sum.claudeOutputTokens || 0,
+          totalTokens: totalClaudeTokens,
+        },
+        gemini: {
+          inputTokens: aggregatedStats._sum.geminiInputTokens || 0,
+          outputTokens: aggregatedStats._sum.geminiOutputTokens || 0,
+          totalTokens: totalGeminiTokens,
+        },
+        combined: {
+          totalTokens,
+        },
+      },
+      totalCostUSD: aggregatedStats._sum.totalCostUSD || 0,
+    };
+  }
+
+  // Export consolidated report combining AI issues and QA checks
+  async exportConsolidatedReport(
+    qaAnalysisId: string,
+  ): Promise<Buffer> {
+    // Verify QA analysis exists
+    const qaAnalysis = await this.prisma.qAAnalysis.findFirst({
+      where: { id: qaAnalysisId },
+      include: {
+        project: true,
+      },
+    });
+
+    if (!qaAnalysis) {
+      throw new NotFoundException('QA analysis not found');
+    }
+
+    // Get segments with issues (AI-generated)
+    const segmentsWithComments = await this.prisma.segmentResult.findMany({
+      where: {
+        qaAnalysisId,
+        OR: [{ result: 'NO', isConfirmed: false }, { result: 'NOT_SURE' }],
+      },
+      orderBy: { segmentOrder: 'asc' },
+    });
+
+    // Get QA checks (unconfirmed issues)
+    const allQaChecks = await this.qaChecksService.getChecks(qaAnalysisId);
+    const qaChecks = allQaChecks.filter((check) => !check.isConfirmed);
+
+    // Create Excel workbook
+    const workbook = XLSX.utils.book_new();
+
+    // Sheet 1: AI Issues
+    const aiIssuesData = segmentsWithComments.map((segment) => {
+      let qaIssues = '';
+      let suggestions = '';
+
+      const claudeResult = segment.claudeResult as any;
+      const geminiResult = segment.geminiResult as any;
+
+      const hasBothResults = claudeResult && geminiResult;
+      const isClaudeProvider = qaAnalysis.aiProvider?.startsWith('claude');
+      const isGeminiProvider = qaAnalysis.aiProvider?.startsWith('gemini');
+
+      if (hasBothResults) {
+        const claudeIssues =
+          claudeResult?.details || claudeResult?.reasons || '';
+        const geminiIssues =
+          geminiResult?.details || geminiResult?.reasons || '';
+
+        const issuesParts: string[] = [];
+        if (claudeIssues && claudeResult?.result === 'NO') {
+          issuesParts.push(`Claude: ${claudeIssues}`);
+        }
+        if (geminiIssues && geminiResult?.result === 'NO') {
+          issuesParts.push(`Gemini: ${geminiIssues}`);
+        }
+
+        qaIssues =
+          issuesParts.length > 0
+            ? issuesParts.join(' | ')
+            : segment.reasons || 'Review needed';
+      } else if (isClaudeProvider && claudeResult) {
+        qaIssues =
+          claudeResult?.details ||
+          claudeResult?.reasons ||
+          segment.reasons ||
+          'Issues found';
+      } else if (isGeminiProvider && geminiResult) {
+        qaIssues =
+          geminiResult?.details ||
+          geminiResult?.reasons ||
+          segment.reasons ||
+          'Issues found';
+      } else {
+        qaIssues = segment.reasons || 'Issues found';
+      }
+
+      if (isClaudeProvider && claudeResult?.suggestedFix) {
+        suggestions = claudeResult.suggestedFix;
+      } else if (isGeminiProvider && geminiResult?.suggestedFix) {
+        suggestions = geminiResult.suggestedFix;
+      } else if (hasBothResults) {
+        const claudeSuggestion = claudeResult?.suggestedFix || '';
+        const geminiSuggestion = geminiResult?.suggestedFix || '';
+        if (claudeSuggestion && geminiSuggestion) {
+          suggestions = `Claude: ${claudeSuggestion} | Gemini: ${geminiSuggestion}`;
+        } else {
+          suggestions = claudeSuggestion || geminiSuggestion || '';
+        }
+      } else {
+        suggestions = segment.suggestedFix || '';
+      }
+
+      let segmentComments = '';
+      if (
+        segment.comments &&
+        Array.isArray(segment.comments) &&
+        segment.comments.length > 0
+      ) {
+        segmentComments = (segment.comments as any[])
+          .map((comment: any, idx: number) => `[${idx + 1}] ${comment.content}`)
+          .join(' | ');
+      } else {
+        segmentComments = 'No comments';
+      }
+
+      return {
+        'Segment no.': segment.segmentOrder,
+        Source: segment.sourceText,
+        Translation: segment.targetText,
+        'AI Issues': qaIssues,
+        'Suggested Fix': suggestions || 'No suggestions',
+        'Comments': segmentComments,
+      };
+    });
+
+    // Create AI Issues worksheet
+    const aiIssuesWorksheet = XLSX.utils.json_to_sheet(aiIssuesData);
+    aiIssuesWorksheet['!cols'] = [
+      { wch: 12 }, // Segment no.
+      { wch: 35 }, // Source
+      { wch: 35 }, // Translation
+      { wch: 60 }, // AI Issues
+      { wch: 40 }, // Suggested Fix
+      { wch: 50 }, // Comments
+    ];
+
+    // Sheet 2: QA Checks
+    const qaChecksData = qaChecks.map((check, index) => {
+      const categoryLabels: Record<string, string> = {
+        TAGS: 'Tags',
+        DATES_NUMBERS: 'Dates & Numbers',
+        PUNCTUATION: 'Punctuation',
+        SPELLING: 'Spelling',
+        CONSISTENCY: 'Consistency',
+        FORMATTING: 'Formatting',
+        TERMINOLOGY: 'Terminology',
+        TRANSLATION_MEMORY: 'Translation Memory',
+        OTHER: 'Other',
+      };
+
+      let checkComments = '';
+      if (
+        check.comments &&
+        Array.isArray(check.comments) &&
+        check.comments.length > 0
+      ) {
+        checkComments = (check.comments as any[])
+          .map((comment: any, idx: number) => `[${idx + 1}] ${comment.content}`)
+          .join(' | ');
+      } else {
+        checkComments = 'No comments';
+      }
+
+      return {
+        '#': index + 1,
+        Category: categoryLabels[check.checkCategory] || check.checkCategory,
+        Description: check.description,
+        'Segment no.': check.segmentOrder,
+        'Source Text': check.sourceText,
+        'Target Text': check.targetText,
+        'Expected Value': check.expectedValue || '',
+        'Actual Value': check.actualValue || '',
+        Comments: checkComments,
+      };
+    });
+
+    // Create QA Checks worksheet
+    const qaChecksWorksheet = XLSX.utils.json_to_sheet(qaChecksData);
+    qaChecksWorksheet['!cols'] = [
+      { wch: 5 }, // #
+      { wch: 18 }, // Category
+      { wch: 50 }, // Description
+      { wch: 12 }, // Segment no.
+      { wch: 35 }, // Source Text
+      { wch: 35 }, // Target Text
+      { wch: 20 }, // Expected Value
+      { wch: 20 }, // Actual Value
+      { wch: 30 }, // Comments
+    ];
+
+    // Add worksheets to workbook
+    XLSX.utils.book_append_sheet(workbook, aiIssuesWorksheet, 'AI Issues');
+    XLSX.utils.book_append_sheet(workbook, qaChecksWorksheet, 'QA Checks');
+
+    // Generate Excel buffer
+    const excelBuffer = XLSX.write(workbook, {
+      type: 'buffer',
+      bookType: 'xlsx',
+      compression: true,
+    });
+
+    return Buffer.from(excelBuffer);
+  }
+
+  // Delete a QA analysis and all its segment results
+  async deleteQAAnalysis(qaAnalysisId: string, userId: string) {
+    // Verify the QA analysis belongs to the user
+    const qaAnalysis = await this.prisma.qAAnalysis.findFirst({
+      where: { id: qaAnalysisId, userId },
+    });
+
+    if (!qaAnalysis) {
+      throw new NotFoundException('QA analysis not found or access denied');
+    }
+
+    // Delete the QA analysis (segment results will be cascade deleted)
+    await this.prisma.qAAnalysis.delete({
+      where: { id: qaAnalysisId },
+    });
+
+    return { message: 'QA analysis deleted successfully' };
+  }
+}

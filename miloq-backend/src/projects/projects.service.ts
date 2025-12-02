@@ -1,0 +1,313 @@
+import {
+  Injectable,
+  NotFoundException,
+  ForbiddenException,
+  ConflictException,
+} from '@nestjs/common';
+import { PrismaService } from '../database/prisma.service';
+import { CreateProjectDto } from './dto/create-project.dto';
+import { UpdateProjectDto } from './dto/update-project.dto';
+import { ProjectStatus } from '@prisma/client';
+
+@Injectable()
+export class ProjectsService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async create(createProjectDto: CreateProjectDto, userId: string) {
+    return this.prisma.project.create({
+      data: {
+        userId,
+        title: createProjectDto.title,
+        description: createProjectDto.description,
+        sourceLanguage: createProjectDto.sourceLanguage || '',
+        targetLanguage: createProjectDto.targetLanguage || '',
+        clientName: createProjectDto.clientName,
+        status: createProjectDto.status || ProjectStatus.draft,
+        progress: createProjectDto.progress || 0,
+        creator: createProjectDto.creator,
+      },
+      include: {
+        user: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+          },
+        },
+      },
+    });
+  }
+
+  async findAll(userId: string, userRole: string, page?: number, limit?: number) {
+    // Everyone can see all projects now
+    const whereClause = {};
+
+    // If no pagination parameters, return all projects (backward compatibility)
+    if (!page || !limit) {
+      return this.prisma.project.findMany({
+        where: whereClause,
+        include: {
+          files: {
+            select: {
+              id: true,
+              type: true,
+              fileName: true,
+              fileSize: true,
+              mimeType: true,
+              fileUrl: true,
+              createdAt: true,
+            },
+          },
+          user: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+            },
+          },
+        },
+        orderBy: { createdAt: 'desc' },
+      });
+    }
+
+    // Pagination logic
+    const skip = (page - 1) * limit;
+
+    // Get total count
+    const total = await this.prisma.project.count({
+      where: whereClause,
+    });
+
+    // Get paginated data
+    const data = await this.prisma.project.findMany({
+      where: whereClause,
+      include: {
+        files: {
+          select: {
+            id: true,
+            type: true,
+            fileName: true,
+            fileSize: true,
+            mimeType: true,
+            fileUrl: true,
+            createdAt: true,
+          },
+        },
+        user: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+          },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+      skip,
+      take: limit,
+    });
+
+    const totalPages = Math.ceil(total / limit);
+
+    return {
+      data,
+      meta: {
+        total,
+        page,
+        limit,
+        totalPages,
+      },
+    };
+  }
+
+  async findOne(id: string, userId: string, userRole: string) {
+    // Everyone can view any project now
+    const whereClause = { id };
+
+    const project = await this.prisma.project.findFirst({
+      where: whereClause,
+      include: {
+        files: {
+          select: {
+            id: true,
+            type: true,
+            fileName: true,
+            fileSize: true,
+            mimeType: true,
+            fileUrl: true,
+            createdAt: true,
+          },
+        },
+        user: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+          },
+        },
+      },
+    });
+
+    if (!project) {
+      throw new NotFoundException('Project not found');
+    }
+
+    return project;
+  }
+
+  async update(id: string, updateProjectDto: UpdateProjectDto, userId: string) {
+    // Everyone can edit any project now
+    const project = await this.prisma.project.findFirst({
+      where: { id },
+    });
+
+    if (!project) {
+      throw new NotFoundException('Project not found');
+    }
+
+    // Check if title is being updated and if it conflicts with any existing project
+    if (updateProjectDto.title && updateProjectDto.title !== project.title) {
+      const existingProject = await this.prisma.project.findFirst({
+        where: {
+          title: updateProjectDto.title,
+          id: { not: id }, // Exclude the current project being updated
+        },
+      });
+
+      if (existingProject) {
+        throw new ConflictException(
+          'A project with this title already exists',
+        );
+      }
+    }
+
+    return this.prisma.project.update({
+      where: { id },
+      data: updateProjectDto,
+    });
+  }
+
+  async remove(id: string, userId: string, userRole: string) {
+    // Determine access based on role
+    const isAdmin = userRole === 'admin';
+    const whereClause = isAdmin ? { id } : { id, userId };
+
+    const project = await this.prisma.project.findFirst({
+      where: whereClause,
+    });
+
+    if (!project) {
+      throw new NotFoundException('Project not found');
+    }
+
+    await this.prisma.project.delete({
+      where: { id },
+    });
+
+    return { message: 'Project deleted successfully' };
+  }
+
+  // Get usage overview for all projects (admin only)
+  async getAdminUsageOverview() {
+    // Get all projects with basic info and file counts
+    const projects = await this.prisma.project.findMany({
+      include: {
+        user: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+          },
+        },
+        files: {
+          select: {
+            id: true,
+            type: true,
+          },
+        },
+        _count: {
+          select: {
+            qaAnalyses: true,
+          },
+        },
+      },
+      orderBy: {
+        updatedAt: 'desc',
+      },
+    });
+
+    // Get aggregated stats for ALL QA analyses in one query, grouped by project
+    const allQAStats = await this.prisma.qAAnalysis.groupBy({
+      by: ['projectId'],
+      _sum: {
+        claudeInputTokens: true,
+        claudeOutputTokens: true,
+        geminiInputTokens: true,
+        geminiOutputTokens: true,
+        totalCostUSD: true,
+      },
+    });
+
+    // Create a map for quick lookup
+    const statsMap = new Map(
+      allQAStats.map((stat) => [
+        stat.projectId,
+        {
+          claudeInputTokens: stat._sum.claudeInputTokens || 0,
+          claudeOutputTokens: stat._sum.claudeOutputTokens || 0,
+          geminiInputTokens: stat._sum.geminiInputTokens || 0,
+          geminiOutputTokens: stat._sum.geminiOutputTokens || 0,
+          totalCostUSD: stat._sum.totalCostUSD || 0,
+        },
+      ]),
+    );
+
+    // Map projects to include metrics
+    const projectsWithMetrics = projects.map((project) => {
+      const qaStats = statsMap.get(project.id) || {
+        claudeInputTokens: 0,
+        claudeOutputTokens: 0,
+        geminiInputTokens: 0,
+        geminiOutputTokens: 0,
+        totalCostUSD: 0,
+      };
+
+      // Calculate total tokens
+      const totalClaudeTokens =
+        qaStats.claudeInputTokens + qaStats.claudeOutputTokens;
+      const totalGeminiTokens =
+        qaStats.geminiInputTokens + qaStats.geminiOutputTokens;
+      const totalTokens = totalClaudeTokens + totalGeminiTokens;
+
+      // Count files by type
+      const filesByType = {
+        xliff: project.files.filter((f) => f.type === 'xliff').length,
+        termList: project.files.filter((f) => f.type === 'termList').length,
+        styleGuide: project.files.filter((f) => f.type === 'styleGuide')
+          .length,
+        result: project.files.filter((f) => f.type === 'result').length,
+        total: project.files.length,
+      };
+
+      return {
+        id: project.id,
+        title: project.title,
+        clientName: project.clientName,
+        status: project.status,
+        creator: project.creator,
+        user: project.user,
+        createdAt: project.createdAt,
+        updatedAt: project.updatedAt,
+        metrics: {
+          totalCostUSD: Number(qaStats.totalCostUSD) || 0,
+          totalTokens,
+          claudeTokens: totalClaudeTokens,
+          geminiTokens: totalGeminiTokens,
+          qaAnalysesCount: project._count.qaAnalyses,
+          files: filesByType,
+        },
+      };
+    });
+
+    return projectsWithMetrics;
+  }
+}
