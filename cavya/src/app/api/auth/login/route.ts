@@ -20,6 +20,7 @@ export async function POST(req: any) {
       email,
       password,
     });
+    console.log("data", data);
 
     if (error) {
       console.error("Authentication error:", error.message);
@@ -35,6 +36,7 @@ export async function POST(req: any) {
       if (updateError) {
         console.error("Failed to update IP address:", updateError.message);
       }
+      console.log("supabase", supabase);
     }
 
     return Response.json({ success: true });
