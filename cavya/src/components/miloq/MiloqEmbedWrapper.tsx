@@ -19,6 +19,16 @@ export default function MiloqEmbedWrapper({
   useEffect(() => {
     // Sync token to localStorage for Miloq frontend
     try {
+      // Check if user has changed (different userId than previously stored)
+      const previousUserId = localStorage.getItem("supabase-user-id");
+      const userChanged = previousUserId && previousUserId !== userId;
+
+      if (userChanged) {
+        // Clear Miloq's persisted auth store when user changes
+        console.log("[Cavya → Miloq] User changed, clearing old auth data");
+        localStorage.removeItem("auth-store");
+      }
+
       localStorage.setItem("supabase-token", accessToken);
       localStorage.setItem("supabase-user-id", userId);
       localStorage.setItem("supabase-user-email", userEmail);
