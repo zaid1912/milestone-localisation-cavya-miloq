@@ -1,4 +1,5 @@
 import axios from "axios";
+import { getActiveToken, isEmbeddedMode } from "@/utils/embeddedMode";
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "/api";
 
@@ -13,7 +14,8 @@ export const api = axios.create({
 // Request interceptor to add auth token
 api.interceptors.request.use(
   (config) => {
-    const token = localStorage.getItem("auth-token");
+    // Priority: supabase-token > auth-token
+    const token = getActiveToken();
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
@@ -29,9 +31,20 @@ api.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response?.status === 401) {
-      localStorage.removeItem("auth-token");
-      localStorage.removeItem("auth-store");
-      window.location.href = "/login";
+      // Different behavior for embedded vs standalone mode
+      if (isEmbeddedMode()) {
+        // In embedded mode: clear tokens but don't redirect
+        // (Let components show "Session expired" message)
+        localStorage.removeItem("supabase-token");
+        localStorage.removeItem("supabase-user-id");
+        localStorage.removeItem("supabase-user-email");
+        localStorage.removeItem("auth-store");
+      } else {
+        // In standalone mode: clear tokens and redirect to login
+        localStorage.removeItem("auth-token");
+        localStorage.removeItem("auth-store");
+        window.location.href = "/login";
+      }
     }
     return Promise.reject(error);
   }

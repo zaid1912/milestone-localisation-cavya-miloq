@@ -8,6 +8,7 @@ import {
   LogOut,
   BarChart3,
 } from "lucide-react";
+import { isEmbeddedMode } from "@/utils/embeddedMode";
 
 import {
   Sidebar,
@@ -61,6 +62,14 @@ export function AppSidebar() {
 
   const handleLogout = () => {
     logout();
+
+    // In embedded mode, redirect to Cavya
+    if (isEmbeddedMode()) {
+      window.location.href = "http://localhost:3001";
+    } else {
+      // In standalone mode, redirect to login
+      window.location.href = "/login";
+    }
   };
 
   const handleNavigationClick = () => {

@@ -7,6 +7,7 @@ import { useAuthStore } from "@/store/useAuthStore";
 import { useSignup, useSignupWithInvitation } from "@/hooks/useAuth";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { authApi } from "@/lib/api";
+import { isEmbeddedMode } from "@/utils/embeddedMode";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -103,7 +104,8 @@ export default function Signup() {
     }
   };
 
-  if (isAuthenticated) {
+  // Redirect to dashboard if in embedded mode or already authenticated
+  if (isEmbeddedMode() || isAuthenticated) {
     return <Navigate to="/" replace />;
   }
 
