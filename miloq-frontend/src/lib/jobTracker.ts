@@ -1,4 +1,5 @@
 import { toast } from "sonner";
+import { getActiveToken } from "@/utils/embeddedMode";
 
 export interface JobStatus {
   id: string;
@@ -66,11 +67,12 @@ class JobTracker {
     for (const [jobId, job] of this.trackedJobs) {
       try {
         // Check job status via API first
+        const token = getActiveToken();
         const response = await fetch(
           `${import.meta.env.VITE_API_BASE_URL}/files/jobs/${jobId}`,
           {
             headers: {
-              Authorization: `Bearer ${localStorage.getItem("auth-token")}`,
+              Authorization: `Bearer ${token}`,
               "Content-Type": "application/json",
             },
           }
@@ -155,7 +157,7 @@ class JobTracker {
     const job = this.trackedJobs.get(jobId);
     if (!job) return;
 
-    const token = localStorage.getItem("auth-token");
+    const token = getActiveToken();
 
     const eventSourceUrl = `${
       import.meta.env.VITE_API_BASE_URL
@@ -228,11 +230,12 @@ class JobTracker {
 
     const pollInterval = setInterval(async () => {
       try {
+        const token = getActiveToken();
         const response = await fetch(
           `${import.meta.env.VITE_API_BASE_URL}/files/jobs/${jobId}`,
           {
             headers: {
-              Authorization: `Bearer ${localStorage.getItem("auth-token")}`,
+              Authorization: `Bearer ${token}`,
               "Content-Type": "application/json",
             },
           }

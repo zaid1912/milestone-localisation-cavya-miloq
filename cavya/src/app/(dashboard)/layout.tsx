@@ -395,37 +395,43 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
     );
   };
 
+  // Hide Cavya sidebar when viewing Miloq (embedded app has its own navigation)
+  const isMiloqRoute = pathname.startsWith('/miloq');
+
   return (
     <>
-      <RoleSelectionModal 
+      <RoleSelectionModal
         isOpen={showRoleModal}
         onSubmit={handleRoleSubmit}
         loading={roleModalLoading}
         isMandatory={true}
       />
-      
+
       <div className="min-h-screen flex relative">
-      {/* Sidebar: hidden on mobile */}
-      <div className="hidden lg:flex flex-col fixed w-64 h-full text-zinc-900 pl-2 py-2 pr-0">
-        <div className="mb-8">
-          <h1
-            onClick={() => router.push("/welcome")}
-            className="text-xl font-bold mt-4 flex cursor-pointer flex-1 items-center justify-center align-middle"
-          >
-            <Image
-              src="/cavya-ai-cropped-bgremoved.png"
-              alt="Cavya Logo"
-              width={150}
-              height={150}
-            />
-          </h1>
+      {/* Sidebar: hidden on mobile and hidden when viewing Miloq */}
+      {!isMiloqRoute && (
+        <div className="hidden lg:flex flex-col fixed w-64 h-full text-zinc-900 pl-2 py-2 pr-0">
+          <div className="mb-8">
+            <h1
+              onClick={() => router.push("/welcome")}
+              className="text-xl font-bold mt-4 flex cursor-pointer flex-1 items-center justify-center align-middle"
+            >
+              <Image
+                src="/cavya-ai-cropped-bgremoved.png"
+                alt="Cavya Logo"
+                width={150}
+                height={150}
+                priority
+              />
+            </h1>
+          </div>
+
+          <Sidebar />
         </div>
+      )}
 
-        <Sidebar />
-      </div>
-
-      {/* Mobile Header with Menu Trigger */}
-      <div className="flex lg:hidden fixed w-full items-center bg-white py-3 px-4 border-b z-40">
+      {/* Mobile Header with Menu Trigger - Also shown on desktop for Miloq route */}
+      <div className={`${isMiloqRoute ? 'flex' : 'flex lg:hidden'} fixed w-full items-center bg-white py-3 px-4 border-b z-40`}>
         <button
           aria-label="Open menu"
           onClick={() => setIsDialogOpen(true)}
@@ -435,7 +441,7 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
         </button>
 
         <div
-          className="w-full flex justify-center"
+          className="w-full flex justify-center cursor-pointer"
           onClick={() => router.push("/welcome")}
         >
           <Image
@@ -443,6 +449,7 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
             alt="Cavya Logo"
             width={120}
             height={120}
+            priority
           />
         </div>
       </div>
@@ -466,6 +473,7 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
               alt="Cavya Logo"
               width={80}
               height={80}
+              priority
             />
           </div>
           <button
@@ -485,14 +493,24 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
 
       {/* Main content area */}
       <div
-        className={`flex-1 mt-[62px] lg:mt-0 bg-background overflow-hidden inset-y-0 lg:fixed lg:left-64 right-0 transition-opacity duration-300 ${
+        className={`flex-1 mt-[62px] ${
+          isMiloqRoute ? 'lg:mt-[62px] lg:left-0' : 'lg:mt-0 lg:left-64'
+        } bg-background overflow-hidden inset-y-0 lg:fixed right-0 transition-opacity duration-300 ${
           isDialogOpen
             ? "opacity-50 pointer-events-none lg:opacity-100 lg:pointer-events-auto"
             : ""
         }`}
       >
-        <div className="m-2 h-[calc(100vh-74px)] lg:h-[calc(100vh-16px)] border bg-white rounded-xl flex flex-col">
-          <main className="p-4 lg:p-6 !pb-0 overflow-y-auto flex-1 overscroll-contain">
+        <div className={`${
+          isMiloqRoute
+            ? 'h-screen w-full' // Full screen for Miloq, no borders/padding
+            : 'm-2 h-[calc(100vh-74px)] lg:h-[calc(100vh-16px)] border bg-white rounded-xl'
+        } flex flex-col`}>
+          <main className={`${
+            isMiloqRoute
+              ? 'p-0' // No padding for Miloq
+              : 'p-4 lg:p-6 !pb-0'
+          } overflow-y-auto flex-1 overscroll-contain`}>
             {children}
           </main>
         </div>

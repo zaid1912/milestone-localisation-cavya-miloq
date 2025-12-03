@@ -47,6 +47,15 @@ const nextConfig: NextConfig = {
         source: "/assets/:path*",
         destination: `${process.env.NEXT_PUBLIC_MILOQ_FRONTEND_URL || 'http://localhost:8080'}/assets/:path*`,
       },
+      // Miloq logo files
+      {
+        source: "/Logo-bg-removed.png",
+        destination: `${process.env.NEXT_PUBLIC_MILOQ_FRONTEND_URL || 'http://localhost:8080'}/Logo-bg-removed.png`,
+      },
+      {
+        source: "/Logo.png",
+        destination: `${process.env.NEXT_PUBLIC_MILOQ_FRONTEND_URL || 'http://localhost:8080'}/Logo.png`,
+      },
       // Miloq frontend rewrites
       {
         source: "/miloq-app",

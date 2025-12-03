@@ -1,7 +1,7 @@
-'use client';
+"use client";
 
-import { useEffect, useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import { useEffect, useState } from "react";
+import { Loader2 } from "lucide-react";
 
 interface MiloqEmbedWrapperProps {
   accessToken: string;
@@ -12,21 +12,21 @@ interface MiloqEmbedWrapperProps {
 export default function MiloqEmbedWrapper({
   accessToken,
   userId,
-  userEmail
+  userEmail,
 }: MiloqEmbedWrapperProps) {
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
     // Sync token to localStorage for Miloq frontend
     try {
-      localStorage.setItem('supabase-token', accessToken);
-      localStorage.setItem('supabase-user-id', userId);
-      localStorage.setItem('supabase-user-email', userEmail);
+      localStorage.setItem("supabase-token", accessToken);
+      localStorage.setItem("supabase-user-id", userId);
+      localStorage.setItem("supabase-user-email", userEmail);
 
-      console.log('[Cavya → Miloq] Auth synced:', { userId, userEmail });
+      console.log("[Cavya → Miloq] Auth synced:", { userId, userEmail });
       setMounted(true);
     } catch (error) {
-      console.error('[Cavya → Miloq] Failed to sync token:', error);
+      console.error("[Cavya → Miloq] Failed to sync token:", error);
     }
   }, [accessToken, userId, userEmail]);
 
@@ -40,11 +40,11 @@ export default function MiloqEmbedWrapper({
   }
 
   return (
-    <div className="flex flex-col h-full -m-6">
+    <div className="flex flex-col h-full w-full">
       {/* Full-screen iframe */}
       <iframe
         src="/miloq-app"
-        className="w-full h-[calc(100vh-80px)] border-0"
+        className="w-full h-[calc(100vh-50px)] border-0"
         title="Miloq Translation QA"
         allow="clipboard-read; clipboard-write"
       />

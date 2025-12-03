@@ -167,7 +167,7 @@ export function AppSidebar() {
         )}
       </SidebarContent>
 
-      <SidebarFooter className="py-4 px-0 border-t border-sidebar-border">
+      {/* <SidebarFooter className="py-4 px-0 border-t border-sidebar-border">
         <Button
           variant="ghost"
           size={isCollapsed ? "icon" : "default"}
@@ -177,7 +177,7 @@ export function AppSidebar() {
           <LogOut className="h-4 w-4" />
           {!isCollapsed && <span>Sign Out</span>}
         </Button>
-      </SidebarFooter>
+      </SidebarFooter> */}
     </Sidebar>
   );
 }
