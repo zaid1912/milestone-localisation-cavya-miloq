@@ -20,6 +20,7 @@ import {
   LucideMail,
   MessageSquare,
   FileSearch,
+  Languages,
 } from "lucide-react";
 import Image from "next/image";
 import { useUser } from "@/contexts/UserContext";
@@ -226,6 +227,7 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
     { title: "Style Guide Generator", href: "/style-guide", icon: FileText },
     { title: "Glossary Generator", href: "/glossary", icon: Book },
     { title: "Smart Document Analyser", href: "/analyser", icon: FileSearch },
+    { title: "Miloq QA", href: "/miloq", icon: Languages },
     { title: "Your Activity", href: "/history", icon: Activity },
   ];
 
