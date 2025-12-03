@@ -44,6 +44,8 @@ export function AppSidebar() {
   const logout = useAuthStore((state) => state.logout);
   const user = useAuthStore((state) => state.user);
   const runningCount = useRunStore((state) => state.getRunningCount());
+  console.log("user role:", user?.role);
+  console.log("user:", user);
 
   const isCollapsed = state === "collapsed";
   const currentPath = location.pathname;
@@ -80,7 +82,11 @@ export function AppSidebar() {
   };
 
   return (
-    <Sidebar variant="inset" collapsible="offcanvas" className="border-sidebar-border">
+    <Sidebar
+      variant="inset"
+      collapsible="offcanvas"
+      className="border-sidebar-border"
+    >
       <SidebarHeader className="p-4">
         <div className="flex items-center flex-col gap-2">
           <div className="w-30 h-30 flex items-center justify-center">
@@ -138,7 +144,7 @@ export function AppSidebar() {
           </SidebarGroup>
         )}
 
-        {user?.role === 'admin' && (
+        {user?.role === "admin" && (
           <SidebarGroup className="mt-auto">
             <SidebarGroupContent>
               <SidebarMenu>

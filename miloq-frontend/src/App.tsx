@@ -47,8 +47,11 @@ const AppContent = () => {
     }
   }, [embedded, supabaseUser, isAuthenticated, setAuth]);
 
+  // Set basename to "/miloq-app" when in embedded mode (matches Cavya's iframe src)
+  const basename = embedded ? "/miloq-app" : "";
+
   return (
-    <BrowserRouter>
+    <BrowserRouter basename={basename}>
       <Routes>
         <Route path="/login" element={<Login />} />
         <Route path="/signup" element={<Signup />} />
