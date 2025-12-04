@@ -1,39 +1,41 @@
+@import url("https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700&family=Manrope:wght@300;400;500;600;700&family=Poppins:wght@300;400;500;600;700&display=swap");
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-/* Definition of the design system. All colors, gradients, fonts, etc should be defined here. 
+/* Definition of the design system. All colors, gradients, fonts, etc should be defined here.
 All colors MUST be HSL.
 */
 
 @layer base {
   :root {
-    /* Professional B2B Color System */
-    --background: 0 0% 99%;
-    --foreground: 222 84% 5%;
+    /* Cavya Color System - Matching globals.css */
+    --background: 60 33% 96%; /* Light cream background based on #FFFDED */
+    --foreground: 234 25% 27%; /* Navy text color based on #333556 */
 
-    --card: 0 0% 100%;
-    --card-foreground: 222 84% 5%;
+    --card: 0 0% 100%; /* White */
+    --card-foreground: 234 25% 27%; /* Navy */
 
-    --popover: 0 0% 100%;
-    --popover-foreground: 222 84% 5%;
+    --popover: 0 0% 100%; /* White */
+    --popover-foreground: 234 25% 27%; /* Navy */
 
-    /* Primary: Dark Blue (#333556) */
-    --primary: 237 25% 27%;
-    --primary-foreground: 0 0% 98%;
-    --primary-glow: 237 25% 32%;
+    /* Primary: Navy (#333556) */
+    --primary: 234 25% 27%; /* #333556 (Navy) */
+    --primary-foreground: 0 0% 100%; /* White */
+    --primary-glow: 234 25% 32%;
 
-    /* Secondary: Pink (#f37a7e) */
-    --secondary: 358 83% 72%;
-    --secondary-foreground: 0 0% 98%;
+    /* Secondary: Coral (#F37A7E) */
+    --secondary: 358 86% 72%; /* #F37A7E (Coral) */
+    --secondary-foreground: 0 0% 100%; /* White */
 
-    /* Muted: Light Grey (#f7f7f7) */
-    --muted: 0 0% 97%;
-    --muted-foreground: 215 16% 47%;
+    /* Muted: Light cream based on #FFFDED */
+    --muted: 60 33% 96%; /* Light cream based on #FFFDED */
+    --muted-foreground: 234 25% 18%; /* Darker navy */
 
-    /* Accent: Dark Grey (#474a48) */
-    --accent: 140 4% 29%;
-    --accent-foreground: 0 0% 98%;
+    /* Accent: Teal (#32746D) */
+    --accent: 170 40% 33%; /* #32746D (Teal) */
+    --accent-foreground: 0 0% 100%; /* White */
 
     /* Status Colors */
     --success: 142 71% 45%;
@@ -44,13 +46,20 @@ All colors MUST be HSL.
     --destructive-foreground: 0 0% 98%;
 
     /* Interactive Elements */
-    --border: 220 13% 91%;
-    --input: 220 13% 91%;
-    --ring: 237 25% 27%;
+    --border: 60 33% 90%; /* Light navy */
+    --input: 234 10% 80%; /* Light navy */
+    --ring: 234 25% 27%; /* Navy */
 
     /* Layout */
     --radius: 0.5rem;
     --header-height: 3.5rem;
+
+    /* Chart colors matching Cavya */
+    --chart-1: 234 25% 27%; /* Navy */
+    --chart-2: 358 86% 72%; /* Coral */
+    --chart-3: 170 40% 33%; /* Teal */
+    --chart-4: 43 93% 58%; /* Yellow */
+    --chart-5: 60 33% 96%; /* Cream */
 
     /* Gradients */
     --gradient-primary: linear-gradient(
@@ -73,53 +82,62 @@ All colors MUST be HSL.
     --transition-smooth: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
     --transition-bouncy: all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
 
-    /* Sidebar Variables */
-    --sidebar-background: 0 0% 97%;
-    --sidebar-foreground: 237 25% 27%;
-    --sidebar-primary: 237 25% 27%;
-    --sidebar-primary-foreground: 0 0% 98%;
-    --sidebar-accent: 140 4% 29%;
-    --sidebar-accent-foreground: 0 0% 98%;
-    --sidebar-border: 220 13% 91%;
-    --sidebar-ring: 237 25% 27%;
+    /* Sidebar Variables - matching Cavya theme */
+    --sidebar-background: 60 33% 96%;
+    --sidebar-foreground: 234 25% 27%;
+    --sidebar-primary: 234 25% 27%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 170 40% 33%;
+    --sidebar-accent-foreground: 0 0% 100%;
+    --sidebar-border: 60 33% 90%;
+    --sidebar-ring: 234 25% 27%;
   }
 
   .dark {
-    --background: 222.2 84% 4.9%;
-    --foreground: 210 40% 98%;
+    --background: 234 25% 15%; /* Darker navy */
+    --foreground: 60 33% 96%; /* Cream */
 
-    --card: 222.2 84% 4.9%;
-    --card-foreground: 210 40% 98%;
+    --card: 234 25% 20%; /* Dark navy */
+    --card-foreground: 60 33% 96%; /* Cream */
 
-    --popover: 222.2 84% 4.9%;
-    --popover-foreground: 210 40% 98%;
+    --popover: 234 25% 20%; /* Dark navy */
+    --popover-foreground: 60 33% 96%; /* Cream */
 
-    --primary: 237 25% 75%;
-    --primary-foreground: 237 25% 15%;
+    --primary: 60 33% 96%; /* Cream */
+    --primary-foreground: 234 25% 27%; /* Navy */
 
-    --secondary: 358 83% 72%;
-    --secondary-foreground: 0 0% 10%;
+    --secondary: 358 86% 60%; /* Darker coral */
+    --secondary-foreground: 0 0% 100%; /* White */
 
-    --muted: 217.2 32.6% 17.5%;
-    --muted-foreground: 215 20.2% 65.1%;
+    --muted: 234 25% 30%; /* Mid-navy */
+    --muted-foreground: 60 33% 80%; /* Light cream */
 
-    --accent: 140 4% 70%;
-    --accent-foreground: 140 4% 15%;
+    --accent: 170 40% 25%; /* Darker teal */
+    --accent-foreground: 0 0% 100%; /* White */
 
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 210 40% 98%;
+    --destructive: 0 62.8% 30.6%; /* Darker red */
+    --destructive-foreground: 0 0% 98%; /* Off-white */
 
-    --border: 217.2 32.6% 17.5%;
-    --input: 217.2 32.6% 17.5%;
-    --ring: 237 25% 75%;
-    --sidebar-background: 240 5.9% 10%;
-    --sidebar-foreground: 240 4.8% 95.9%;
-    --sidebar-primary: 237 25% 75%;
-    --sidebar-primary-foreground: 237 25% 15%;
-    --sidebar-accent: 140 4% 20%;
-    --sidebar-accent-foreground: 140 4% 85%;
-    --sidebar-border: 240 3.7% 15.9%;
-    --sidebar-ring: 237 25% 75%;
+    --border: 234 25% 35%; /* Mid-navy */
+    --input: 234 25% 35%; /* Mid-navy */
+    --ring: 60 33% 96%; /* Cream */
+
+    /* Chart colors for dark mode */
+    --chart-1: 234 25% 50%; /* Brighter navy */
+    --chart-2: 358 86% 65%; /* Brighter coral */
+    --chart-3: 170 40% 40%; /* Brighter teal */
+    --chart-4: 43 93% 65%; /* Brighter yellow */
+    --chart-5: 60 33% 90%; /* Brighter cream */
+
+    /* Sidebar dark mode matching Cavya */
+    --sidebar-background: 234 25% 15%;
+    --sidebar-foreground: 60 33% 96%;
+    --sidebar-primary: 60 33% 96%;
+    --sidebar-primary-foreground: 234 25% 27%;
+    --sidebar-accent: 170 40% 25%;
+    --sidebar-accent-foreground: 0 0% 100%;
+    --sidebar-border: 234 25% 35%;
+    --sidebar-ring: 60 33% 96%;
   }
 }
 
@@ -130,6 +148,7 @@ All colors MUST be HSL.
 
   body {
     @apply bg-background text-foreground;
+    font-family: "Manrope", sans-serif;
   }
 
   h1,
@@ -139,6 +158,7 @@ All colors MUST be HSL.
   h5,
   h6 {
     @apply text-primary;
+    font-family: "Poppins", sans-serif;
   }
 }
 

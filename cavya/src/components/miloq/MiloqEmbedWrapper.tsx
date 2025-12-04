@@ -7,12 +7,14 @@ interface MiloqEmbedWrapperProps {
   accessToken: string;
   userId: string;
   userEmail: string;
+  path?: string;
 }
 
 export default function MiloqEmbedWrapper({
   accessToken,
   userId,
   userEmail,
+  path = "",
 }: MiloqEmbedWrapperProps) {
   const [mounted, setMounted] = useState(false);
 
@@ -53,7 +55,7 @@ export default function MiloqEmbedWrapper({
     <div className="flex flex-col h-full w-full">
       {/* Full-screen iframe */}
       <iframe
-        src="/miloq-app"
+        src={`/miloq-app${path}`}
         className="w-full h-[calc(100vh-50px)] border-0"
         title="Miloq Translation QA"
         allow="clipboard-read; clipboard-write"

@@ -21,6 +21,8 @@ import {
   MessageSquare,
   FileSearch,
   Languages,
+  LayoutDashboard,
+  Home,
 } from "lucide-react";
 import Image from "next/image";
 import { useUser } from "@/contexts/UserContext";
@@ -223,6 +225,24 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
     };
   }, [isDialogOpen]);
 
+  // Hide Cavya sidebar when viewing Miloq (embedded app has its own navigation)
+  const isMiloqRoute = pathname.startsWith('/miloq');
+
+  // Miloq-specific navigation items (shown when on /miloq route)
+  const miloqNavItems = [
+    { title: "Back to Home", href: "/welcome", icon: Home },
+    { title: "Dashboard", href: "/miloq", icon: LayoutDashboard },
+    { title: "Projects", href: "/miloq/projects", icon: FileText },
+    { title: "New Project", href: "/miloq/new-project", icon: FileText },
+  ];
+
+  // Miloq admin items (shown when on /miloq route and user is admin)
+  const miloqAdminItems = [
+    { title: "Usage", href: "/miloq/admin/usage", icon: ChartColumn },
+    { title: "Settings", href: "/miloq/settings", icon: Table2 },
+  ];
+
+  // Main Cavya navigation items
   const navItems = [
     { title: "Style Guide Generator", href: "/style-guide", icon: FileText },
     { title: "Glossary Generator", href: "/glossary", icon: Book },
@@ -231,6 +251,7 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
     { title: "Your Activity", href: "/history", icon: Activity },
   ];
 
+  // Define admin navigation items first (before using them)
   const userMgmt = {
     title: "User Management",
     href: "/user-dashboard",
@@ -288,7 +309,9 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
     ? marketingItems
     : [];
 
-  const normalMenuItems = [...navItems];
+  // Use Miloq navigation if on Miloq route, otherwise use Cavya navigation
+  const currentNavItems = isMiloqRoute ? miloqNavItems : navItems;
+  const currentAdminItems = isMiloqRoute ? miloqAdminItems : adminNavItems;
 
   if (loading) {
     return <LoadingState />;
@@ -298,7 +321,7 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
     return (
       <>
         <nav className="space-y-2 flex-1 overflow-y-auto">
-          {normalMenuItems.map((item) => (
+          {currentNavItems.map((item) => (
             <NavItem
               key={item.href}
               item={item}
@@ -308,12 +331,12 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
           ))}
 
           <>
-            {adminNavItems.length ? (
+            {currentAdminItems.length ? (
               <>
                 <p className="uppercase font-semibold text-[11px] px-3 text-zinc-700 -tracking-tighter py-1">
-                  Admin
+                  {isMiloqRoute ? 'Admin' : 'Admin'}
                 </p>
-                {adminNavItems.map((item) => (
+                {currentAdminItems.map((item) => (
                   <NavItem
                     key={item.href}
                     item={item}
@@ -394,9 +417,6 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
       </>
     );
   };
-
-  // Hide Cavya sidebar when viewing Miloq (embedded app has its own navigation)
-  const isMiloqRoute = pathname.startsWith('/miloq');
 
   return (
     <>
