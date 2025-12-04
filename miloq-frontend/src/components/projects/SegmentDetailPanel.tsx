@@ -106,8 +106,8 @@ export default function SegmentDetailPanel({
     <div
       className="fixed bottom-0 right-0 z-40 bg-background border-t shadow-lg"
       style={{
-        height: "50vh",
-        left: "256px", // Sidebar width - adjust if needed
+        height: "45vh",
+        left: "0px", // Sidebar width - adjust if needed
       }}
     >
       <div className="h-full flex flex-col">
@@ -342,7 +342,9 @@ export default function SegmentDetailPanel({
                                   Details
                                 </Label>
                                 <p className="text-sm mt-1">
-                                  {replaceSegmentIdsWithOrders(selectedSegment.claudeResult.details)}
+                                  {replaceSegmentIdsWithOrders(
+                                    selectedSegment.claudeResult.details
+                                  )}
                                 </p>
                               </div>
                             )}
@@ -352,7 +354,9 @@ export default function SegmentDetailPanel({
                                   Reasons
                                 </Label>
                                 <p className="text-sm mt-1">
-                                  {replaceSegmentIdsWithOrders(selectedSegment.claudeResult.reasons)}
+                                  {replaceSegmentIdsWithOrders(
+                                    selectedSegment.claudeResult.reasons
+                                  )}
                                 </p>
                               </div>
                             )}
@@ -402,7 +406,9 @@ export default function SegmentDetailPanel({
                                   Details
                                 </Label>
                                 <p className="text-sm mt-1">
-                                  {replaceSegmentIdsWithOrders(selectedSegment.geminiResult.details)}
+                                  {replaceSegmentIdsWithOrders(
+                                    selectedSegment.geminiResult.details
+                                  )}
                                 </p>
                               </div>
                             )}
@@ -412,7 +418,9 @@ export default function SegmentDetailPanel({
                                   Reasons
                                 </Label>
                                 <p className="text-sm mt-1">
-                                  {replaceSegmentIdsWithOrders(selectedSegment.geminiResult.reasons)}
+                                  {replaceSegmentIdsWithOrders(
+                                    selectedSegment.geminiResult.reasons
+                                  )}
                                 </p>
                               </div>
                             )}
