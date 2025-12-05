@@ -14,7 +14,7 @@ All colors MUST be HSL.
     --background: 0 0% 100%; /* White background */
     --foreground: 234 25% 27%; /* Navy text color based on #333556 */
 
-    --card: 0 0% 98%; /* Light gray for cards */
+    --card: 45 20% 97%; /* Light cream for cards */
     --card-foreground: 234 25% 27%; /* Navy */
 
     --popover: 0 0% 100%; /* White */
@@ -29,8 +29,8 @@ All colors MUST be HSL.
     --secondary: 358 86% 72%; /* #F37A7E (Coral) */
     --secondary-foreground: 0 0% 100%; /* White */
 
-    /* Muted: Light gray for subtle backgrounds */
-    --muted: 0 0% 96%; /* Light gray */
+    /* Muted: Light cream for subtle backgrounds */
+    --muted: 45 20% 95%; /* Light cream */
     --muted-foreground: 234 25% 18%; /* Darker navy */
 
     /* Accent: Teal (#32746D) */
@@ -46,8 +46,8 @@ All colors MUST be HSL.
     --destructive-foreground: 0 0% 98%;
 
     /* Interactive Elements */
-    --border: 0 0% 90%; /* Light gray */
-    --input: 0 0% 90%; /* Light gray */
+    --border: 45 15% 88%; /* Light cream border */
+    --input: 45 15% 88%; /* Light cream input */
     --ring: 234 25% 27%; /* Navy */
 
     /* Layout */
@@ -59,7 +59,7 @@ All colors MUST be HSL.
     --chart-2: 358 86% 72%; /* Coral */
     --chart-3: 170 40% 33%; /* Teal */
     --chart-4: 43 93% 58%; /* Yellow */
-    --chart-5: 0 0% 96%; /* Light gray */
+    --chart-5: 45 20% 95%; /* Light cream */
 
     /* Gradients */
     --gradient-primary: linear-gradient(
@@ -83,13 +83,13 @@ All colors MUST be HSL.
     --transition-bouncy: all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
 
     /* Sidebar Variables - matching Cavya theme */
-    --sidebar-background: 0 0% 98%;
+    --sidebar-background: 45 20% 96%;
     --sidebar-foreground: 234 25% 27%;
     --sidebar-primary: 234 25% 27%;
     --sidebar-primary-foreground: 0 0% 100%;
     --sidebar-accent: 170 40% 33%;
     --sidebar-accent-foreground: 0 0% 100%;
-    --sidebar-border: 0 0% 90%;
+    --sidebar-border: 45 15% 88%;
     --sidebar-ring: 234 25% 27%;
   }
 

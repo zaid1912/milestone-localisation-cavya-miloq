@@ -46,6 +46,7 @@ import {
   XCircle,
   Sparkles,
   Users,
+  Loader2,
 } from "lucide-react";
 import { authApi, Invitation, adminUserApi, User } from "@/lib/api";
 
@@ -388,7 +389,7 @@ export default function UserManagement() {
                               <SelectValue>
                                 {updatingUserId === user.id ? (
                                   <span className="flex items-center gap-1.5">
-                                    <div className="h-3 w-3 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+                                    <Loader2 className="h-3 w-3 animate-spin text-primary" />
                                     Updating...
                                   </span>
                                 ) : (

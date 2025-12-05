@@ -8,6 +8,7 @@ import {
   Lightbulb,
   MessageCircle,
   Calendar,
+  Loader2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -471,7 +472,7 @@ export default function SegmentDetailPanel({
                       >
                         {isAddingComment ? (
                           <>
-                            <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white mr-2"></div>
+                            <Loader2 className="h-4 w-4 animate-spin text-white mr-2" />
                             Adding...
                           </>
                         ) : (
@@ -485,7 +486,7 @@ export default function SegmentDetailPanel({
                 {/* Comments List */}
                 {isLoadingComments ? (
                   <div className="text-center py-8 text-muted-foreground">
-                    <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-current mx-auto mb-2"></div>
+                    <Loader2 className="h-8 w-8 animate-spin text-primary mx-auto mb-2" />
                     <p>Loading comments...</p>
                   </div>
                 ) : Array.isArray(selectedSegment.comments) &&
@@ -525,7 +526,7 @@ export default function SegmentDetailPanel({
                             >
                               {deletingCommentId === comment.id ? (
                                 <>
-                                  <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white mr-2"></div>
+                                  <Loader2 className="h-4 w-4 animate-spin text-white mr-2" />
                                   Deleting...
                                 </>
                               ) : (
@@ -619,7 +620,7 @@ export default function SegmentDetailPanel({
                     >
                       {confirmingSegmentId === selectedSegment.id ? (
                         <>
-                          <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-current mr-2"></div>
+                          <Loader2 className="h-4 w-4 animate-spin text-current mr-2" />
                           {selectedSegment.isConfirmed
                             ? "Unconfirming..."
                             : "Confirming..."}
