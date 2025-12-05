@@ -21,6 +21,8 @@ import {
   MessageSquare,
   FileSearch,
   Languages,
+  LayoutDashboard,
+  Home,
 } from "lucide-react";
 import Image from "next/image";
 import { useUser } from "@/contexts/UserContext";
@@ -159,7 +161,7 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
 
   const handleRoleSubmit = async (role: string) => {
     setRoleModalLoading(true);
-    
+
     try {
       const response = await fetch("/api/auth/update-role", {
         method: "POST",
@@ -223,6 +225,24 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
     };
   }, [isDialogOpen]);
 
+  // Hide Cavya sidebar when viewing Miloq (embedded app has its own navigation)
+  const isMiloqRoute = pathname.startsWith("/miloq");
+
+  // Miloq-specific navigation items (shown when on /miloq route)
+  const miloqNavItems = [
+    { title: "Back to Home", href: "/welcome", icon: Home },
+    { title: "Dashboard", href: "/miloq", icon: LayoutDashboard },
+    { title: "Projects", href: "/miloq/projects", icon: FileText },
+    { title: "New Project", href: "/miloq/new-project", icon: FileText },
+  ];
+
+  // Miloq admin items (shown when on /miloq route and user is admin)
+  const miloqAdminItems = [
+    { title: "Usage", href: "/miloq/admin/usage", icon: ChartColumn },
+    { title: "Settings", href: "/miloq/settings", icon: Table2 },
+  ];
+
+  // Main Cavya navigation items
   const navItems = [
     { title: "Style Guide Generator", href: "/style-guide", icon: FileText },
     { title: "Glossary Generator", href: "/glossary", icon: Book },
@@ -231,6 +251,7 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
     { title: "Your Activity", href: "/history", icon: Activity },
   ];
 
+  // Define admin navigation items first (before using them)
   const userMgmt = {
     title: "User Management",
     href: "/user-dashboard",
@@ -288,7 +309,11 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
     ? marketingItems
     : [];
 
-  const normalMenuItems = [...navItems];
+  // Use Miloq navigation if on Miloq route, otherwise use Cavya navigation
+  const currentNavItems = isMiloqRoute ? miloqNavItems : navItems;
+  const currentAdminItems = isMiloqRoute
+    ? (isSuperAdmin ? miloqAdminItems : [])
+    : adminNavItems;
 
   if (loading) {
     return <LoadingState />;
@@ -298,7 +323,7 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
     return (
       <>
         <nav className="space-y-2 flex-1 overflow-y-auto">
-          {normalMenuItems.map((item) => (
+          {currentNavItems.map((item) => (
             <NavItem
               key={item.href}
               item={item}
@@ -308,12 +333,12 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
           ))}
 
           <>
-            {adminNavItems.length ? (
+            {currentAdminItems.length ? (
               <>
                 <p className="uppercase font-semibold text-[11px] px-3 text-zinc-700 -tracking-tighter py-1">
-                  Admin
+                  {isMiloqRoute ? "Admin" : "Admin"}
                 </p>
-                {adminNavItems.map((item) => (
+                {currentAdminItems.map((item) => (
                   <NavItem
                     key={item.href}
                     item={item}
@@ -395,9 +420,6 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
     );
   };
 
-  // Hide Cavya sidebar when viewing Miloq (embedded app has its own navigation)
-  const isMiloqRoute = pathname.startsWith('/miloq');
-
   return (
     <>
       <RoleSelectionModal
@@ -408,9 +430,8 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
       />
 
       <div className="min-h-screen flex relative">
-      {/* Sidebar: hidden on mobile and hidden when viewing Miloq */}
-      {!isMiloqRoute && (
-        <div className="hidden lg:flex flex-col fixed w-64 h-full text-zinc-900 pl-2 py-2 pr-0">
+        {/* Sidebar: Always visible on desktop */}
+        <div className="hidden lg:flex flex-col fixed w-64 h-full text-zinc-900 pl-2 py-2 pr-2 bg-background shadow-sm">
           <div className="mb-8">
             <h1
               onClick={() => router.push("/welcome")}
@@ -428,94 +449,89 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
 
           <Sidebar />
         </div>
-      )}
 
-      {/* Mobile Header with Menu Trigger - Also shown on desktop for Miloq route */}
-      <div className={`${isMiloqRoute ? 'flex' : 'flex lg:hidden'} fixed w-full items-center bg-white py-3 px-4 border-b z-40`}>
-        <button
-          aria-label="Open menu"
-          onClick={() => setIsDialogOpen(true)}
-          className="p-1 hover:bg-gray-100 rounded-md transition-colors"
-        >
-          <MenuIcon className="w-6 h-6" />
-        </button>
+        {/* Mobile Header with Menu Trigger - Only on mobile */}
+        <div className="flex lg:hidden fixed w-full items-center bg-white py-3 px-4 border-b z-40">
+          <button
+            aria-label="Open menu"
+            onClick={() => setIsDialogOpen(true)}
+            className="p-1 hover:bg-gray-100 rounded-md transition-colors"
+          >
+            <MenuIcon className="w-6 h-6" />
+          </button>
 
-        <div
-          className="w-full flex justify-center cursor-pointer"
-          onClick={() => router.push("/welcome")}
-        >
-          <Image
-            src="/cavya-ai-cropped-bgremoved.png"
-            alt="Cavya Logo"
-            width={120}
-            height={120}
-            priority
-          />
-        </div>
-      </div>
-
-      {/* Animated Mobile Menu */}
-      <AnimatedOverlay
-        isOpen={isDialogOpen}
-        onClose={() => setIsDialogOpen(false)}
-      >
-        {/* Menu Header */}
-        <div className="flex justify-between items-center mb-6">
           <div
-            className="flex items-center cursor-pointer"
-            onClick={() => {
-              router.push("/welcome");
-              setIsDialogOpen(false);
-            }}
+            className="w-full flex justify-center cursor-pointer"
+            onClick={() => router.push("/welcome")}
           >
             <Image
               src="/cavya-ai-cropped-bgremoved.png"
               alt="Cavya Logo"
-              width={80}
-              height={80}
+              width={120}
+              height={120}
               priority
             />
           </div>
-          <button
-            aria-label="Close menu"
-            onClick={() => setIsDialogOpen(false)}
-            className="p-2 hover:bg-gray-100 rounded-md transition-colors"
-          >
-            <CloseIcon className="w-6 h-6" />
-          </button>
         </div>
 
-        {/* Menu Content */}
-        <div className="flex-1 flex flex-col">
-          <Sidebar />
-        </div>
-      </AnimatedOverlay>
+        {/* Animated Mobile Menu */}
+        <AnimatedOverlay
+          isOpen={isDialogOpen}
+          onClose={() => setIsDialogOpen(false)}
+        >
+          {/* Menu Header */}
+          <div className="flex justify-between items-center mb-6">
+            <div
+              className="flex items-center cursor-pointer"
+              onClick={() => {
+                router.push("/welcome");
+                setIsDialogOpen(false);
+              }}
+            >
+              <Image
+                src="/cavya-ai-cropped-bgremoved.png"
+                alt="Cavya Logo"
+                width={80}
+                height={80}
+                priority
+              />
+            </div>
+            <button
+              aria-label="Close menu"
+              onClick={() => setIsDialogOpen(false)}
+              className="p-2 hover:bg-gray-100 rounded-md transition-colors"
+            >
+              <CloseIcon className="w-6 h-6" />
+            </button>
+          </div>
 
-      {/* Main content area */}
-      <div
-        className={`flex-1 mt-[62px] ${
-          isMiloqRoute ? 'lg:mt-[62px] lg:left-0' : 'lg:mt-0 lg:left-64'
-        } bg-background overflow-hidden inset-y-0 lg:fixed right-0 transition-opacity duration-300 ${
-          isDialogOpen
-            ? "opacity-50 pointer-events-none lg:opacity-100 lg:pointer-events-auto"
-            : ""
-        }`}
-      >
-        <div className={`${
-          isMiloqRoute
-            ? 'h-screen w-full' // Full screen for Miloq, no borders/padding
-            : 'm-2 h-[calc(100vh-74px)] lg:h-[calc(100vh-16px)] border bg-white rounded-xl'
-        } flex flex-col`}>
-          <main className={`${
-            isMiloqRoute
-              ? 'p-0' // No padding for Miloq
-              : 'p-4 lg:p-6 !pb-0'
-          } overflow-y-auto flex-1 overscroll-contain`}>
-            {children}
-          </main>
+          {/* Menu Content */}
+          <div className="flex-1 flex flex-col">
+            <Sidebar />
+          </div>
+        </AnimatedOverlay>
+
+        {/* Main content area */}
+        <div
+          className={`flex-1 mt-[62px] lg:mt-0 lg:left-64 bg-background overflow-hidden inset-y-0 lg:fixed right-0 transition-opacity duration-300 rounded-lg my-4 ${
+            isDialogOpen
+              ? "opacity-50 pointer-events-none lg:opacity-100 lg:pointer-events-auto"
+              : ""
+          }`}
+        >
+          <div className="m-2 h-[calc(100vh-74px)] lg:h-[calc(100vh-16px)] border bg-white rounded-xl flex flex-col overflow-hidden">
+            <main
+              className={`${
+                isMiloqRoute
+                  ? "p-0" // No padding for Miloq
+                  : "p-4 lg:p-6 !pb-0"
+              } overflow-y-auto flex-1 overscroll-contain`}
+            >
+              {children}
+            </main>
+          </div>
         </div>
       </div>
-    </div>
     </>
   );
 };

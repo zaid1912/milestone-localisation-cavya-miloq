@@ -19,9 +19,9 @@ export default {
     },
     extend: {
       fontFamily: {
-        sans: ["Montserrat", "system-ui", "sans-serif"],
-        body: ["Hind", "system-ui", "sans-serif"],
-        logo: ["Red Hat Display", "system-ui", "sans-serif"],
+        sans: ["Montserrat", "sans-serif"],
+        heading: ["Poppins", "sans-serif"],
+        body: ["Manrope", "sans-serif"],
       },
       colors: {
         border: "hsl(var(--border))",

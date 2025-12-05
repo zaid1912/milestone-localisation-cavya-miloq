@@ -1,6 +1,7 @@
 import { Navigate } from "react-router-dom";
 import { useAuthStore } from "@/store/useAuthStore";
-import { isEmbeddedMode } from "@/utils/embeddedMode";
+import { isEmbeddedMode, getSupabaseTokens } from "@/utils/embeddedMode";
+import { Loader2 } from "lucide-react";
 
 interface ProtectedRouteProps {
   children: React.ReactNode;
@@ -10,8 +11,20 @@ export function ProtectedRoute({ children }: ProtectedRouteProps) {
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
 
   if (!isAuthenticated) {
-    // In embedded mode, show error message instead of redirecting
+    // In embedded mode, check if token exists (authentication in progress)
     if (isEmbeddedMode()) {
+      const { token } = getSupabaseTokens();
+
+      // If token exists, show loading instead of error (authentication in progress)
+      if (token) {
+        return (
+          <div className="flex items-center justify-center min-h-screen">
+            <Loader2 className="h-8 w-8 animate-spin text-primary" />
+          </div>
+        );
+      }
+
+      // No token, session actually expired
       return (
         <div className="flex items-center justify-center min-h-screen">
           <div className="text-center">

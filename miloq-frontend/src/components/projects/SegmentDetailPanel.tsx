@@ -8,6 +8,7 @@ import {
   Lightbulb,
   MessageCircle,
   Calendar,
+  Loader2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -106,8 +107,8 @@ export default function SegmentDetailPanel({
     <div
       className="fixed bottom-0 right-0 z-40 bg-background border-t shadow-lg"
       style={{
-        height: "50vh",
-        left: "256px", // Sidebar width - adjust if needed
+        height: "45vh",
+        left: "0px", // Sidebar width - adjust if needed
       }}
     >
       <div className="h-full flex flex-col">
@@ -342,7 +343,9 @@ export default function SegmentDetailPanel({
                                   Details
                                 </Label>
                                 <p className="text-sm mt-1">
-                                  {replaceSegmentIdsWithOrders(selectedSegment.claudeResult.details)}
+                                  {replaceSegmentIdsWithOrders(
+                                    selectedSegment.claudeResult.details
+                                  )}
                                 </p>
                               </div>
                             )}
@@ -352,7 +355,9 @@ export default function SegmentDetailPanel({
                                   Reasons
                                 </Label>
                                 <p className="text-sm mt-1">
-                                  {replaceSegmentIdsWithOrders(selectedSegment.claudeResult.reasons)}
+                                  {replaceSegmentIdsWithOrders(
+                                    selectedSegment.claudeResult.reasons
+                                  )}
                                 </p>
                               </div>
                             )}
@@ -402,7 +407,9 @@ export default function SegmentDetailPanel({
                                   Details
                                 </Label>
                                 <p className="text-sm mt-1">
-                                  {replaceSegmentIdsWithOrders(selectedSegment.geminiResult.details)}
+                                  {replaceSegmentIdsWithOrders(
+                                    selectedSegment.geminiResult.details
+                                  )}
                                 </p>
                               </div>
                             )}
@@ -412,7 +419,9 @@ export default function SegmentDetailPanel({
                                   Reasons
                                 </Label>
                                 <p className="text-sm mt-1">
-                                  {replaceSegmentIdsWithOrders(selectedSegment.geminiResult.reasons)}
+                                  {replaceSegmentIdsWithOrders(
+                                    selectedSegment.geminiResult.reasons
+                                  )}
                                 </p>
                               </div>
                             )}
@@ -463,7 +472,7 @@ export default function SegmentDetailPanel({
                       >
                         {isAddingComment ? (
                           <>
-                            <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white mr-2"></div>
+                            <Loader2 className="h-4 w-4 animate-spin text-white mr-2" />
                             Adding...
                           </>
                         ) : (
@@ -477,7 +486,7 @@ export default function SegmentDetailPanel({
                 {/* Comments List */}
                 {isLoadingComments ? (
                   <div className="text-center py-8 text-muted-foreground">
-                    <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-current mx-auto mb-2"></div>
+                    <Loader2 className="h-8 w-8 animate-spin text-primary mx-auto mb-2" />
                     <p>Loading comments...</p>
                   </div>
                 ) : Array.isArray(selectedSegment.comments) &&
@@ -517,7 +526,7 @@ export default function SegmentDetailPanel({
                             >
                               {deletingCommentId === comment.id ? (
                                 <>
-                                  <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white mr-2"></div>
+                                  <Loader2 className="h-4 w-4 animate-spin text-white mr-2" />
                                   Deleting...
                                 </>
                               ) : (
@@ -611,7 +620,7 @@ export default function SegmentDetailPanel({
                     >
                       {confirmingSegmentId === selectedSegment.id ? (
                         <>
-                          <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-current mr-2"></div>
+                          <Loader2 className="h-4 w-4 animate-spin text-current mr-2" />
                           {selectedSegment.isConfirmed
                             ? "Unconfirming..."
                             : "Confirming..."}

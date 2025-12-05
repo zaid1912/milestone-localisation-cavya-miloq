@@ -36,6 +36,7 @@ import {
   Search,
   ChevronDown,
   GitCompare,
+  Loader2,
 } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
 import { ProjectAssetsTab } from "@/components/ProjectAssetsTab";
@@ -1100,16 +1101,8 @@ export default function ProjectDetail() {
 
   if (isLoadingProject) {
     return (
-      <div className="pt-4">
-        <div className="text-center py-8">
-          <div className="animate-spin rounded-full h-8 w-8 sm:h-12 sm:w-12 border-b-2 border-primary mx-auto mb-4"></div>
-          <h1 className="text-xl sm:text-2xl font-bold text-foreground mb-4">
-            Loading Project Details...
-          </h1>
-          <p className="text-muted-foreground text-sm sm:text-base px-4">
-            Please wait while we load the project details.
-          </p>
-        </div>
+      <div className="flex items-center justify-center min-h-[400px]">
+        <Loader2 className="h-8 w-8 animate-spin text-primary" />
       </div>
     );
   }
@@ -1520,7 +1513,7 @@ export default function ProjectDetail() {
                   <Card>
                     <CardContent className="p-4 sm:p-6">
                       <div className="text-center">
-                        <div className="animate-spin rounded-full h-6 w-6 sm:h-8 sm:w-8 border-b-2 border-primary mx-auto mb-4"></div>
+                        <Loader2 className="h-8 w-8 animate-spin text-primary mx-auto mb-4" />
                         <p className="text-muted-foreground text-sm sm:text-base">
                           Loading segments...
                         </p>
@@ -1598,7 +1591,7 @@ export default function ProjectDetail() {
                                 >
                                   {isExporting ? (
                                     <>
-                                      <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-primary mr-2"></div>
+                                      <Loader2 className="h-4 w-4 animate-spin text-primary mr-2" />
                                       <span className="text-xs sm:text-sm">
                                         Exporting...
                                       </span>
@@ -1640,7 +1633,7 @@ export default function ProjectDetail() {
                               >
                                 {isBulkUpdating ? (
                                   <>
-                                    <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white mr-2"></div>
+                                    <Loader2 className="h-4 w-4 animate-spin text-white mr-2" />
                                     <span className="text-xs sm:text-sm">
                                       Confirming...
                                     </span>
@@ -1907,7 +1900,7 @@ export default function ProjectDetail() {
                                           <>
                                             {confirmingSegmentId ===
                                             segment.id ? (
-                                              <div className="animate-spin rounded-full h-3 w-3 sm:h-4 sm:w-4 border-b-2 border-primary mx-auto mb-0"></div>
+                                              <Loader2 className="h-3 w-3 sm:h-4 sm:w-4 animate-spin text-primary mx-auto" />
                                             ) : (
                                               <>
                                                 {!segment.isConfirmed ? (
