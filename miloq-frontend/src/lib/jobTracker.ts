@@ -277,11 +277,17 @@ class JobTracker {
         dismissible: true,
       });
 
-      // Dispatch event to notify Cavya that credits were deducted
+      // Notify Cavya that credits were deducted via localStorage
       // Credits are deducted when job moves to "in-progress" status
       if (data.progress === 5) {
-        // Only dispatch once at the start (progress = 5%)
-        console.log('[JobTracker] Job started, dispatching miloq-credits-updated event');
+        // Only notify once at the start (progress = 5%)
+        console.log('[JobTracker] Job started, notifying Cavya about credit update');
+
+        // Use localStorage to communicate with Cavya
+        // This works across separate JS contexts (Vite app + Next.js app)
+        localStorage.setItem('miloq-credits-updated', Date.now().toString());
+
+        // Also dispatch regular event (fallback)
         window.dispatchEvent(new CustomEvent('miloq-credits-updated'));
       }
     } else if (data.status === "completed") {
