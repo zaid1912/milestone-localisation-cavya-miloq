@@ -55,6 +55,43 @@ export function CreditsProvider({ children }: CreditsProviderProps) {
 
   useEffect(() => {
     fetchCredits();
+
+    // Listen for credit updates from Miloq via localStorage
+    // This works across separate JS contexts (Vite app + Next.js app)
+    const handleStorageChange = (e: StorageEvent) => {
+      if (e.key === 'miloq-credits-updated' && e.newValue) {
+        console.log('[CreditsContext] Detected localStorage change, refetching credits...');
+        fetchCredits();
+      }
+    };
+
+    // Listen for custom event (fallback)
+    const handleCreditsUpdate = () => {
+      console.log('[CreditsContext] Received miloq-credits-updated event, refetching credits...');
+      fetchCredits();
+    };
+
+    // Storage event fires when localStorage changes in another window/context
+    window.addEventListener('storage', handleStorageChange);
+    window.addEventListener('miloq-credits-updated', handleCreditsUpdate);
+
+    // Also check localStorage periodically (as a backup)
+    let lastCheck = localStorage.getItem('miloq-credits-updated') || '0';
+    const pollInterval = setInterval(() => {
+      const current = localStorage.getItem('miloq-credits-updated') || '0';
+      if (current !== lastCheck) {
+        console.log('[CreditsContext] Polling detected credits update, refetching...');
+        lastCheck = current;
+        fetchCredits();
+      }
+    }, 2000); // Check every 2 seconds
+
+    // Cleanup
+    return () => {
+      window.removeEventListener('storage', handleStorageChange);
+      window.removeEventListener('miloq-credits-updated', handleCreditsUpdate);
+      clearInterval(pollInterval);
+    };
   }, []);
 
   const value = {

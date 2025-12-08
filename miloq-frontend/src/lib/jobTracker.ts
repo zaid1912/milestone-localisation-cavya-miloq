@@ -17,7 +17,7 @@ export interface TrackedJob {
   startTime: number;
   toastId?: string | number;
   eventSource?: EventSource;
-  onComplete?: (jobId: string, success: boolean) => void;
+  onComplete?: (jobId: string, success: boolean, error?: string) => void;
 }
 
 class JobTracker {
@@ -276,6 +276,20 @@ class JobTracker {
         duration: 5000,
         dismissible: true,
       });
+
+      // Notify Cavya that credits were deducted via localStorage
+      // Credits are deducted when job moves to "in-progress" status
+      if (data.progress === 5) {
+        // Only notify once at the start (progress = 5%)
+        console.log('[JobTracker] Job started, notifying Cavya about credit update');
+
+        // Use localStorage to communicate with Cavya
+        // This works across separate JS contexts (Vite app + Next.js app)
+        localStorage.setItem('miloq-credits-updated', Date.now().toString());
+
+        // Also dispatch regular event (fallback)
+        window.dispatchEvent(new CustomEvent('miloq-credits-updated'));
+      }
     } else if (data.status === "completed") {
       // Dismiss the progress toast and show success
       if (job.toastId) {
@@ -307,21 +321,33 @@ class JobTracker {
       if (job.toastId) {
         toast.dismiss(job.toastId);
       }
-      toast.error(" QA Analysis failed. Please try again.", {
-        duration: 5000,
-        dismissible: true,
-      });
+
+      // Check for credit-specific errors
+      const errorMessage = (data as any).error || "QA Analysis failed. Please try again.";
+      const isCreditError = errorMessage.includes("Insufficient credits") || errorMessage.includes("credits");
+
+      if (isCreditError) {
+        toast.error("Insufficient credits to run analysis. Please purchase more credits in Cavya.", {
+          duration: 5000,
+          dismissible: true,
+        });
+      } else {
+        toast.error(errorMessage, {
+          duration: 5000,
+          dismissible: true,
+        });
+      }
 
       // Call completion callback if provided
       if (job.onComplete) {
-        job.onComplete(jobId, false);
+        job.onComplete(jobId, false, errorMessage);
       }
 
       this.stopTracking(jobId);
 
       // Dispatch custom event for job completed (failed)
       window.dispatchEvent(
-        new CustomEvent("job-completed", { detail: { jobId, success: false } })
+        new CustomEvent("job-completed", { detail: { jobId, success: false, error: errorMessage } })
       );
     }
   }

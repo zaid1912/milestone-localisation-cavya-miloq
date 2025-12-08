@@ -1244,3 +1244,11 @@ export const consistencyAnalysisApi = {
     return response.data;
   },
 };
+
+// Credits API
+export const creditsApi = {
+  getUserCredits: async (userId: string): Promise<{ credits: number; userId: string }> => {
+    const response = await api.get(`/credits/${userId}`);
+    return response.data;
+  },
+};
