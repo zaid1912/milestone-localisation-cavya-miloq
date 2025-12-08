@@ -55,6 +55,19 @@ export function CreditsProvider({ children }: CreditsProviderProps) {
 
   useEffect(() => {
     fetchCredits();
+
+    // Listen for credit updates from Miloq (embedded)
+    const handleCreditsUpdate = () => {
+      console.log('[CreditsContext] Received miloq-credits-updated event, refetching credits...');
+      fetchCredits();
+    };
+
+    window.addEventListener('miloq-credits-updated', handleCreditsUpdate);
+
+    // Cleanup
+    return () => {
+      window.removeEventListener('miloq-credits-updated', handleCreditsUpdate);
+    };
   }, []);
 
   const value = {

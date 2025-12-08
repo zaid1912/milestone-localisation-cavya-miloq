@@ -21,6 +21,8 @@ import { AIProvidersService } from '../ai-providers/ai-providers.service';
 import { QAChecksService } from '../qa-checks/qa-checks.service';
 import { FileType } from '@prisma/client';
 import { AuthService } from '../auth/auth.service';
+import { CreditsService } from '../credits/credits.service';
+import * as crypto from 'crypto';
 
 @Injectable()
 export class QAAnalysisService {
@@ -34,6 +36,7 @@ export class QAAnalysisService {
     private readonly qaChecksService: QAChecksService,
     @Inject(forwardRef(() => AuthService))
     private readonly authService: AuthService,
+    private readonly creditsService: CreditsService,
   ) {}
 
   // Get all QA analyses for a project
@@ -1313,6 +1316,49 @@ export class QAAnalysisService {
         },
       });
 
+      // ===== CREDIT DEDUCTION =====
+      // Generate QA Analysis ID upfront (before credit deduction)
+      const qaAnalysisId = crypto.randomUUID();
+
+      // Check if this is embedded mode (Supabase user)
+      const isEmbeddedMode = this.isSupabaseUser(userId);
+
+      if (isEmbeddedMode) {
+        try {
+          console.log(`Embedded mode: Deducting 1 credit for user ${userId}`);
+
+          await this.creditsService.deductCreditsForAnalysis(
+            userId,
+            qaAnalysisId,
+            1, // 1 credit per analysis
+          );
+
+          console.log(`Credit deducted successfully for analysis ${qaAnalysisId}`);
+        } catch (creditError) {
+          console.error(`Credit deduction failed:`, creditError);
+
+          // Mark job as failed
+          await this.prisma.job.update({
+            where: { id: jobId },
+            data: {
+              status: 'failed',
+              completedAt: new Date(),
+            },
+          });
+
+          // Reset project status
+          await this.prisma.project.update({
+            where: { id: projectId },
+            data: { status: 'draft' },
+          });
+
+          // Stop execution - do not run analysis
+          throw creditError;
+        }
+      } else {
+        console.log(`Standalone mode: Skipping credit check`);
+      }
+
       // Create progress callback that updates the job
       const progressCallback = async (progress: number): Promise<void> => {
         try {
@@ -1331,7 +1377,8 @@ export class QAAnalysisService {
       let qaAnalysis;
 
       try {
-        qaAnalysis = await this.startQAAnalysis(
+        qaAnalysis = await this.startQAAnalysisWithId(
+          qaAnalysisId, // Use pre-generated ID
           projectId,
           userId,
           sourceFileId,
@@ -1707,5 +1754,179 @@ export class QAAnalysisService {
     });
 
     return { message: 'QA analysis deleted successfully' };
+  }
+
+  /**
+   * Helper method to check if a user is a Supabase user (embedded mode)
+   * Supabase user IDs are valid UUIDs
+   */
+  private isSupabaseUser(userId: string): boolean {
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    return uuidRegex.test(userId);
+  }
+
+  /**
+   * Start QA Analysis with a pre-generated ID (for credit deduction flow)
+   * This is identical to startQAAnalysis but accepts a pre-generated qaAnalysisId
+   */
+  async startQAAnalysisWithId(
+    qaAnalysisId: string,
+    projectId: string,
+    userId: string,
+    sourceFileId: string,
+    termListFileId: string | null,
+    analysisName: string | null,
+    projectInstructions?: {
+      projectContext?: string;
+      tone?: string;
+      genderHandling?: string;
+      styleGuideHighlights?: string;
+    },
+    audience?: string,
+    progressCallback?: (progress: number) => Promise<void>,
+  ) {
+    // Everyone can access all projects
+    const project = await this.prisma.project.findFirst({
+      where: { id: projectId },
+    });
+
+    if (!project) {
+      throw new NotFoundException('Project not found');
+    }
+
+    // Verify source file exists and belongs to project
+    const sourceFile = await this.prisma.file.findFirst({
+      where: {
+        id: sourceFileId,
+        projectId,
+        type: FileType.xliff
+      },
+    });
+
+    if (!sourceFile) {
+      throw new NotFoundException('Source XLIFF file not found');
+    }
+
+    // Verify term list file exists if provided
+    let termListFile: any = null;
+    if (termListFileId) {
+      termListFile = await this.prisma.file.findFirst({
+        where: {
+          id: termListFileId,
+          projectId,
+          type: FileType.termList,
+        },
+      });
+
+      if (!termListFile) {
+        throw new NotFoundException('Term list file not found');
+      }
+    }
+
+    if (progressCallback) await progressCallback(10);
+
+    // Download and parse XLIFF file
+    const xliffContent = await this.supabaseService.downloadFileAsString(sourceFile.fileUrl);
+    const xliffData = this.fileValidationService.parseXLIFFContent(xliffContent);
+
+    // Download and parse term list file if provided
+    let glossaryPairs: any[] = [];
+    if (termListFile && termListFile.fileUrl) {
+      // Download as Buffer for Excel files
+      const termListBuffer = await this.supabaseService.downloadFileAsBuffer(termListFile.fileUrl);
+
+      // Convert XLSX to CSV
+      const xlsxValidation = this.fileValidationService.validateXLSXContent(termListBuffer);
+
+      if (!xlsxValidation.isValid || !xlsxValidation.csvContent) {
+        console.error('Failed to parse term list XLSX file:', xlsxValidation.errors);
+        throw new Error('Invalid term list XLSX file');
+      }
+
+      // Parse CSV content to get term pairs
+      glossaryPairs = this.fileValidationService.parseTermListToJSON(xlsxValidation.csvContent);
+      console.log(`Loaded ${glossaryPairs.length} terms from term list file`);
+    }
+
+    if (progressCallback) await progressCallback(20);
+
+    // Get user's effective AI mode (user preference or global setting)
+    const effectiveAiMode = await this.authService.getEffectiveAIMode(userId);
+
+    // Process with AI (reserve space for rules-based checks)
+    const aiProgressCallback = progressCallback ? async (aiProgress: number) => {
+      const overallProgress = 20 + (aiProgress * 50) / 100; // Map 0-100% to 20-70%
+      await progressCallback(Math.round(overallProgress));
+    } : undefined;
+
+    const analysisResult = await this.aiService.processQAAnalysis(
+      xliffData,
+      glossaryPairs,
+      project,
+      projectInstructions,
+      audience,
+      aiProgressCallback,
+      undefined, // tagParams
+      effectiveAiMode, // User's preferred AI mode (overrides global setting)
+    );
+
+    if (progressCallback) await progressCallback(70);
+
+    // Create QA Analysis record with pre-generated ID
+    const qaAnalysis = await this.prisma.qAAnalysis.create({
+      data: {
+        id: qaAnalysisId, // Use pre-generated ID
+        projectId,
+        userId,
+        sourceFileId,
+        termListFileId,
+        analysisName: analysisName || `QA Analysis ${new Date().toLocaleString()}`,
+        aiProvider: effectiveAiMode, // Store the actual AI mode used (user preference or global)
+        projectInstructions: projectInstructions
+          ? JSON.stringify(projectInstructions)
+          : null,
+        audience,
+        sourceLanguage: xliffData.sourceLanguage || null,
+        targetLanguage: xliffData.targetLanguage || null,
+        status: 'completed',
+        totalSegments: analysisResult.totalSegments,
+        confirmedSegments: analysisResult.confirmedSegments,
+        issuesFound: analysisResult.issuesFound,
+        notSureCount: analysisResult.notSureCount,
+        // Token usage data
+        claudeInputTokens: analysisResult.tokenUsage.claude?.inputTokens || 0,
+        claudeOutputTokens: analysisResult.tokenUsage.claude?.outputTokens || 0,
+        geminiInputTokens: analysisResult.tokenUsage.gemini?.inputTokens || 0,
+        geminiOutputTokens: analysisResult.tokenUsage.gemini?.outputTokens || 0,
+        totalCostUSD: analysisResult.tokenUsage.totalCostUSD,
+      } as any,
+    });
+
+    // Create segment results
+    const segmentResultsData = analysisResult.segments.map((segment, index) => ({
+      qaAnalysisId: qaAnalysis.id,
+      segmentId: segment.segmentId,
+      segmentOrder: index + 1, // Store the order starting from 1
+      sourceText:
+        xliffData.segments.find((s) => s.segmentId === segment.segmentId)
+          ?.sourceText || '',
+      targetText:
+        xliffData.segments.find((s) => s.segmentId === segment.segmentId)
+          ?.targetText || '',
+      result: segment.result as any,
+      reasons: segment.reasons,
+      suggestedFix: segment.suggestedFix,
+      claudeResult: segment.claudeResult as any,
+      geminiResult: segment.geminiResult as any,
+      isConfirmed: segment.result === 'YES',
+    }));
+
+    await this.prisma.segmentResult.createMany({
+      data: segmentResultsData,
+    });
+
+    console.log(`Created ${segmentResultsData.length} segment results for QA analysis ${qaAnalysis.id}`);
+
+    return qaAnalysis;
   }
 }
