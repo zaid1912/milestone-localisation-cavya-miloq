@@ -8,6 +8,7 @@ import {
   LogOut,
   BarChart3,
 } from "lucide-react";
+import { isEmbeddedMode } from "@/utils/embeddedMode";
 
 import {
   Sidebar,
@@ -43,6 +44,8 @@ export function AppSidebar() {
   const logout = useAuthStore((state) => state.logout);
   const user = useAuthStore((state) => state.user);
   const runningCount = useRunStore((state) => state.getRunningCount());
+  console.log("user role:", user?.role);
+  console.log("user:", user);
 
   const isCollapsed = state === "collapsed";
   const currentPath = location.pathname;
@@ -61,6 +64,14 @@ export function AppSidebar() {
 
   const handleLogout = () => {
     logout();
+
+    // In embedded mode, redirect to Cavya
+    if (isEmbeddedMode()) {
+      window.location.href = "http://localhost:3001";
+    } else {
+      // In standalone mode, redirect to login
+      window.location.href = "/login";
+    }
   };
 
   const handleNavigationClick = () => {
@@ -71,7 +82,11 @@ export function AppSidebar() {
   };
 
   return (
-    <Sidebar variant="inset" collapsible="offcanvas" className="border-sidebar-border">
+    <Sidebar
+      variant="inset"
+      collapsible="offcanvas"
+      className="border-sidebar-border"
+    >
       <SidebarHeader className="p-4">
         <div className="flex items-center flex-col gap-2">
           <div className="w-30 h-30 flex items-center justify-center">
@@ -129,7 +144,7 @@ export function AppSidebar() {
           </SidebarGroup>
         )}
 
-        {user?.role === 'admin' && (
+        {user?.role === "admin" && (
           <SidebarGroup className="mt-auto">
             <SidebarGroupContent>
               <SidebarMenu>
@@ -152,7 +167,7 @@ export function AppSidebar() {
         )}
       </SidebarContent>
 
-      <SidebarFooter className="py-4 px-0 border-t border-sidebar-border">
+      {/* <SidebarFooter className="py-4 px-0 border-t border-sidebar-border">
         <Button
           variant="ghost"
           size={isCollapsed ? "icon" : "default"}
@@ -162,7 +177,7 @@ export function AppSidebar() {
           <LogOut className="h-4 w-4" />
           {!isCollapsed && <span>Sign Out</span>}
         </Button>
-      </SidebarFooter>
+      </SidebarFooter> */}
     </Sidebar>
   );
 }

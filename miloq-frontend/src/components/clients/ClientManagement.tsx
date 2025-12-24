@@ -48,6 +48,7 @@ import {
   Calendar,
   Briefcase,
   Search,
+  Loader2,
 } from "lucide-react";
 import { clientsApi, ClientWithStats } from "@/lib/api";
 import { formatDistanceToNow } from "date-fns";
@@ -386,7 +387,7 @@ export default function ClientManagement() {
                         className="text-destructive hover:text-destructive hover:bg-destructive/10"
                       >
                         {deletingClientId === client.id ? (
-                          <div className="h-4 w-4 animate-spin rounded-full border-2 border-destructive border-t-transparent" />
+                          <Loader2 className="h-4 w-4 animate-spin text-destructive" />
                         ) : (
                           <Trash2 className="w-4 h-4" />
                         )}

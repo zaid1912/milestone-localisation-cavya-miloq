@@ -116,6 +116,14 @@ export default function Welcome() {
               iconBg="bg-gradient-to-br from-[#6366F1] to-[#8B5CF6]"
               onClick={() => router.push("/analyser")}
             />
+
+            <ToolOption
+              icon="🌐"
+              title="Miloq QA"
+              summary="Automated translation quality assurance to catch errors and ensure consistency across all your translations"
+              iconBg="bg-gradient-to-br from-[#32746D] to-[#2D6B63]"
+              onClick={() => router.push("/miloq")}
+            />
           </div>
 
           <div className="mt-4 md:mt-8 rounded-xl border-l-4 border-[#F9C22E] bg-[#f9c22e1a] p-6 text-sm text-[#666]">

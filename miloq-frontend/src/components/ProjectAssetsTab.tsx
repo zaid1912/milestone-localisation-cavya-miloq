@@ -19,6 +19,7 @@ import {
   Settings,
   FileSpreadsheet,
   Sparkles,
+  Loader2,
 } from "lucide-react";
 import { UserAIPreference } from "@/lib/api";
 
@@ -130,7 +131,7 @@ export const ProjectAssetsTab: React.FC<ProjectAssetsTabProps> = ({
         <Card>
           <CardContent className="p-4 sm:p-6">
             <div className="text-center">
-              <div className="animate-spin rounded-full h-6 w-6 sm:h-8 sm:w-8 border-b-2 border-primary mx-auto mb-4"></div>
+              <Loader2 className="h-6 w-6 sm:h-8 sm:w-8 animate-spin text-primary mx-auto mb-4" />
               <p className="text-muted-foreground text-sm sm:text-base">
                 Checking project status...
               </p>
@@ -161,7 +162,7 @@ export const ProjectAssetsTab: React.FC<ProjectAssetsTabProps> = ({
                     </Label>
                     {isLoadingAIPreference ? (
                       <div className="flex items-center gap-2 p-3 border rounded-md">
-                        <div className="h-4 w-4 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+                        <Loader2 className="h-4 w-4 animate-spin text-primary" />
                         <span className="text-sm text-muted-foreground">
                           Loading preference...
                         </span>
@@ -216,7 +217,7 @@ export const ProjectAssetsTab: React.FC<ProjectAssetsTabProps> = ({
                           {isUpdatingAIPreference && (
                             <div className="absolute inset-0 bg-background/50 flex items-center justify-center rounded-md">
                               <div className="flex items-center gap-2 bg-background px-3 py-1.5 rounded-md border shadow-sm">
-                                <div className="h-4 w-4 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+                                <Loader2 className="h-4 w-4 animate-spin text-primary" />
                                 <span className="text-sm text-muted-foreground">
                                   Updating...
                                 </span>
@@ -301,7 +302,7 @@ export const ProjectAssetsTab: React.FC<ProjectAssetsTabProps> = ({
                   >
                     {isUploading ? (
                       <>
-                        <div className="mr-2 h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                        <Loader2 className="mr-2 h-4 w-4 animate-spin text-white" />
                         <span className="text-sm sm:text-base">
                           Uploading Files...
                         </span>

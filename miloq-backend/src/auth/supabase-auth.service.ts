@@ -22,18 +22,30 @@ interface UserRole {
 @Injectable()
 export class SupabaseAuthService {
   private supabase: SupabaseClient;
+  private supabaseAdmin: SupabaseClient; // Admin client for querying user_roles
 
   constructor(private configService: ConfigService) {
     const supabaseUrl = this.configService.get<string>('SUPABASE_AUTH_URL');
-    const supabaseKey = this.configService.get<string>('SUPABASE_AUTH_ANON_KEY');
+    const supabaseAnonKey = this.configService.get<string>('SUPABASE_AUTH_ANON_KEY');
+    const supabaseServiceKey = this.configService.get<string>('SUPABASE_AUTH_SERVICE_ROLE_KEY');
 
-    if (!supabaseUrl || !supabaseKey) {
+    if (!supabaseUrl || !supabaseAnonKey) {
       throw new Error(
         'SUPABASE_AUTH_URL and SUPABASE_AUTH_ANON_KEY must be defined in environment variables',
       );
     }
 
-    this.supabase = createClient(supabaseUrl, supabaseKey);
+    if (!supabaseServiceKey) {
+      throw new Error(
+        'SUPABASE_AUTH_SERVICE_ROLE_KEY must be defined in environment variables',
+      );
+    }
+
+    // Regular client for token verification
+    this.supabase = createClient(supabaseUrl, supabaseAnonKey);
+
+    // Admin client with service role key for querying user_roles (bypasses RLS)
+    this.supabaseAdmin = createClient(supabaseUrl, supabaseServiceKey);
   }
 
   /**
@@ -62,11 +74,15 @@ export class SupabaseAuthService {
    */
   async getUserRole(userId: string): Promise<'admin' | 'user'> {
     try {
-      // Query user_roles table to get the user's role
-      const { data, error } = await this.supabase
+      console.log(`[getUserRole] Fetching role for user: ${userId}`);
+
+      // Query user_roles table to get the user's role using admin client (bypasses RLS)
+      const { data, error } = await this.supabaseAdmin
         .from('user_roles')
         .select('roles(role_type)')
         .eq('user_id', userId);
+
+      console.log('[getUserRole] Query result:', { data, error });
 
       if (error) {
         console.error('Error fetching user role:', error);
@@ -74,6 +90,7 @@ export class SupabaseAuthService {
       }
 
       if (!data || data.length === 0) {
+        console.log('[getUserRole] No roles found for user, defaulting to "user"');
         return 'user'; // Default to user if no role found
       }
 
@@ -82,11 +99,15 @@ export class SupabaseAuthService {
         .map((item: any) => item.roles?.role_type)
         .filter((role: string) => role !== null && role !== undefined);
 
+      console.log('[getUserRole] Extracted roles:', roles);
+
       // Map Cavya roles to Miloq roles
       if (roles.includes('superadmin')) {
+        console.log('[getUserRole] Mapping superadmin → admin');
         return 'admin';
       }
 
+      console.log('[getUserRole] Mapping to user role');
       // Both marketing and user map to user role in Miloq
       return 'user';
     } catch (error) {

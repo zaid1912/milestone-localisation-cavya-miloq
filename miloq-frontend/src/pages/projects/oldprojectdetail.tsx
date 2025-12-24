@@ -46,6 +46,7 @@ import {
   Save,
   MessageCircle,
   Play,
+  Loader2,
 } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
 import { jobTracker } from "@/lib/jobTracker";
@@ -1011,7 +1012,7 @@ export default function ProjectDetail() {
     return (
       <div className="pt-4">
         <div className="text-center py-8">
-          <div className="animate-spin rounded-full h-8 w-8 sm:h-12 sm:w-12 border-b-2 border-primary mx-auto mb-4"></div>
+          <Loader2 className="h-8 w-8 sm:h-12 sm:w-12 animate-spin text-primary mx-auto mb-4" />
           <h1 className="text-xl sm:text-2xl font-bold text-foreground mb-4">
             Loading Project Details...
           </h1>
@@ -1258,7 +1259,7 @@ export default function ProjectDetail() {
                   <Card>
                     <CardContent className="p-4 sm:p-6">
                       <div className="text-center">
-                        <div className="animate-spin rounded-full h-6 w-6 sm:h-8 sm:w-8 border-b-2 border-primary mx-auto mb-4"></div>
+                        <Loader2 className="h-6 w-6 sm:h-8 sm:w-8 animate-spin text-primary mx-auto mb-4" />
                         <p className="text-muted-foreground text-sm sm:text-base">
                           Checking project status...
                         </p>
@@ -1356,7 +1357,7 @@ export default function ProjectDetail() {
                             >
                               {isUploading ? (
                                 <>
-                                  <div className="mr-2 h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                                  <Loader2 className="mr-2 h-4 w-4 animate-spin text-white" />
                                   <span className="text-sm sm:text-base">
                                     Uploading Files...
                                   </span>
@@ -1616,7 +1617,7 @@ export default function ProjectDetail() {
                             >
                               {isRunningQA ? (
                                 <>
-                                  <div className="mr-2 h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                                  <Loader2 className="mr-2 h-4 w-4 animate-spin text-white" />
                                   Processing QA Analysis...
                                 </>
                               ) : (
@@ -1838,13 +1839,13 @@ export default function ProjectDetail() {
                   <Card>
                     <CardHeader>
                       <CardTitle className="flex items-center gap-2">
-                        <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-primary"></div>
+                        <Loader2 className="h-5 w-5 animate-spin text-primary" />
                         Processing QA Analysis
                       </CardTitle>
                     </CardHeader>
                     <CardContent>
                       <div className="text-center py-8">
-                        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary mx-auto mb-4"></div>
+                        <Loader2 className="h-12 w-12 animate-spin text-primary mx-auto mb-4" />
                         <h3 className="text-lg font-medium text-foreground mb-2">
                           Analyzing Your Files
                         </h3>
@@ -2451,7 +2452,7 @@ export default function ProjectDetail() {
                   <Card>
                     <CardContent className="p-4 sm:p-6">
                       <div className="text-center">
-                        <div className="animate-spin rounded-full h-6 w-6 sm:h-8 sm:w-8 border-b-2 border-primary mx-auto mb-4"></div>
+                        <Loader2 className="h-6 w-6 sm:h-8 sm:w-8 animate-spin text-primary mx-auto mb-4" />
                         <p className="text-muted-foreground text-sm sm:text-base">
                           Loading segments...
                         </p>
@@ -2528,7 +2529,7 @@ export default function ProjectDetail() {
                             >
                               {isExporting ? (
                                 <>
-                                  <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-primary mr-2"></div>
+                                  <Loader2 className="h-4 w-4 animate-spin text-primary mr-2" />
                                   <span className="text-xs sm:text-sm">
                                     Exporting...
                                   </span>
@@ -2551,7 +2552,7 @@ export default function ProjectDetail() {
                               >
                                 {isBulkUpdating ? (
                                   <>
-                                    <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white mr-2"></div>
+                                    <Loader2 className="h-4 w-4 animate-spin text-white mr-2" />
                                     <span className="text-xs sm:text-sm">
                                       Confirming...
                                     </span>
@@ -2712,7 +2713,7 @@ export default function ProjectDetail() {
                                                   {savingTargetText ===
                                                   segment.id ? (
                                                     <>
-                                                      <div className="animate-spin rounded-full h-3 w-3 border-b-2 border-white mr-1"></div>
+                                                      <Loader2 className="h-3 w-3 animate-spin text-white mr-1" />
                                                       Saving...
                                                     </>
                                                   ) : (
@@ -2785,7 +2786,7 @@ export default function ProjectDetail() {
                                           <>
                                             {confirmingSegmentId ===
                                             segment.id ? (
-                                              <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-primary mx-auto mb-0"></div>
+                                              <Loader2 className="h-4 w-4 animate-spin text-primary mx-auto" />
                                             ) : (
                                               <>
                                                 {!segment.isConfirmed ? (

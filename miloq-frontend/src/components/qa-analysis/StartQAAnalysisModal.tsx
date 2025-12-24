@@ -22,13 +22,15 @@ import { toast } from "@/hooks/use-toast";
 import {
   projectFilesApi,
   qaAnalysisApi,
+  creditsApi,
   ProjectFile,
   StartQAAnalysisRequest,
   StartQAAnalysisResponse,
 } from "@/lib/api";
 import { jobTracker } from "@/lib/jobTracker";
-import { FileText, Database, Play, Loader2, Settings } from "lucide-react";
+import { FileText, Database, Play, Loader2, Settings, Coins } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { useAuthStore } from "@/store/useAuthStore";
 
 interface StartQAAnalysisModalProps {
   projectId: string;
@@ -48,6 +50,12 @@ export function StartQAAnalysisModal({
   const [files, setFiles] = useState<ProjectFile[]>([]);
   const [loading, setLoading] = useState(false);
   const [starting, setStarting] = useState(false);
+  const [creditBalance, setCreditBalance] = useState<number | null>(null);
+  const [loadingCredits, setLoadingCredits] = useState(false);
+  const [freeAnalysesRemaining, setFreeAnalysesRemaining] = useState<number | null>(null);
+  const [hasFreeAnalyses, setHasFreeAnalyses] = useState<boolean>(false);
+
+  const { user } = useAuthStore();
 
   // Form state
   const [selectedSourceFileId, setSelectedSourceFileId] = useState<string>("");
@@ -78,6 +86,30 @@ export function StartQAAnalysisModal({
       });
     } finally {
       setLoading(false);
+    }
+  };
+
+  const loadCredits = async () => {
+    if (!open || !user?.id) return;
+
+    setLoadingCredits(true);
+    try {
+      // Use new comprehensive endpoint that includes free analyses info
+      const info = await creditsApi.getUserCreditsInfo(user.id);
+
+      setCreditBalance(info.credits);
+      setFreeAnalysesRemaining(info.remaining_free_analyses);
+      setHasFreeAnalyses(info.has_free_analyses);
+
+      console.log('Credit info loaded:', info);
+    } catch (error) {
+      console.error("Failed to fetch credits:", error);
+      // Don't show error toast - it's okay if this fails (standalone mode)
+      setCreditBalance(null);
+      setFreeAnalysesRemaining(null);
+      setHasFreeAnalyses(false);
+    } finally {
+      setLoadingCredits(false);
     }
   };
 
@@ -155,8 +187,9 @@ export function StartQAAnalysisModal({
     if (open) {
       loadFiles();
       loadPreviousProjectInstructions();
+      loadCredits();
     }
-  }, [open, projectId, project]);
+  }, [open, projectId, project, user]);
 
   const resetForm = () => {
     setSelectedSourceFileId("");
@@ -202,11 +235,26 @@ export function StartQAAnalysisModal({
       await jobTracker.startTracking(
         response.jobId,
         projectId,
-        (jobId: string, success: boolean) => {
+        (jobId: string, success: boolean, error?: string) => {
           // Called when the job completes
           if (success) {
             // Refresh the analyses list
             onAnalysisCreated();
+          } else if (error) {
+            // Handle credit-specific errors
+            if (error.includes("Insufficient credits") || error.includes("credits")) {
+              toast({
+                title: "Insufficient Credits",
+                description: "You don't have enough credits to run this analysis. 3 credits are required. Please purchase more credits in Cavya.",
+                variant: "destructive",
+              });
+            } else {
+              toast({
+                title: "Analysis Failed",
+                description: error || "QA analysis failed to complete",
+                variant: "destructive",
+              });
+            }
           }
         }
       );
@@ -220,13 +268,29 @@ export function StartQAAnalysisModal({
       // Close the modal and reset form
       resetForm();
       onOpenChange(false);
-    } catch (error) {
+    } catch (error: any) {
       console.error("Failed to start QA analysis:", error);
-      toast({
-        title: "Error",
-        description: "Failed to start QA analysis",
-        variant: "destructive",
-      });
+
+      // Handle 402 Payment Required status
+      if (error.response?.status === 402) {
+        toast({
+          title: "Insufficient Credits",
+          description: "You don't have enough credits to run this analysis. 3 credits are required. Please purchase more credits in Cavya.",
+          variant: "destructive",
+        });
+      } else if (error.message?.includes("Insufficient credits") || error.message?.includes("credits")) {
+        toast({
+          title: "Insufficient Credits",
+          description: "You don't have enough credits. 3 credits are required. Please purchase more credits in Cavya.",
+          variant: "destructive",
+        });
+      } else {
+        toast({
+          title: "Error",
+          description: error.response?.data?.message || "Failed to start QA analysis",
+          variant: "destructive",
+        });
+      }
     } finally {
       setStarting(false);
     }
@@ -247,6 +311,43 @@ export function StartQAAnalysisModal({
             Configure and start a new quality assurance analysis for selected
             files.
           </DialogDescription>
+
+          {/* Show credit info if available */}
+          {(creditBalance !== null || freeAnalysesRemaining !== null) && (
+            <div className="space-y-2 mt-3 p-3 bg-gray-50 dark:bg-gray-800 rounded-lg">
+              {/* Free analyses counter (if applicable) */}
+              {hasFreeAnalyses && freeAnalysesRemaining !== null && freeAnalysesRemaining > 0 && (
+                <div className="flex items-center gap-2 text-sm text-green-600 dark:text-green-400">
+                  <Coins className="h-4 w-4" />
+                  <span className="font-semibold">
+                    {freeAnalysesRemaining} free {freeAnalysesRemaining === 1 ? 'analysis' : 'analyses'} remaining
+                  </span>
+                </div>
+              )}
+
+              {/* Credit balance */}
+              {creditBalance !== null && (
+                <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                  <Coins className="h-4 w-4" />
+                  <span>
+                    Available credits: <span className="font-semibold">{creditBalance}</span>
+                    {!hasFreeAnalyses && creditBalance < 3 && (
+                      <span className="text-destructive ml-2">
+                        (Insufficient credits - 3 credits required. Please purchase more in Cavya)
+                      </span>
+                    )}
+                  </span>
+                </div>
+              )}
+
+              {/* Cost info */}
+              {!hasFreeAnalyses && creditBalance !== null && creditBalance >= 3 && (
+                <div className="text-xs text-muted-foreground">
+                  This analysis will cost 3 credits
+                </div>
+              )}
+            </div>
+          )}
         </DialogHeader>
 
         {loading ? (
@@ -468,7 +569,13 @@ export function StartQAAnalysisModal({
           </Button>
           <Button
             onClick={handleStartAnalysis}
-            disabled={!selectedSourceFileId || starting || loading}
+            disabled={
+              !selectedSourceFileId ||
+              starting ||
+              loading ||
+              // Disable if: no free analyses AND insufficient credits
+              (!hasFreeAnalyses && (creditBalance === null || creditBalance < 3))
+            }
           >
             {starting ? (
               <>
