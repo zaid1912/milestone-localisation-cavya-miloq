@@ -30,7 +30,7 @@ export class CreditsService {
    * Deduct credits from Cavya user account for Miloq analysis
    * @param userId - Supabase user ID (from Cavya)
    * @param miloqAnalysisId - QA Analysis ID from Miloq
-   * @param creditsToDeduct - Number of credits (default: 1)
+   * @param creditsToDeduct - Number of credits (default: 3)
    * @returns Remaining credits after deduction
    * @throws HttpException (402) if insufficient credits
    * @throws NotFoundException if user not found
@@ -38,7 +38,7 @@ export class CreditsService {
   async deductCreditsForAnalysis(
     userId: string,
     miloqAnalysisId: string,
-    creditsToDeduct: number = 1,
+    creditsToDeduct: number = 3,
   ): Promise<number> {
     if (!this.supabaseAdmin) {
       this.logger.warn('Credits service not configured - skipping credit deduction');
@@ -170,6 +170,139 @@ export class CreditsService {
 
       this.logger.error('Error fetching user credits:', error);
       throw new Error('Failed to fetch credit balance');
+    }
+  }
+
+  /**
+   * Check if user is eligible for free analysis
+   * @param userId - Supabase user ID
+   * @returns Eligibility info: { eligible: boolean, remaining: number, isLegacyUser: boolean }
+   */
+  async checkFreeAnalysesEligibility(userId: string): Promise<{
+    eligible: boolean;
+    remaining: number;
+    isLegacyUser: boolean;
+  }> {
+    if (!this.supabaseAdmin) {
+      this.logger.warn('Credits service not configured - no free analyses available');
+      return { eligible: false, remaining: 0, isLegacyUser: true };
+    }
+
+    try {
+      this.logger.log(`Checking free analyses eligibility for user ${userId}`);
+
+      const { data, error } = await this.supabaseAdmin.rpc(
+        'check_free_analyses_eligibility',
+        { p_user_id: userId }
+      );
+
+      if (error) {
+        this.logger.error(`Failed to check free analyses eligibility: ${error.message}`);
+        throw new Error(error.message);
+      }
+
+      const result = data as { eligible: boolean; remaining: number; is_legacy_user: boolean };
+
+      this.logger.log(
+        `User ${userId} eligibility: eligible=${result.eligible}, remaining=${result.remaining}, legacy=${result.is_legacy_user}`,
+      );
+
+      return {
+        eligible: result.eligible,
+        remaining: result.remaining,
+        isLegacyUser: result.is_legacy_user,
+      };
+    } catch (error) {
+      this.logger.error('Error checking free analyses eligibility:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Decrement free analysis counter after successful analysis
+   * Should only be called AFTER analysis completes successfully
+   * @param userId - Supabase user ID
+   */
+  async decrementFreeAnalysisCounter(userId: string): Promise<void> {
+    if (!this.supabaseAdmin) {
+      this.logger.warn('Credits service not configured - skipping counter decrement');
+      return;
+    }
+
+    try {
+      this.logger.log(`Decrementing free analysis counter for user ${userId}`);
+
+      const { data, error } = await this.supabaseAdmin.rpc(
+        'decrement_free_analysis_counter',
+        { p_user_id: userId }
+      );
+
+      if (error) {
+        this.logger.error(`Failed to decrement counter: ${error.message}`);
+        // Don't throw - this is a secondary operation that shouldn't fail the analysis
+        return;
+      }
+
+      const result = data as { success: boolean; previous: number; remaining: number };
+
+      this.logger.log(
+        `Counter decremented for user ${userId}. Previous: ${result.previous}, New: ${result.remaining}`,
+      );
+    } catch (error) {
+      this.logger.error('Error decrementing free analysis counter:', error);
+      // Don't throw - don't fail analysis on counter error
+    }
+  }
+
+  /**
+   * Get comprehensive free analyses info for frontend display
+   * @param userId - Supabase user ID
+   * @returns Info about user's credits and free analyses
+   */
+  async getUserFreeAnalysesInfo(userId: string): Promise<{
+    remaining_free_analyses: number;
+    has_free_analyses: boolean;
+    is_legacy_user: boolean;
+    credits: number;
+  }> {
+    if (!this.supabaseAdmin) {
+      this.logger.warn('Credits service not configured');
+      return {
+        remaining_free_analyses: 0,
+        has_free_analyses: false,
+        is_legacy_user: true,
+        credits: 0,
+      };
+    }
+
+    try {
+      this.logger.log(`Fetching free analyses info for user ${userId}`);
+
+      const { data, error } = await this.supabaseAdmin.rpc(
+        'get_user_free_analyses_info',
+        { p_user_id: userId }
+      );
+
+      if (error) {
+        this.logger.error(`Failed to fetch free analyses info: ${error.message}`);
+        throw new Error(error.message);
+      }
+
+      const result = data as {
+        remaining_free_analyses: number;
+        has_free_analyses: boolean;
+        is_legacy_user: boolean;
+        credits: number;
+      };
+
+      this.logger.log(
+        `User ${userId} info: free=${result.remaining_free_analyses}, credits=${result.credits}`,
+      );
+
+      return result;
+    } catch (error) {
+      this.logger.error('Error fetching free analyses info:', error);
+      throw error;
     }
   }
 }

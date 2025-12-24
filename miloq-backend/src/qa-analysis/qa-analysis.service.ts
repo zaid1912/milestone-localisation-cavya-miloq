@@ -1323,19 +1323,39 @@ export class QAAnalysisService {
       // Check if this is embedded mode (Supabase user)
       const isEmbeddedMode = this.isSupabaseUser(userId);
 
+      // Track if user was eligible for free analysis (needed for counter decrement after success)
+      let wasEligibleForFree = false;
+
       if (isEmbeddedMode) {
         try {
-          console.log(`Embedded mode: Deducting 1 credit for user ${userId}`);
+          console.log(`Embedded mode: Checking free analyses eligibility for user ${userId}`);
 
-          await this.creditsService.deductCreditsForAnalysis(
-            userId,
-            qaAnalysisId,
-            1, // 1 credit per analysis
-          );
+          // Check if user is eligible for free analysis
+          const eligibility = await this.creditsService.checkFreeAnalysesEligibility(userId);
 
-          console.log(`Credit deducted successfully for analysis ${qaAnalysisId}`);
+          if (eligibility.eligible) {
+            console.log(
+              `User ${userId} is eligible for free analysis (${eligibility.remaining} remaining). Skipping credit deduction.`,
+            );
+            wasEligibleForFree = true;
+            // Don't deduct credits - user has free analyses left
+            // Counter will be decremented AFTER successful completion
+          } else {
+            console.log(
+              `User ${userId} not eligible for free analysis (legacy=${eligibility.isLegacyUser}). Deducting 3 credits.`,
+            );
+
+            // Deduct 3 credits (not 1)
+            await this.creditsService.deductCreditsForAnalysis(
+              userId,
+              qaAnalysisId,
+              3, // 3 credits per analysis
+            );
+
+            console.log(`3 credits deducted successfully for analysis ${qaAnalysisId}`);
+          }
         } catch (creditError) {
-          console.error(`Credit deduction failed:`, creditError);
+          console.error(`Credit check/deduction failed:`, creditError);
 
           // Mark job as failed
           await this.prisma.job.update({
@@ -1440,6 +1460,18 @@ export class QAAnalysisService {
       } catch (updateError) {
         console.error(`Failed to mark job ${jobId} as completed:`, updateError);
         // Even if the status update fails, log it but don't throw since the analysis itself succeeded
+      }
+
+      // Decrement free analysis counter if user was eligible for free analysis
+      if (isEmbeddedMode && wasEligibleForFree) {
+        try {
+          console.log(`Decrementing free analysis counter for user ${userId} after successful completion`);
+          await this.creditsService.decrementFreeAnalysisCounter(userId);
+          console.log(`Free analysis counter decremented successfully for user ${userId}`);
+        } catch (counterError) {
+          console.error(`Failed to decrement free analysis counter for user ${userId}:`, counterError);
+          // Don't throw - counter error shouldn't fail the job since analysis succeeded
+        }
       }
 
       // Update project status to completed when QA analysis finishes successfully

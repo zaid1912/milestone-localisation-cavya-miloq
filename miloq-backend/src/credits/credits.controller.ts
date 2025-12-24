@@ -29,4 +29,26 @@ export class CreditsController {
       throw error;
     }
   }
+
+  /**
+   * Get comprehensive credit and free analyses info
+   * GET /credits/:userId/info
+   */
+  @Get(':userId/info')
+  @UseGuards(JwtAuthGuard)
+  async getUserCreditsInfo(@Param('userId') userId: string) {
+    this.logger.log(`Fetching comprehensive credit info for user ${userId}`);
+
+    try {
+      const info = await this.creditsService.getUserFreeAnalysesInfo(userId);
+
+      return {
+        ...info,
+        userId,
+      };
+    } catch (error) {
+      this.logger.error(`Failed to fetch credit info for user ${userId}:`, error);
+      throw error;
+    }
+  }
 }

@@ -1251,4 +1251,15 @@ export const creditsApi = {
     const response = await api.get(`/credits/${userId}`);
     return response.data;
   },
+
+  getUserCreditsInfo: async (userId: string): Promise<{
+    userId: string;
+    credits: number;
+    remaining_free_analyses: number;
+    has_free_analyses: boolean;
+    is_legacy_user: boolean;
+  }> => {
+    const response = await api.get(`/credits/${userId}/info`);
+    return response.data;
+  },
 };
