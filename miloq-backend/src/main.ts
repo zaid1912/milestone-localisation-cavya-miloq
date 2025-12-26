@@ -17,17 +17,23 @@ async function bootstrap() {
     'http://localhost:3001',
     'http://localhost:8080',
     'https://miloq-ai.vercel.app',
+    'https://cavya-ai.vercel.app',
   ];
 
   // Add FRONTEND_URL from environment if it exists
-  if (process.env.FRONTEND_URL && !allowedOrigins.includes(process.env.FRONTEND_URL)) {
+  if (
+    process.env.FRONTEND_URL &&
+    !allowedOrigins.includes(process.env.FRONTEND_URL)
+  ) {
     allowedOrigins.push(process.env.FRONTEND_URL);
   }
 
   // Add CORS_ORIGIN from environment if it exists (comma-separated list)
   if (process.env.CORS_ORIGIN) {
-    const additionalOrigins = process.env.CORS_ORIGIN.split(',').map(o => o.trim());
-    additionalOrigins.forEach(origin => {
+    const additionalOrigins = process.env.CORS_ORIGIN.split(',').map((o) =>
+      o.trim(),
+    );
+    additionalOrigins.forEach((origin) => {
       if (!allowedOrigins.includes(origin)) {
         allowedOrigins.push(origin);
       }
