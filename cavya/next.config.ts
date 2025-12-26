@@ -5,15 +5,26 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       {
-        source: '/(.*)',
+        // Apply strict CSP to all routes EXCEPT Miloq app routes
+        source: "/((?!miloq-app).*)",
         headers: [
           {
-            key: 'X-Frame-Options',
-            value: 'DENY',
+            key: "X-Frame-Options",
+            value: "DENY",
           },
           {
-            key: 'Content-Security-Policy',
+            key: "Content-Security-Policy",
             value: "frame-ancestors 'none';",
+          },
+        ],
+      },
+      {
+        // Allow Miloq app routes to be embedded (for iframe)
+        source: "/miloq-app/:path*",
+        headers: [
+          {
+            key: "X-Frame-Options",
+            value: "SAMEORIGIN",
           },
         ],
       },
@@ -29,41 +40,59 @@ const nextConfig: NextConfig = {
       // These handle Vite's absolute paths when loaded in iframe
       {
         source: "/@vite/:path*",
-        destination: `${process.env.NEXT_PUBLIC_MILOQ_FRONTEND_URL || 'http://localhost:8080'}/@vite/:path*`,
+        destination: `${
+          process.env.NEXT_PUBLIC_MILOQ_FRONTEND_URL || "http://localhost:8080"
+        }/@vite/:path*`,
       },
       {
         source: "/@react-refresh",
-        destination: `${process.env.NEXT_PUBLIC_MILOQ_FRONTEND_URL || 'http://localhost:8080'}/@react-refresh`,
+        destination: `${
+          process.env.NEXT_PUBLIC_MILOQ_FRONTEND_URL || "http://localhost:8080"
+        }/@react-refresh`,
       },
       {
         source: "/src/:path*",
-        destination: `${process.env.NEXT_PUBLIC_MILOQ_FRONTEND_URL || 'http://localhost:8080'}/src/:path*`,
+        destination: `${
+          process.env.NEXT_PUBLIC_MILOQ_FRONTEND_URL || "http://localhost:8080"
+        }/src/:path*`,
       },
       {
         source: "/node_modules/:path*",
-        destination: `${process.env.NEXT_PUBLIC_MILOQ_FRONTEND_URL || 'http://localhost:8080'}/node_modules/:path*`,
+        destination: `${
+          process.env.NEXT_PUBLIC_MILOQ_FRONTEND_URL || "http://localhost:8080"
+        }/node_modules/:path*`,
       },
       {
         source: "/assets/:path*",
-        destination: `${process.env.NEXT_PUBLIC_MILOQ_FRONTEND_URL || 'http://localhost:8080'}/assets/:path*`,
+        destination: `${
+          process.env.NEXT_PUBLIC_MILOQ_FRONTEND_URL || "http://localhost:8080"
+        }/assets/:path*`,
       },
       // Miloq logo files
       {
         source: "/Logo-bg-removed.png",
-        destination: `${process.env.NEXT_PUBLIC_MILOQ_FRONTEND_URL || 'http://localhost:8080'}/Logo-bg-removed.png`,
+        destination: `${
+          process.env.NEXT_PUBLIC_MILOQ_FRONTEND_URL || "http://localhost:8080"
+        }/Logo-bg-removed.png`,
       },
       {
         source: "/Logo.png",
-        destination: `${process.env.NEXT_PUBLIC_MILOQ_FRONTEND_URL || 'http://localhost:8080'}/Logo.png`,
+        destination: `${
+          process.env.NEXT_PUBLIC_MILOQ_FRONTEND_URL || "http://localhost:8080"
+        }/Logo.png`,
       },
       // Miloq frontend rewrites
       {
         source: "/miloq-app",
-        destination: `${process.env.NEXT_PUBLIC_MILOQ_FRONTEND_URL || 'http://localhost:8080'}/`,
+        destination: `${
+          process.env.NEXT_PUBLIC_MILOQ_FRONTEND_URL || "http://localhost:8080"
+        }/`,
       },
       {
         source: "/miloq-app/:path*",
-        destination: `${process.env.NEXT_PUBLIC_MILOQ_FRONTEND_URL || 'http://localhost:8080'}/:path*`,
+        destination: `${
+          process.env.NEXT_PUBLIC_MILOQ_FRONTEND_URL || "http://localhost:8080"
+        }/:path*`,
       },
     ];
   },
