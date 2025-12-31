@@ -38,10 +38,7 @@ import {
 import { toast } from "@/hooks/use-toast";
 import { extractErrorMessage } from "@/utils/errorUtils";
 import { api } from "@/lib/api";
-import {
-  ChartContainer,
-  ChartTooltip,
-} from "@/components/ui/chart";
+import { ChartContainer, ChartTooltip } from "@/components/ui/chart";
 import {
   BarChart,
   Bar,
@@ -255,7 +252,13 @@ export default function Usage() {
         fullName: p.title,
       })),
       ...(othersTotal > 0
-        ? [{ name: "Others", value: Number(othersTotal.toFixed(6)), fullName: "Others" }]
+        ? [
+            {
+              name: "Others",
+              value: Number(othersTotal.toFixed(6)),
+              fullName: "Others",
+            },
+          ]
         : []),
     ];
 
@@ -283,10 +286,26 @@ export default function Usage() {
     );
 
     const fileTypesChart = [
-      { name: "XLIFF Files", value: fileTypesData.xliff, color: "hsl(var(--chart-1))" },
-      { name: "Term Lists", value: fileTypesData.termList, color: "hsl(var(--chart-2))" },
-      { name: "Style Guides", value: fileTypesData.styleGuide, color: "hsl(var(--chart-3))" },
-      { name: "Result Files", value: fileTypesData.result, color: "hsl(var(--chart-4))" },
+      {
+        name: "XLIFF Files",
+        value: fileTypesData.xliff,
+        color: "hsl(var(--chart-1))",
+      },
+      {
+        name: "Term Lists",
+        value: fileTypesData.termList,
+        color: "hsl(var(--chart-2))",
+      },
+      {
+        name: "Style Guides",
+        value: fileTypesData.styleGuide,
+        color: "hsl(var(--chart-3))",
+      },
+      {
+        name: "Result Files",
+        value: fileTypesData.result,
+        color: "hsl(var(--chart-4))",
+      },
     ].filter((item) => item.value > 0);
 
     // Cost drivers analysis (files vs analyses impact)
@@ -294,15 +313,18 @@ export default function Usage() {
       .sort((a, b) => b.metrics.totalCostUSD - a.metrics.totalCostUSD)
       .slice(0, 10)
       .map((p) => {
-        const costPerFile = p.metrics.files.total > 0
-          ? p.metrics.totalCostUSD / p.metrics.files.total
-          : 0;
-        const costPerAnalysis = p.metrics.qaAnalysesCount > 0
-          ? p.metrics.totalCostUSD / p.metrics.qaAnalysesCount
-          : 0;
+        const costPerFile =
+          p.metrics.files.total > 0
+            ? p.metrics.totalCostUSD / p.metrics.files.total
+            : 0;
+        const costPerAnalysis =
+          p.metrics.qaAnalysesCount > 0
+            ? p.metrics.totalCostUSD / p.metrics.qaAnalysesCount
+            : 0;
 
         return {
-          name: p.title.length > 15 ? p.title.substring(0, 15) + "..." : p.title,
+          name:
+            p.title.length > 15 ? p.title.substring(0, 15) + "..." : p.title,
           fullName: p.title,
           totalCost: Number(p.metrics.totalCostUSD.toFixed(6)),
           files: p.metrics.files.total,
@@ -473,7 +495,7 @@ export default function Usage() {
 
         {/* Table View */}
         <TabsContent value="table" className="space-y-4">
-          <Card>
+          <Card className="bg-transparent">
             <CardHeader>
               <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
                 <div>
@@ -495,189 +517,192 @@ export default function Usage() {
                 </div>
               </div>
             </CardHeader>
-        <CardContent>
-          {isLoading ? (
-            <div className="space-y-3">
-              {[...Array(5)].map((_, i) => (
-                <Skeleton key={i} className="h-12 w-full" />
-              ))}
-            </div>
-          ) : filteredAndSortedProjects.length === 0 ? (
-            <div className="text-center py-12">
-              <p className="text-muted-foreground">
-                {searchTerm
-                  ? "No projects match your search"
-                  : "No projects found"}
-              </p>
-            </div>
-          ) : (
-            <>
-              <div className="flex flex-col rounded-md border overflow-hidden">
-                <div className="flex-1 overflow-auto">
-                  <Table>
-                    <TableHeader className="sticky top-0 bg-background z-10">
-                      <TableRow>
-                        <TableHead className="min-w-[200px]">
-                          <Button
-                            variant="ghost"
-                            onClick={() => toggleSort("title")}
-                            className="h-8 px-2 lg:px-3"
-                          >
-                            Project
-                            {getSortIcon("title")}
-                          </Button>
-                        </TableHead>
-                        <TableHead className="hidden sm:table-cell">
-                          <Button
-                            variant="ghost"
-                            onClick={() => toggleSort("client")}
-                            className="h-8 px-2 lg:px-3"
-                          >
-                            Client
-                            {getSortIcon("client")}
-                          </Button>
-                        </TableHead>
-                        {/* <TableHead className="hidden sm:table-cell">
+            <CardContent>
+              {isLoading ? (
+                <div className="space-y-3">
+                  {[...Array(5)].map((_, i) => (
+                    <Skeleton key={i} className="h-12 w-full" />
+                  ))}
+                </div>
+              ) : filteredAndSortedProjects.length === 0 ? (
+                <div className="text-center py-12">
+                  <p className="text-muted-foreground">
+                    {searchTerm
+                      ? "No projects match your search"
+                      : "No projects found"}
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <div className="flex flex-col rounded-md border overflow-hidden">
+                    <div className="flex-1 overflow-auto">
+                      <Table>
+                        <TableHeader className="sticky top-0 bg-background z-10">
+                          <TableRow>
+                            <TableHead className="min-w-[200px]">
+                              <Button
+                                variant="ghost"
+                                onClick={() => toggleSort("title")}
+                                className="h-8 px-2 lg:px-3"
+                              >
+                                Project
+                                {getSortIcon("title")}
+                              </Button>
+                            </TableHead>
+                            <TableHead className="hidden sm:table-cell">
+                              <Button
+                                variant="ghost"
+                                onClick={() => toggleSort("client")}
+                                className="h-8 px-2 lg:px-3"
+                              >
+                                Client
+                                {getSortIcon("client")}
+                              </Button>
+                            </TableHead>
+                            {/* <TableHead className="hidden sm:table-cell">
                           Status
                         </TableHead> */}
-                        <TableHead className="text-right">
-                          <Button
-                            variant="ghost"
-                            onClick={() => toggleSort("cost")}
-                            className="h-8 px-2 lg:px-3"
-                          >
-                            Cost (USD)
-                            {getSortIcon("cost")}
-                          </Button>
-                        </TableHead>
-                        <TableHead className="text-right hidden lg:table-cell">
-                          <Button
-                            variant="ghost"
-                            onClick={() => toggleSort("tokens")}
-                            className="h-8 px-2 lg:px-3"
-                          >
-                            Tokens
-                            {getSortIcon("tokens")}
-                          </Button>
-                        </TableHead>
-                        <TableHead className="text-right hidden md:table-cell">
-                          <Button
-                            variant="ghost"
-                            onClick={() => toggleSort("files")}
-                            className="h-8 px-2 lg:px-3"
-                          >
-                            Files
-                            {getSortIcon("files")}
-                          </Button>
-                        </TableHead>
-                        <TableHead className="text-right hidden md:table-cell">
-                          <Button
-                            variant="ghost"
-                            onClick={() => toggleSort("analyses")}
-                            className="h-8 px-2 lg:px-3"
-                          >
-                            Analyses
-                            {getSortIcon("analyses")}
-                          </Button>
-                        </TableHead>
-                        <TableHead className="hidden lg:table-cell">
-                          <Button
-                            variant="ghost"
-                            onClick={() => toggleSort("updated")}
-                            className="h-8 px-2 lg:px-3"
-                          >
-                            Updated
-                            {getSortIcon("updated")}
-                          </Button>
-                        </TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {paginatedProjects.map((project) => (
-                        <TableRow key={project.id}>
-                          <TableCell>
-                            <div className="flex flex-col">
-                              <Link
-                                to={`/projects/${project.id}`}
-                                className="font-medium hover:underline text-primary"
+                            <TableHead className="text-right">
+                              <Button
+                                variant="ghost"
+                                onClick={() => toggleSort("cost")}
+                                className="h-8 px-2 lg:px-3"
                               >
-                                {project.title}
-                              </Link>
-                              <div className="flex flex-col gap-1 mt-1 sm:hidden">
-                                <span className="text-xs text-muted-foreground">
-                                  Client: {project.clientName}
-                                </span>
-                                <div className="flex items-center gap-2">
-                                  <Badge
-                                    variant={getStatusBadgeVariant(
-                                      project.status
-                                    )}
+                                Cost (USD)
+                                {getSortIcon("cost")}
+                              </Button>
+                            </TableHead>
+                            <TableHead className="text-right hidden lg:table-cell">
+                              <Button
+                                variant="ghost"
+                                onClick={() => toggleSort("tokens")}
+                                className="h-8 px-2 lg:px-3"
+                              >
+                                Tokens
+                                {getSortIcon("tokens")}
+                              </Button>
+                            </TableHead>
+                            <TableHead className="text-right hidden md:table-cell">
+                              <Button
+                                variant="ghost"
+                                onClick={() => toggleSort("files")}
+                                className="h-8 px-2 lg:px-3"
+                              >
+                                Files
+                                {getSortIcon("files")}
+                              </Button>
+                            </TableHead>
+                            <TableHead className="text-right hidden md:table-cell">
+                              <Button
+                                variant="ghost"
+                                onClick={() => toggleSort("analyses")}
+                                className="h-8 px-2 lg:px-3"
+                              >
+                                Analyses
+                                {getSortIcon("analyses")}
+                              </Button>
+                            </TableHead>
+                            <TableHead className="hidden lg:table-cell">
+                              <Button
+                                variant="ghost"
+                                onClick={() => toggleSort("updated")}
+                                className="h-8 px-2 lg:px-3"
+                              >
+                                Updated
+                                {getSortIcon("updated")}
+                              </Button>
+                            </TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {paginatedProjects.map((project) => (
+                            <TableRow key={project.id}>
+                              <TableCell>
+                                <div className="flex flex-col">
+                                  <Link
+                                    to={`/projects/${project.id}`}
+                                    className="font-medium hover:underline text-primary"
                                   >
-                                    {project.status}
-                                  </Badge>
-                                  <span className="text-xs font-mono">
-                                    {formatCost(project.metrics.totalCostUSD)}
-                                  </span>
+                                    {project.title}
+                                  </Link>
+                                  <div className="flex flex-col gap-1 mt-1 sm:hidden">
+                                    <span className="text-xs text-muted-foreground">
+                                      Client: {project.clientName}
+                                    </span>
+                                    <div className="flex items-center gap-2">
+                                      <Badge
+                                        variant={getStatusBadgeVariant(
+                                          project.status
+                                        )}
+                                      >
+                                        {project.status}
+                                      </Badge>
+                                      <span className="text-xs font-mono">
+                                        {formatCost(
+                                          project.metrics.totalCostUSD
+                                        )}
+                                      </span>
+                                    </div>
+                                    <div className="flex flex-wrap gap-2 text-xs text-muted-foreground md:hidden">
+                                      <span>
+                                        {project.metrics.files.total} files
+                                      </span>
+                                      <span>
+                                        {project.metrics.qaAnalysesCount}{" "}
+                                        analyses
+                                      </span>
+                                    </div>
+                                  </div>
                                 </div>
-                                <div className="flex flex-wrap gap-2 text-xs text-muted-foreground md:hidden">
-                                  <span>
-                                    {project.metrics.files.total} files
-                                  </span>
-                                  <span>
-                                    {project.metrics.qaAnalysesCount} analyses
-                                  </span>
-                                </div>
-                              </div>
-                            </div>
-                          </TableCell>
-                          <TableCell className="hidden sm:table-cell">
-                            {project.clientName}
-                          </TableCell>
-                          {/* <TableCell className="hidden sm:table-cell">
+                              </TableCell>
+                              <TableCell className="hidden sm:table-cell">
+                                {project.clientName}
+                              </TableCell>
+                              {/* <TableCell className="hidden sm:table-cell">
                             <Badge
                               variant={getStatusBadgeVariant(project.status)}
                             >
                               {project.status}
                             </Badge>
                           </TableCell> */}
-                          <TableCell className="text-right font-mono text-sm hidden sm:table-cell">
-                            {formatCost(project.metrics.totalCostUSD)}
-                          </TableCell>
-                          <TableCell className="text-right font-mono text-sm hidden lg:table-cell">
-                            {formatNumber(project.metrics.totalTokens)}
-                          </TableCell>
-                          <TableCell className="text-right hidden md:table-cell">
-                            {project.metrics.files.total}
-                          </TableCell>
-                          <TableCell className="text-right hidden md:table-cell">
-                            {project.metrics.qaAnalysesCount}
-                          </TableCell>
-                          <TableCell className="text-sm text-muted-foreground whitespace-nowrap hidden lg:table-cell">
-                            {formatDate(project.updatedAt)}
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </div>
+                              <TableCell className="text-right font-mono text-sm hidden sm:table-cell">
+                                {formatCost(project.metrics.totalCostUSD)}
+                              </TableCell>
+                              <TableCell className="text-right font-mono text-sm hidden lg:table-cell">
+                                {formatNumber(project.metrics.totalTokens)}
+                              </TableCell>
+                              <TableCell className="text-right hidden md:table-cell">
+                                {project.metrics.files.total}
+                              </TableCell>
+                              <TableCell className="text-right hidden md:table-cell">
+                                {project.metrics.qaAnalysesCount}
+                              </TableCell>
+                              <TableCell className="text-sm text-muted-foreground whitespace-nowrap hidden lg:table-cell">
+                                {formatDate(project.updatedAt)}
+                              </TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    </div>
 
-                {/* Pagination */}
-                {totalPages > 1 && (
-                  <div className="border-t bg-background p-4">
-                    <Pagination
-                      currentPage={currentPage}
-                      totalPages={totalPages}
-                      total={filteredAndSortedProjects.length}
-                      limit={pageSize}
-                      onPageChange={setCurrentPage}
-                    />
+                    {/* Pagination */}
+                    {totalPages > 1 && (
+                      <div className="border-t bg-background p-4">
+                        <Pagination
+                          currentPage={currentPage}
+                          totalPages={totalPages}
+                          total={filteredAndSortedProjects.length}
+                          limit={pageSize}
+                          onPageChange={setCurrentPage}
+                        />
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
-            </>
-          )}
-        </CardContent>
-      </Card>
+                </>
+              )}
+            </CardContent>
+          </Card>
         </TabsContent>
 
         {/* Analytics View */}
@@ -691,7 +716,9 @@ export default function Usage() {
           ) : projects.length === 0 ? (
             <Card>
               <CardContent className="flex items-center justify-center h-[400px]">
-                <p className="text-muted-foreground">No data available for analytics</p>
+                <p className="text-muted-foreground">
+                  No data available for analytics
+                </p>
               </CardContent>
             </Card>
           ) : (
@@ -739,7 +766,10 @@ export default function Usage() {
                             <div className="rounded-lg border bg-background p-3 shadow-md">
                               <p className="font-semibold">{data.fullName}</p>
                               <p className="text-sm text-muted-foreground mt-1">
-                                Cost: <span className="font-mono">${data.cost.toFixed(6)}</span>
+                                Cost:{" "}
+                                <span className="font-mono">
+                                  ${data.cost.toFixed(6)}
+                                </span>
                               </p>
                               <p className="text-sm text-muted-foreground">
                                 Files: {data.files}
@@ -751,7 +781,11 @@ export default function Usage() {
                           );
                         }}
                       />
-                      <Bar dataKey="cost" fill="hsl(var(--chart-1))" radius={[8, 8, 0, 0]} />
+                      <Bar
+                        dataKey="cost"
+                        fill="hsl(var(--chart-1))"
+                        radius={[8, 8, 0, 0]}
+                      />
                     </BarChart>
                   </ChartContainer>
                 </CardContent>
@@ -799,9 +833,14 @@ export default function Usage() {
                               const data = payload[0].payload;
                               return (
                                 <div className="rounded-lg border bg-background p-3 shadow-md">
-                                  <p className="font-semibold">{data.fullName}</p>
+                                  <p className="font-semibold">
+                                    {data.fullName}
+                                  </p>
                                   <p className="text-sm text-muted-foreground mt-1">
-                                    Cost: <span className="font-mono">${data.value.toFixed(6)}</span>
+                                    Cost:{" "}
+                                    <span className="font-mono">
+                                      ${data.value.toFixed(6)}
+                                    </span>
                                   </p>
                                 </div>
                               );
@@ -903,7 +942,9 @@ export default function Usage() {
                       <YAxis
                         tick={{ fontSize: 12 }}
                         tickFormatter={(value) =>
-                          value >= 1000 ? `${(value / 1000).toFixed(1)}k` : value
+                          value >= 1000
+                            ? `${(value / 1000).toFixed(1)}k`
+                            : value
                         }
                       />
                       <ChartTooltip
@@ -922,14 +963,23 @@ export default function Usage() {
                                 Gemini: {data.gemini.toLocaleString()}
                               </p>
                               <p className="text-sm font-semibold mt-1">
-                                Total: {(data.claude + data.gemini).toLocaleString()}
+                                Total:{" "}
+                                {(data.claude + data.gemini).toLocaleString()}
                               </p>
                             </div>
                           );
                         }}
                       />
-                      <Bar dataKey="claude" stackId="tokens" fill="hsl(var(--chart-1))" />
-                      <Bar dataKey="gemini" stackId="tokens" fill="hsl(var(--chart-2))" />
+                      <Bar
+                        dataKey="claude"
+                        stackId="tokens"
+                        fill="hsl(var(--chart-1))"
+                      />
+                      <Bar
+                        dataKey="gemini"
+                        stackId="tokens"
+                        fill="hsl(var(--chart-2))"
+                      />
                       <Legend />
                     </BarChart>
                   </ChartContainer>
@@ -937,14 +987,15 @@ export default function Usage() {
               </Card>
 
               {/* Cost Drivers Analysis */}
-              <Card>
+              <Card className="bg-transparent">
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
                     <Activity className="h-5 w-5 text-primary" />
                     Cost Drivers Analysis
                   </CardTitle>
                   <CardDescription>
-                    Understanding which factors contribute to project costs - comparing files vs analyses impact
+                    Understanding which factors contribute to project costs -
+                    comparing files vs analyses impact
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
@@ -952,25 +1003,39 @@ export default function Usage() {
                     <Table>
                       <TableHeader>
                         <TableRow>
-                          <TableHead className="min-w-[150px]">Project</TableHead>
-                          <TableHead className="text-right">Total Cost</TableHead>
+                          <TableHead className="min-w-[150px]">
+                            Project
+                          </TableHead>
+                          <TableHead className="text-right">
+                            Total Cost
+                          </TableHead>
                           <TableHead className="text-right">Files</TableHead>
                           <TableHead className="text-right">Analyses</TableHead>
-                          <TableHead className="text-right">Cost/File</TableHead>
-                          <TableHead className="text-right">Cost/Analysis</TableHead>
-                          <TableHead className="min-w-[150px]">Primary Driver</TableHead>
+                          <TableHead className="text-right">
+                            Cost/File
+                          </TableHead>
+                          <TableHead className="text-right">
+                            Cost/Analysis
+                          </TableHead>
+                          <TableHead className="min-w-[150px]">
+                            Primary Driver
+                          </TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
                         {chartData.costDrivers.map((item, index) => {
                           const fileImpact = item.files * item.costPerFile;
-                          const analysisImpact = item.analyses * item.costPerAnalysis;
+                          const analysisImpact =
+                            item.analyses * item.costPerAnalysis;
                           const primaryDriver =
                             fileImpact > analysisImpact ? "Files" : "Analyses";
                           const driverPercentage =
                             primaryDriver === "Files"
                               ? ((fileImpact / item.totalCost) * 100).toFixed(1)
-                              : ((analysisImpact / item.totalCost) * 100).toFixed(1);
+                              : (
+                                  (analysisImpact / item.totalCost) *
+                                  100
+                                ).toFixed(1);
 
                           return (
                             <TableRow key={index}>
@@ -980,8 +1045,12 @@ export default function Usage() {
                               <TableCell className="text-right font-mono">
                                 ${item.totalCost.toFixed(6)}
                               </TableCell>
-                              <TableCell className="text-right">{item.files}</TableCell>
-                              <TableCell className="text-right">{item.analyses}</TableCell>
+                              <TableCell className="text-right">
+                                {item.files}
+                              </TableCell>
+                              <TableCell className="text-right">
+                                {item.analyses}
+                              </TableCell>
                               <TableCell className="text-right font-mono text-sm">
                                 ${item.costPerFile.toFixed(6)}
                               </TableCell>
@@ -991,7 +1060,9 @@ export default function Usage() {
                               <TableCell>
                                 <Badge
                                   variant={
-                                    primaryDriver === "Files" ? "default" : "secondary"
+                                    primaryDriver === "Files"
+                                      ? "default"
+                                      : "secondary"
                                   }
                                 >
                                   {primaryDriver} ({driverPercentage}%)

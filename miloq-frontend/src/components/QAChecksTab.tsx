@@ -57,8 +57,10 @@ const categoryLabels: Record<CheckCategory, string> = {
 const checkTypeLabels: Record<string, string> = {
   // Translation Memory checks
   translation_memory_exact_inconsistency: "Translation Memory - Exact Match",
-  translation_memory_partial_inconsistency: "Translation Memory - Substring Match",
-  translation_memory_ngram_inconsistency: "Translation Memory - Phrase Consistency",
+  translation_memory_partial_inconsistency:
+    "Translation Memory - Substring Match",
+  translation_memory_ngram_inconsistency:
+    "Translation Memory - Phrase Consistency",
 
   // Consistency checks
   inconsistency_in_target: "Same Source, Different Targets",
@@ -189,10 +191,10 @@ export function QAChecksTab({
   const runChecksMutation = useMutation({
     mutationFn: ({
       qaAnalysisId,
-      categories
+      categories,
     }: {
       qaAnalysisId: string;
-      categories?: string[]
+      categories?: string[];
     }) => qaChecksApi.rerunChecks(qaAnalysisId, categories),
     onSuccess: () => {
       toast({
@@ -519,7 +521,7 @@ export function QAChecksTab({
         )}
 
         {/* Main Content Card */}
-        <Card>
+        <Card className="bg-transparent">
           <CardHeader>
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
               <CardTitle>QA Checks</CardTitle>
@@ -793,7 +795,8 @@ export function QAChecksTab({
                         No Errors Found
                       </h3>
                       <p className="text-muted-foreground">
-                        All quality checks passed successfully. No issues were detected in the translation.
+                        All quality checks passed successfully. No issues were
+                        detected in the translation.
                       </p>
                     </div>
                   </div>
@@ -818,12 +821,24 @@ export function QAChecksTab({
                         onCheckedChange={handleSelectAll}
                       />
                     </div>
-                    <div className="p-2 w-12 flex-shrink-0 font-medium text-muted-foreground">#</div>
-                    <div className="p-2 w-32 flex-shrink-0 font-medium text-muted-foreground">Category</div>
-                    <div className="p-2 flex-1 font-medium text-muted-foreground">Source Text</div>
-                    <div className="p-2 flex-1 font-medium text-muted-foreground">Target Text</div>
-                    <div className="p-2 w-48 flex-shrink-0 font-medium text-muted-foreground">Check Info</div>
-                    <div className="p-2 w-36 flex-shrink-0 font-medium text-muted-foreground">Check Status</div>
+                    <div className="p-2 w-12 flex-shrink-0 font-medium text-muted-foreground">
+                      #
+                    </div>
+                    <div className="p-2 w-32 flex-shrink-0 font-medium text-muted-foreground">
+                      Category
+                    </div>
+                    <div className="p-2 flex-1 font-medium text-muted-foreground">
+                      Source Text
+                    </div>
+                    <div className="p-2 flex-1 font-medium text-muted-foreground">
+                      Target Text
+                    </div>
+                    <div className="p-2 w-48 flex-shrink-0 font-medium text-muted-foreground">
+                      Check Info
+                    </div>
+                    <div className="p-2 w-36 flex-shrink-0 font-medium text-muted-foreground">
+                      Check Status
+                    </div>
                   </div>
                 </div>
 
@@ -861,7 +876,9 @@ export function QAChecksTab({
                               onClick={(e) => e.stopPropagation()}
                             />
                           </div>
-                          <div className="p-2 w-12 flex-shrink-0">{check.segmentOrder}</div>
+                          <div className="p-2 w-12 flex-shrink-0">
+                            {check.segmentOrder}
+                          </div>
                           <div className="p-2 w-32 flex-shrink-0">
                             <Badge
                               variant="outline"

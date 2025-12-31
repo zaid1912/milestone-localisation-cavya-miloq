@@ -165,7 +165,7 @@ export default function CheckDetailPanel({
       className="fixed bottom-0 right-0 z-40 bg-background border-t shadow-lg"
       style={{
         height: "50vh",
-        left: "256px",
+        left: "0px",
       }}
     >
       <div className="h-full flex flex-col">

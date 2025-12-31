@@ -8,7 +8,14 @@ import {
   ResizablePanel,
   ResizableHandle,
 } from "@/components/ui/resizable";
-import { BarChart3, FileText, Settings, TrendingUp, Download, Loader2 } from "lucide-react";
+import {
+  BarChart3,
+  FileText,
+  Settings,
+  TrendingUp,
+  Download,
+  Loader2,
+} from "lucide-react";
 import { QAAnalysisList } from "@/components/qa-analysis/QAAnalysisList";
 import { qaAnalysisApi, ProjectQAAnalysesAggregatedStats } from "@/lib/api";
 import { toast } from "@/hooks/use-toast";
@@ -217,11 +224,11 @@ export const ProjectQAAnalysesTab: React.FC<ProjectQAAnalysesTabProps> = ({
           {loadingStats && (
             <Card className="animate-pulse">
               <CardContent className="py-6">
-                <div className="h-4 bg-gray-200 rounded w-1/4 mb-4"></div>
+                <div className="h-4 bg-[#F8F8F0] rounded w-1/4 mb-4"></div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                  <div className="h-20 bg-gray-200 rounded"></div>
-                  <div className="h-20 bg-gray-200 rounded"></div>
-                  <div className="h-20 bg-gray-200 rounded"></div>
+                  <div className="h-20 bg-[#F8F8F0] rounded"></div>
+                  <div className="h-20 bg-[#F8F8F0] rounded"></div>
+                  <div className="h-20 bg-[#F8F8F0] rounded"></div>
                 </div>
               </CardContent>
             </Card>
@@ -278,7 +285,9 @@ export const ProjectQAAnalysesTab: React.FC<ProjectQAAnalysesTabProps> = ({
                         <Button
                           variant="outline"
                           size="sm"
-                          onClick={() => onActiveTabChange("segments", selectedQAAnalysis.id)}
+                          onClick={() =>
+                            onActiveTabChange("segments", selectedQAAnalysis.id)
+                          }
                           className="text-xs sm:text-sm"
                         >
                           <span className="hidden sm:inline">
@@ -780,7 +789,12 @@ export const ProjectQAAnalysesTab: React.FC<ProjectQAAnalysesTabProps> = ({
                           <Button
                             variant="outline"
                             size="sm"
-                            onClick={() => onActiveTabChange("segments", selectedQAAnalysis.id)}
+                            onClick={() =>
+                              onActiveTabChange(
+                                "segments",
+                                selectedQAAnalysis.id
+                              )
+                            }
                           >
                             View Segments
                           </Button>

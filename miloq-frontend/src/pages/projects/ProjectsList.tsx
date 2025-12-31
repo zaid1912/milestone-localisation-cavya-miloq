@@ -63,7 +63,7 @@ export default function ProjectsList() {
   const [sortField, setSortField] = useState<SortField>("created");
   const [sortDirection, setSortDirection] = useState<SortDirection>("desc");
   const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize] = useState(10);
+  const [pageSize] = useState(15);
 
   // Delete functionality state
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
@@ -467,7 +467,7 @@ export default function ProjectsList() {
       </div>
 
       {/* Projects Table Container with Fixed Height and Scrolling */}
-      <div className="flex flex-col h-[calc(100vh-340px)] rounded-md border overflow-hidden">
+      <div className="flex flex-col h-[calc(100vh-240px)] rounded-md border overflow-hidden">
         <div className="flex-1 overflow-auto">
           <Table>
             <TableHeader className="sticky top-0 bg-background z-10">

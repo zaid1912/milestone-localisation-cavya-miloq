@@ -1,4 +1,3 @@
-import { Link } from "react-router-dom";
 import {
   Card,
   CardContent,
@@ -18,6 +17,7 @@ import { toast } from "@/hooks/use-toast";
 import { extractErrorMessage } from "@/utils/errorUtils";
 import { useState, memo, useCallback } from "react";
 import { getProjectStatusConfig } from "@/lib/statusConfig";
+import { buildUrl } from "@/utils/embeddedMode";
 
 interface ProjectCardProps {
   project: Project;
@@ -113,13 +113,13 @@ export const ProjectCard = memo(function ProjectCard({
             asChild
             className="opacity-0 group-hover:opacity-100 transition-opacity"
           >
-            <Link
-              to={`/projects/${project.id}`}
+            <a
+              href={buildUrl(`/projects/${project.id}`)}
               target="_blank"
               rel="noopener noreferrer"
             >
               <ExternalLink className="w-3 h-3" />
-            </Link>
+            </a>
           </Button>
         </div>
       </CardContent>

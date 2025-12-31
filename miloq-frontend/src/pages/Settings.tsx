@@ -572,7 +572,7 @@ export default function Settings() {
         </TabsContent>
 
         <TabsContent value="clients" className="pb-6">
-          <Card>
+          <Card className="bg-transparent">
             <CardHeader>
               <CardTitle className="text-lg sm:text-xl">
                 Client Management

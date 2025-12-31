@@ -32,3 +32,24 @@ export function clearSupabaseTokens() {
   localStorage.removeItem('supabase-user-id');
   localStorage.removeItem('supabase-user-email');
 }
+
+/**
+ * Gets the URL prefix based on embedded mode
+ * - Embedded mode (in Cavya): /miloq
+ * - Standalone mode: empty string
+ */
+export function getUrlPrefix(): string {
+  return isEmbeddedMode() ? '/miloq' : '';
+}
+
+/**
+ * Constructs a full URL path based on embedded mode
+ * @param path - The path without prefix (e.g., '/projects/123')
+ * @returns Full path with correct prefix for current mode
+ */
+export function buildUrl(path: string): string {
+  const prefix = getUrlPrefix();
+  // Ensure path starts with /
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  return `${prefix}${normalizedPath}`;
+}

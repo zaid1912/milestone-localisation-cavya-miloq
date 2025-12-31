@@ -411,14 +411,18 @@ export default function ProjectDetail() {
     switch (segmentFilter) {
       case "issues":
         // Show segments that have actual issues (exclude SKIPPED segments)
-        filtered = segments.filter((s) => !s.isConfirmed && s.result !== "SKIPPED");
+        filtered = segments.filter(
+          (s) => !s.isConfirmed && s.result !== "SKIPPED"
+        );
         break;
       case "confirmed":
         filtered = segments.filter((s) => s.isConfirmed);
         break;
       case "not_sure":
         filtered = segments.filter(
-          (s) => (s.result === "NOT_SURE" || s.result === "SKIPPED") && !s.isConfirmed
+          (s) =>
+            (s.result === "NOT_SURE" || s.result === "SKIPPED") &&
+            !s.isConfirmed
         );
         break;
       default: // 'all'
@@ -1466,7 +1470,7 @@ export default function ProjectDetail() {
               <div className="space-y-4 sm:space-y-6">
                 {/* QA Analysis Selector */}
                 {availableQAAnalyses.length > 0 && (
-                  <Card>
+                  <Card className="bg-transparent">
                     <CardContent className="p-4">
                       <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
                         <Label
@@ -1571,7 +1575,7 @@ export default function ProjectDetail() {
                 ) : (
                   <>
                     {/* Segments Header with Stats and Controls */}
-                    <Card>
+                    <Card className="bg-transparent">
                       <CardHeader className="p-4 sm:p-6">
                         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-4">
                           <div className="flex items-center gap-2">
@@ -1609,7 +1613,9 @@ export default function ProjectDetail() {
                               </DropdownMenuTrigger>
                               <DropdownMenuContent align="end">
                                 <DropdownMenuItem
-                                  onClick={() => handleExportExcel("issues_only")}
+                                  onClick={() =>
+                                    handleExportExcel("issues_only")
+                                  }
                                   disabled={isExporting}
                                 >
                                   <Download className="mr-2 h-4 w-4" />
@@ -1704,7 +1710,7 @@ export default function ProjectDetail() {
                             <div className="overflow-x-auto">
                               {/* Table Header (Fixed) */}
                               <div className="border-b bg-muted/50">
-                                <table className="w-full table">
+                                <table className="w-full table bg-transparent">
                                   <thead>
                                     <tr>
                                       <th className="p-2 sm:p-3 text-left text-xs sm:text-sm">

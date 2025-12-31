@@ -237,7 +237,7 @@ export default function UserManagement() {
     <div className="space-y-4">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4">
-        <div>
+        {/* <div>
           <h3 className="text-lg font-semibold flex items-center gap-2">
             <Users className="w-5 h-5" />
             User Management
@@ -245,7 +245,7 @@ export default function UserManagement() {
           <p className="text-sm text-muted-foreground">
             Manage users, AI model preferences, and invitations
           </p>
-        </div>
+        </div> */}
         <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
           <DialogTrigger asChild>
             <Button className="w-full sm:w-auto">
