@@ -824,7 +824,7 @@ export function QAChecksTab({
                     <div className="p-2 w-12 flex-shrink-0 font-medium text-muted-foreground">
                       #
                     </div>
-                    <div className="p-2 w-32 flex-shrink-0 font-medium text-muted-foreground">
+                    <div className="p-2 w-44 flex-shrink-0 font-medium text-muted-foreground">
                       Category
                     </div>
                     <div className="p-2 flex-1 font-medium text-muted-foreground">
@@ -879,7 +879,7 @@ export function QAChecksTab({
                           <div className="p-2 w-12 flex-shrink-0">
                             {check.segmentOrder}
                           </div>
-                          <div className="p-2 w-32 flex-shrink-0">
+                          <div className="p-2 w-44 flex-shrink-0">
                             <Badge
                               variant="outline"
                               className="text-xs whitespace-nowrap"

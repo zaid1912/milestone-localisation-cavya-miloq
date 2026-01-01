@@ -129,7 +129,8 @@ export default function Usage() {
 
   // Filter, sort, and paginate projects
   const filteredAndSortedProjects = useMemo(() => {
-    let filtered = projects;
+    // Create a copy of the array to avoid mutating the original
+    let filtered = [...projects];
 
     // Apply search filter
     if (searchTerm) {

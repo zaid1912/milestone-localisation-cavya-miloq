@@ -550,7 +550,6 @@ export function CrossFileConsistencyTab({
                   <thead>
                     <tr className="border-b bg-muted/50">
                       <th className="p-2 text-left w-32">Type</th>
-                      <th className="p-2 text-left w-24">Severity</th>
                       <th className="p-2 text-left">Source Text</th>
                       <th className="p-2 text-left">Issue Details</th>
                       <th className="p-2 text-left w-32">Files</th>
@@ -568,12 +567,6 @@ export function CrossFileConsistencyTab({
                           <Badge variant="outline" className="text-xs whitespace-nowrap">
                             {checkTypeLabels[check.checkType as CrossFileCheckType]}
                           </Badge>
-                        </td>
-                        <td className="p-2">
-                          <div className="flex items-center gap-1">
-                            {getSeverityIcon(check.severity)}
-                            <span className="text-xs capitalize">{check.severity}</span>
-                          </div>
                         </td>
                         <td className="p-2">
                           <span className="whitespace-pre-wrap break-words line-clamp-2">

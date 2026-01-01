@@ -1,7 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Loader2 } from "lucide-react";
+import { useLayoutEffect } from "react";
 
 interface MiloqEmbedWrapperProps {
   accessToken: string;
@@ -16,10 +15,9 @@ export default function MiloqEmbedWrapper({
   userEmail,
   path = "",
 }: MiloqEmbedWrapperProps) {
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => {
-    // Sync token to localStorage for Miloq frontend
+  // Use useLayoutEffect to sync token synchronously BEFORE paint
+  // This eliminates the render waterfall and hydration blocking
+  useLayoutEffect(() => {
     try {
       // Check if user has changed (different userId than previously stored)
       const previousUserId = localStorage.getItem("supabase-user-id");
@@ -36,24 +34,15 @@ export default function MiloqEmbedWrapper({
       localStorage.setItem("supabase-user-email", userEmail);
 
       console.log("[Cavya → Miloq] Auth synced:", { userId, userEmail });
-      setMounted(true);
     } catch (error) {
       console.error("[Cavya → Miloq] Failed to sync token:", error);
     }
   }, [accessToken, userId, userEmail]);
 
-  // Show loading during initial render (avoid hydration mismatch)
-  if (!mounted) {
-    return (
-      <div className="flex items-center justify-center h-[calc(100vh-200px)]">
-        <Loader2 className="h-8 w-8 animate-spin text-primary" />
-      </div>
-    );
-  }
-
+  // Render iframe immediately - no loading state needed
+  // Token is synced synchronously before paint via useLayoutEffect
   return (
     <div className="flex flex-col h-full w-full">
-      {/* Full-screen iframe */}
       <iframe
         src={`/miloq-app${path}`}
         className="w-full h-[calc(100vh-50px)] border-0"

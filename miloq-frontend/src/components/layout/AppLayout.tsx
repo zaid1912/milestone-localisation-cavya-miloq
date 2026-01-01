@@ -35,7 +35,7 @@ export function AppLayout() {
     }
   };
 
-  // Hide sidebar in embedded mode
+  // Hide Miloq sidebar in embedded mode (use Cavya sidebar instead)
   if (embedded) {
     return (
       <main className="flex-1 overflow-y-auto p-4 lg:p-6">
@@ -46,7 +46,7 @@ export function AppLayout() {
     );
   }
 
-  // Standalone mode with fixed sidebar
+  // Standalone mode with Miloq sidebar
   return (
     <div className="min-h-screen flex relative">
       {/* Fixed Sidebar - Always visible on desktop */}

@@ -236,6 +236,7 @@ export default function SegmentDetailPanel({
                       </p>
                       {(qaAnalysisStats?.aiProvider === "claude" ||
                         qaAnalysisStats?.aiProvider === "claude-sonnet" ||
+                        qaAnalysisStats?.aiProvider === "claude-sonnet-4.5" ||
                         qaAnalysisStats?.aiProvider === "claude-haiku" ||
                         qaAnalysisStats?.aiProvider === "dual") &&
                         selectedSegment.claudeResult?.details && (
@@ -251,6 +252,8 @@ export default function SegmentDetailPanel({
                           </div>
                         )}
                       {(qaAnalysisStats?.aiProvider === "gemini" ||
+                        qaAnalysisStats?.aiProvider ===
+                          "gemini-3-flash-preview" ||
                         qaAnalysisStats?.aiProvider === "dual") &&
                         selectedSegment.geminiResult?.details && (
                           <div className="mt-2 p-2 bg-blue-50 border border-blue-200 rounded">
@@ -298,9 +301,13 @@ export default function SegmentDetailPanel({
                   selectedSegment.claudeResult) ||
                 (qaAnalysisStats?.aiProvider === "claude-sonnet" &&
                   selectedSegment.claudeResult) ||
+                (qaAnalysisStats?.aiProvider === "claude-sonnet-4.5" &&
+                  selectedSegment.claudeResult) ||
                 (qaAnalysisStats?.aiProvider === "claude-haiku" &&
                   selectedSegment.claudeResult) ||
                 (qaAnalysisStats?.aiProvider === "gemini" &&
+                  selectedSegment.geminiResult) ||
+                (qaAnalysisStats?.aiProvider === "gemini-3-flash-preview" &&
                   selectedSegment.geminiResult) ||
                 (qaAnalysisStats?.aiProvider === "dual" &&
                   (selectedSegment.claudeResult ||
@@ -308,6 +315,7 @@ export default function SegmentDetailPanel({
                   <div className="grid grid-cols-1 gap-4">
                     {(qaAnalysisStats?.aiProvider === "claude" ||
                       qaAnalysisStats?.aiProvider === "claude-sonnet" ||
+                      qaAnalysisStats?.aiProvider === "claude-sonnet-4.5" ||
                       qaAnalysisStats?.aiProvider === "claude-haiku" ||
                       qaAnalysisStats?.aiProvider === "dual") &&
                       selectedSegment.claudeResult && (

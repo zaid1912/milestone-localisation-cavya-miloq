@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, lazy, Suspense } from "react";
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -10,17 +10,29 @@ import { AdminRoute } from "./components/auth/AdminRoute";
 import { useAuthStore } from "./store/useAuthStore";
 import { isEmbeddedMode } from "./utils/embeddedMode";
 import { useSupabaseAuth } from "./hooks/useSupabaseAuth";
-import Dashboard from "./pages/Dashboard";
+import { Loader2 } from "lucide-react";
+
+// Eager load only critical auth pages
 import Login from "./pages/Login";
 import Signup from "./pages/Signup";
-import ProjectsList from "./pages/projects/ProjectsList";
-import NewProject from "./pages/projects/NewProject";
-import ProjectDetail from "./pages/projects/ProjectDetail";
-import Settings from "./pages/Settings";
-import Usage from "./pages/admin/Usage";
-import NotFound from "./pages/NotFound";
+
+// Lazy load all authenticated pages for better initial load performance
+const Dashboard = lazy(() => import("./pages/Dashboard"));
+const ProjectsList = lazy(() => import("./pages/projects/ProjectsList"));
+const NewProject = lazy(() => import("./pages/projects/NewProject"));
+const ProjectDetail = lazy(() => import("./pages/projects/ProjectDetail"));
+const Settings = lazy(() => import("./pages/Settings"));
+const Usage = lazy(() => import("./pages/admin/Usage"));
+const NotFound = lazy(() => import("./pages/NotFound"));
 
 const queryClient = new QueryClient();
+
+// Loading fallback component for lazy-loaded pages
+const PageLoader = () => (
+  <div className="flex items-center justify-center min-h-screen">
+    <Loader2 className="h-8 w-8 animate-spin text-primary" />
+  </div>
+);
 
 // Inner component that handles auth initialization
 // Must be inside QueryClientProvider to use React Query hooks
@@ -53,8 +65,11 @@ const AppContent = () => {
   return (
     <BrowserRouter basename={basename}>
       <Routes>
+        {/* Auth pages - eager loaded */}
         <Route path="/login" element={<Login />} />
         <Route path="/signup" element={<Signup />} />
+
+        {/* Protected pages - lazy loaded with Suspense */}
         <Route
           path="/"
           element={
@@ -63,14 +78,28 @@ const AppContent = () => {
             </ProtectedRoute>
           }
         >
-          <Route index element={<Dashboard />} />
-          <Route path="projects" element={<ProjectsList />} />
-          <Route path="new-project" element={<NewProject />} />
-          <Route path="projects/:id" element={<ProjectDetail />} />
-          <Route path="settings" element={<AdminRoute><Settings /></AdminRoute>} />
-          <Route path="admin/usage" element={<AdminRoute><Usage /></AdminRoute>} />
+          <Route index element={<Suspense fallback={<PageLoader />}><Dashboard /></Suspense>} />
+          <Route path="projects" element={<Suspense fallback={<PageLoader />}><ProjectsList /></Suspense>} />
+          <Route path="new-project" element={<Suspense fallback={<PageLoader />}><NewProject /></Suspense>} />
+          <Route path="projects/:id" element={<Suspense fallback={<PageLoader />}><ProjectDetail /></Suspense>} />
+          <Route
+            path="settings"
+            element={
+              <AdminRoute>
+                <Suspense fallback={<PageLoader />}><Settings /></Suspense>
+              </AdminRoute>
+            }
+          />
+          <Route
+            path="admin/usage"
+            element={
+              <AdminRoute>
+                <Suspense fallback={<PageLoader />}><Usage /></Suspense>
+              </AdminRoute>
+            }
+          />
           {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
-          <Route path="*" element={<NotFound />} />
+          <Route path="*" element={<Suspense fallback={<PageLoader />}><NotFound /></Suspense>} />
         </Route>
       </Routes>
     </BrowserRouter>
