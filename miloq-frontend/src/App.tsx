@@ -3,7 +3,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AppLayout } from "./components/layout/AppLayout";
 import { ProtectedRoute } from "./components/auth/ProtectedRoute";
 import { AdminRoute } from "./components/auth/AdminRoute";
@@ -17,7 +17,6 @@ import Login from "./pages/Login";
 import Signup from "./pages/Signup";
 
 // Lazy load all authenticated pages for better initial load performance
-const Dashboard = lazy(() => import("./pages/Dashboard"));
 const ProjectsList = lazy(() => import("./pages/projects/ProjectsList"));
 const NewProject = lazy(() => import("./pages/projects/NewProject"));
 const ProjectDetail = lazy(() => import("./pages/projects/ProjectDetail"));
@@ -78,7 +77,8 @@ const AppContent = () => {
             </ProtectedRoute>
           }
         >
-          <Route index element={<Suspense fallback={<PageLoader />}><Dashboard /></Suspense>} />
+          {/* Redirect root to projects list (skip dashboard) */}
+          <Route index element={<Navigate to="/projects" replace />} />
           <Route path="projects" element={<Suspense fallback={<PageLoader />}><ProjectsList /></Suspense>} />
           <Route path="new-project" element={<Suspense fallback={<PageLoader />}><NewProject /></Suspense>} />
           <Route path="projects/:id" element={<Suspense fallback={<PageLoader />}><ProjectDetail /></Suspense>} />

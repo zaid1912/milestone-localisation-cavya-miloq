@@ -1,6 +1,5 @@
 import { NavLink, useLocation } from "react-router-dom";
 import {
-  LayoutDashboard,
   FolderOpen,
   Plus,
   Play,
@@ -28,7 +27,6 @@ import { useAuthStore } from "@/store/useAuthStore";
 import { useRunStore } from "@/store/useRunStore";
 
 const navigation = [
-  { title: "Dashboard", url: "/", icon: LayoutDashboard },
   { title: "Projects", url: "/projects", icon: FolderOpen },
   { title: "New Project", url: "/new-project", icon: Plus },
 ];
@@ -51,9 +49,7 @@ export function AppSidebar() {
   const currentPath = location.pathname;
 
   const isActive = (path: string) => {
-    if (path === "/" && currentPath === "/") return true;
-    if (path !== "/" && currentPath.startsWith(path)) return true;
-    return false;
+    return currentPath.startsWith(path);
   };
 
   const getNavClassName = (path: string) => {

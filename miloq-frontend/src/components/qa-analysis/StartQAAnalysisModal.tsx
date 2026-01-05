@@ -370,7 +370,7 @@ export function StartQAAnalysisModal({
                 creditBalance !== null &&
                 creditBalance >= 3 && (
                   <div className="text-xs text-muted-foreground">
-                    This analysis will cost 3 credits
+                    Each file will cost 3 credits
                   </div>
                 )}
             </div>

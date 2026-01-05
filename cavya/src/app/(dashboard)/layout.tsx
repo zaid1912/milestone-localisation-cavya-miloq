@@ -21,7 +21,6 @@ import {
   MessageSquare,
   FileSearch,
   Languages,
-  LayoutDashboard,
   Home,
 } from "lucide-react";
 import Image from "next/image";
@@ -247,7 +246,6 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
   // Miloq-specific navigation items (shown when on /miloq route)
   const miloqNavItems = [
     { title: "Back to Home", href: "/welcome", icon: Home },
-    { title: "Dashboard", href: "/miloq", icon: LayoutDashboard },
     { title: "Projects", href: "/miloq/projects", icon: FileText },
     { title: "New Project", href: "/miloq/new-project", icon: FileText },
   ];

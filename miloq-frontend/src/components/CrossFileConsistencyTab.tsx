@@ -598,8 +598,22 @@ export function CrossFileConsistencyTab({
                 <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
               </div>
             ) : filteredChecks.length === 0 ? (
-              <div className="text-center py-8 text-muted-foreground">
-                <p>No checks found</p>
+              <div className="text-center py-8">
+                {checks.length === 0 ? (
+                  <div className="flex flex-col items-center gap-2">
+                    <CheckCircle className="h-12 w-12 text-green-500" />
+                    <p className="text-lg font-medium text-green-600">
+                      No cross-file inconsistencies found
+                    </p>
+                    <p className="text-sm text-muted-foreground">
+                      All files are consistent with each other
+                    </p>
+                  </div>
+                ) : (
+                  <p className="text-muted-foreground">
+                    No checks match your current filters
+                  </p>
+                )}
               </div>
             ) : (
               <div className="rounded-md border overflow-x-auto">
