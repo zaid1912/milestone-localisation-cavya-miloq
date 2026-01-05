@@ -431,7 +431,7 @@ export default function ProjectsList() {
             </SelectContent>
           </Select>
 
-          <Select value={creatorFilter} onValueChange={setCreatorFilter}>
+          {/* <Select value={creatorFilter} onValueChange={setCreatorFilter}>
             <SelectTrigger className="w-full sm:w-[160px]">
               <SelectValue placeholder="Creator" />
             </SelectTrigger>
@@ -443,7 +443,7 @@ export default function ProjectsList() {
                 </SelectItem>
               ))}
             </SelectContent>
-          </Select>
+          </Select> */}
 
           {/* Clear Filters Button */}
           {hasActiveFilters && (

@@ -1375,46 +1375,48 @@ export default function ProjectDetail() {
 
           {/* Tabs */}
           <Tabs value={activeTab} onValueChange={setActiveTab}>
-            <TabsList className="grid w-full grid-cols-5">
+            <TabsList className="grid w-full grid-cols-4">
               <TabsTrigger
                 value="assets"
                 className="flex items-center gap-1 sm:gap-2 text-xs sm:text-sm"
               >
                 <FileText className="h-3 w-3 sm:h-4 sm:w-4" />
-                <span className="hidden xs:inline">Assets</span>
-                <span className="xs:hidden">Assets</span>
+                <span className="hidden xs:inline">Project Information</span>
+                <span className="xs:hidden">Project Information</span>
               </TabsTrigger>
               <TabsTrigger
                 value="qa-analyses"
                 className="flex items-center gap-1 sm:gap-2 text-xs sm:text-sm"
               >
                 <BarChart3 className="h-3 w-3 sm:h-4 sm:w-4" />
-                <span className="hidden xs:inline">QA Analyses</span>
-                <span className="xs:hidden">QA</span>
+                <span className="hidden xs:inline">AI QA</span>
+                <span className="xs:hidden">AI QA</span>
               </TabsTrigger>
-              <TabsTrigger
+              {/* <TabsTrigger
                 value="segments"
                 className="flex items-center gap-1 sm:gap-2 text-xs sm:text-sm"
               >
                 <FileText className="h-3 w-3 sm:h-4 sm:w-4" />
                 <span className="hidden xs:inline">Segments</span>
                 <span className="xs:hidden">Segments</span>
-              </TabsTrigger>
+              </TabsTrigger> */}
               <TabsTrigger
                 value="qa-checks"
                 className="flex items-center gap-1 sm:gap-2 text-xs sm:text-sm"
               >
                 <CheckCircle className="h-3 w-3 sm:h-4 sm:w-4" />
-                <span className="hidden xs:inline">QA Checks</span>
-                <span className="xs:hidden">Checks</span>
+                <span className="hidden xs:inline">Traditional Checks</span>
+                <span className="xs:hidden">Traditional Checks</span>
               </TabsTrigger>
               <TabsTrigger
                 value="consistency"
                 className="flex items-center gap-1 sm:gap-2 text-xs sm:text-sm"
               >
                 <GitCompare className="h-3 w-3 sm:h-4 sm:w-4" />
-                <span className="hidden xs:inline">Consistency</span>
-                <span className="xs:hidden">Consistency</span>
+                <span className="hidden xs:inline">
+                  Consistency Between Files
+                </span>
+                <span className="xs:hidden">Consistency Between Files</span>
               </TabsTrigger>
             </TabsList>
 

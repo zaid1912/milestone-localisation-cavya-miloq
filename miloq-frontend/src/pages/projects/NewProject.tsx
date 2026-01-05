@@ -31,8 +31,9 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { toast } from "@/hooks/use-toast";
-import { Loader2 } from "lucide-react";
+import { Loader2, Info } from "lucide-react";
 import { Link } from "react-router-dom";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -199,6 +200,26 @@ export default function NewProject() {
       <Form {...form}>
         <form onSubmit={form.handleSubmit(onSubmit)} className="">
           <div className="w-full space-y-8">
+            {/* Information Box */}
+            <Alert className="bg-blue-50 border-blue-200 dark:bg-blue-950 dark:border-blue-800">
+              <Info className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+              <AlertDescription className="text-sm text-blue-900 dark:text-blue-100">
+                <ul className="list-disc list-inside space-y-2">
+                  <li>
+                    <strong>Each project can only be run for a single language pair.</strong>
+                    {" "}Add your project ID and the language pair will be added to the end once you upload the XLIFF files.
+                  </li>
+                  <li>
+                    <strong>Example:</strong> <code className="bg-blue-100 dark:bg-blue-900 px-1.5 py-0.5 rounded">BK_145666</code> will become{" "}
+                    <code className="bg-blue-100 dark:bg-blue-900 px-1.5 py-0.5 rounded">BK_145666_en_to_no</code>
+                  </li>
+                  <li>
+                    <strong>For each new language pair</strong> (even for the same client), create a new project.
+                  </li>
+                </ul>
+              </AlertDescription>
+            </Alert>
+
             <h2 className="text-2xl font-semibold">Project Details</h2>
             <div className="grid grid-cols-2 gap-4">
               <FormField

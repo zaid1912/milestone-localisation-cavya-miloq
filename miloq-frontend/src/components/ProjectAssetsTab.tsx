@@ -271,6 +271,7 @@ export const ProjectAssetsTab: React.FC<ProjectAssetsTabProps> = ({
                     description="Drag and drop your XLIFF file(s) here, or click to browse. You can select multiple files."
                     fileType="xliff"
                     multiple={true}
+                    infoText="All XLIFFs must be for the same language pair"
                   />
                 </div>
 
@@ -288,8 +289,9 @@ export const ProjectAssetsTab: React.FC<ProjectAssetsTabProps> = ({
                     accept=".csv,.xlsx,.xls"
                     maxSize={5}
                     title="Upload Term List File"
-                    description="Drag and drop your term list CSV, XLSX, or XLS file here, or click to browse"
+                    description="Drag and drop your term list CSV, XLSX, or XLS file here, or click to browse."
                     fileType="csv"
+                    infoText="The term list must be a bilingual file with the source and target terms organised in two columns"
                   />
                 </div>
 
@@ -418,7 +420,7 @@ export const ProjectAssetsTab: React.FC<ProjectAssetsTabProps> = ({
             {projectStatus?.canUpload || projectStatus?.hasFiles ? (
               <CardContent className="space-y-4">
                 {/* Project Context */}
-                <div className="space-y-2">
+                {/* <div className="space-y-2">
                   <Label
                     htmlFor="project-context"
                     className="text-sm font-medium"
@@ -439,7 +441,7 @@ export const ProjectAssetsTab: React.FC<ProjectAssetsTabProps> = ({
                     disabled={isRunningQA || isUploading}
                     className="min-h-[80px]"
                   />
-                </div>
+                </div> */}
 
                 {/* Tone */}
                 <div className="space-y-2">
@@ -447,10 +449,14 @@ export const ProjectAssetsTab: React.FC<ProjectAssetsTabProps> = ({
                     Tone{" "}
                     <span className="text-muted-foreground">(Optional)</span>
                   </Label>
+                  <p className="text-xs text-yellow-800">
+                    The character limit is 350
+                  </p>
                   <Textarea
                     id="tone"
                     placeholder="Specify the desired tone (e.g., formal, informal, technical, conversational)..."
                     value={projectInstructions.tone}
+                    maxLength={350}
                     onChange={(e) =>
                       onProjectInstructionsChange({
                         ...projectInstructions,
@@ -471,10 +477,14 @@ export const ProjectAssetsTab: React.FC<ProjectAssetsTabProps> = ({
                     How to Handle Gender{" "}
                     <span className="text-muted-foreground">(Optional)</span>
                   </Label>
+                  <p className="text-xs text-yellow-800">
+                    The character limit is 350
+                  </p>
                   <Textarea
                     id="gender-handling"
                     placeholder="Provide guidelines for handling gender-specific language and terms..."
                     value={projectInstructions.genderHandling}
+                    maxLength={350}
                     onChange={(e) =>
                       onProjectInstructionsChange({
                         ...projectInstructions,
@@ -493,12 +503,19 @@ export const ProjectAssetsTab: React.FC<ProjectAssetsTabProps> = ({
                     className="text-sm font-medium"
                   >
                     Style Guide Highlights{" "}
-                    <span className="text-muted-foreground">(Optional)</span>
+                    <span className="text-muted-foreground">(Optional)</span>{" "}
+                    <br />
+                    For best results, keep these instructions brief and to the
+                    point
                   </Label>
+                  <p className="text-xs text-yellow-800">
+                    The character limit is 500
+                  </p>
                   <Textarea
                     id="style-guide-highlights"
                     placeholder="Key style guide points and specific requirements..."
                     value={projectInstructions.styleGuideHighlights}
+                    maxLength={500}
                     onChange={(e) =>
                       onProjectInstructionsChange({
                         ...projectInstructions,
@@ -516,10 +533,14 @@ export const ProjectAssetsTab: React.FC<ProjectAssetsTabProps> = ({
                     Audience{" "}
                     <span className="text-muted-foreground">(Optional)</span>
                   </Label>
+                  <p className="text-xs text-yellow-800">
+                    The character limit is 350
+                  </p>
                   <Input
                     id="audience"
                     placeholder="Target audience for the translations..."
                     value={audience}
+                    maxLength={350}
                     onChange={(e) => onAudienceChange(e.target.value)}
                     disabled={isRunningQA || isUploading}
                   />

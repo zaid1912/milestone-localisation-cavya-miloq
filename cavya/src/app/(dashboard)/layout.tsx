@@ -46,10 +46,12 @@ const NavItem = ({
   item,
   pathname,
   setIsDialogOpen,
+  isCollapsed = false,
 }: {
   item: NavItemType;
   pathname: string;
   setIsDialogOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  isCollapsed?: boolean;
 }) => {
   const router = useRouter();
 
@@ -65,19 +67,32 @@ const NavItem = ({
   };
 
   return (
-    <Link
-      key={item.href}
-      href={item.href}
-      onClick={handleClick}
-      className={`flex items-center space-x-3 px-3 py-2 text-[14px] rounded-lg transition-colors ${
-        pathname === item.href
-          ? "bg-border text-popover-foreground font-bold"
-          : "text-secondary hover:text-popover hover:bg-accent-foreground"
-      }`}
-    >
-      <item.icon className="w-5 h-5" />
-      <span>{item.title}</span>
-    </Link>
+    <TooltipProvider>
+      <Tooltip delayDuration={300}>
+        <TooltipTrigger asChild>
+          <Link
+            key={item.href}
+            href={item.href}
+            onClick={handleClick}
+            className={`flex items-center ${
+              isCollapsed ? "justify-center px-2" : "space-x-3 px-3"
+            } py-2 text-[14px] rounded-lg transition-colors ${
+              pathname === item.href
+                ? "bg-border text-popover-foreground font-bold"
+                : "text-secondary hover:text-popover hover:bg-accent-foreground"
+            }`}
+          >
+            <item.icon className="w-5 h-5 flex-shrink-0" />
+            {!isCollapsed && <span>{item.title}</span>}
+          </Link>
+        </TooltipTrigger>
+        {isCollapsed && (
+          <TooltipContent side="right" className="bg-zinc-700 text-zinc-100 border-zinc-700">
+            <p>{item.title}</p>
+          </TooltipContent>
+        )}
+      </Tooltip>
+    </TooltipProvider>
   );
 };
 
@@ -151,6 +166,7 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [showRoleModal, setShowRoleModal] = useState(false);
   const [roleModalLoading, setRoleModalLoading] = useState(false);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
 
   // Check if user needs to select a role (all non-admin users without role)
   useEffect(() => {
@@ -244,10 +260,10 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
 
   // Main Cavya navigation items
   const navItems = [
+    { title: "CavyaQA", href: "/miloq", icon: Languages },
     { title: "Style Guide Generator", href: "/style-guide", icon: FileText },
     { title: "Glossary Generator", href: "/glossary", icon: Book },
     { title: "Smart Document Analyser", href: "/analyser", icon: FileSearch },
-    { title: "Miloq QA", href: "/miloq", icon: Languages },
     { title: "Your Activity", href: "/history", icon: Activity },
   ];
 
@@ -312,14 +328,16 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
   // Use Miloq navigation if on Miloq route, otherwise use Cavya navigation
   const currentNavItems = isMiloqRoute ? miloqNavItems : navItems;
   const currentAdminItems = isMiloqRoute
-    ? (isSuperAdmin ? miloqAdminItems : [])
+    ? isSuperAdmin
+      ? miloqAdminItems
+      : []
     : adminNavItems;
 
   if (loading) {
     return <LoadingState />;
   }
 
-  const Sidebar = () => {
+  const Sidebar = ({ isCollapsed = false }: { isCollapsed?: boolean }) => {
     return (
       <>
         <nav className="space-y-2 flex-1 overflow-y-auto">
@@ -329,21 +347,25 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
               item={item}
               pathname={pathname}
               setIsDialogOpen={setIsDialogOpen}
+              isCollapsed={isCollapsed}
             />
           ))}
 
           <>
             {currentAdminItems.length ? (
               <>
-                <p className="uppercase font-semibold text-[11px] px-3 text-zinc-700 -tracking-tighter py-1">
-                  {isMiloqRoute ? "Admin" : "Admin"}
-                </p>
+                {!isCollapsed && (
+                  <p className="uppercase font-semibold text-[11px] px-3 text-zinc-700 -tracking-tighter py-1">
+                    {isMiloqRoute ? "Admin" : "Admin"}
+                  </p>
+                )}
                 {currentAdminItems.map((item) => (
                   <NavItem
                     key={item.href}
                     item={item}
                     pathname={pathname}
                     setIsDialogOpen={setIsDialogOpen}
+                    isCollapsed={isCollapsed}
                   />
                 ))}
               </>
@@ -351,8 +373,8 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
           </>
         </nav>
 
-        <CreditsDisplay setIsDialogOpen={setIsDialogOpen} />
-        {supportNavItems.length > 0 ? (
+        {!isCollapsed && <CreditsDisplay setIsDialogOpen={setIsDialogOpen} />}
+        {supportNavItems.length > 0 && !isCollapsed ? (
           <div className="mt-auto border-t border-zinc-200 py-1">
             {supportNavItems.map((item) => (
               <SimpleNavItem key={item.href} item={item} />
@@ -361,30 +383,34 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
         ) : null}
         <div className="mt-auto border-t border-zinc-200 pt-4">
           <div className="relative" ref={profileRef}>
-            <button
-              onClick={() => setIsProfileOpen(!isProfileOpen)}
-              className="flex items-center w-full px-3 py-2 text-[14px] text-secondary hover:text-popover hover:bg-accent-foreground transition-colors rounded-lg justify-between"
-            >
-              <div className="flex items-center space-x-3 w-full overflow-hidden">
-                <div className="flex-shrink-0 w-8 h-8 rounded-full bg-zinc-300 flex items-center justify-center text-zinc-700">
-                  {user?.email?.charAt(0).toUpperCase()}
-                </div>
-                <TooltipProvider>
-                  <Tooltip delayDuration={300}>
-                    <TooltipTrigger asChild>
+            <TooltipProvider>
+              <Tooltip delayDuration={300}>
+                <TooltipTrigger asChild>
+                  <button
+                    onClick={() => setIsProfileOpen(!isProfileOpen)}
+                    className={`flex items-center w-full ${
+                      isCollapsed ? "justify-center px-2" : "px-3 space-x-3"
+                    } py-2 text-[14px] text-secondary hover:text-popover hover:bg-accent-foreground transition-colors rounded-lg`}
+                  >
+                    <div className="flex-shrink-0 w-8 h-8 rounded-full bg-zinc-300 flex items-center justify-center text-zinc-700">
+                      {user?.email?.charAt(0).toUpperCase()}
+                    </div>
+                    {!isCollapsed && (
                       <span className="font-medium truncate max-w-[calc(100%-80px)] inline-block">
                         {user?.firstName && user?.lastName
                           ? `${user.firstName} ${user.lastName}`
                           : user?.fullName || user?.email}
                       </span>
-                    </TooltipTrigger>
-                    <TooltipContent className="bg-zinc-700 text-zinc-100 border-zinc-700 mb-5">
-                      <p>{user?.email}</p>
-                    </TooltipContent>
-                  </Tooltip>
-                </TooltipProvider>
-              </div>
-            </button>
+                    )}
+                  </button>
+                </TooltipTrigger>
+                {isCollapsed && (
+                  <TooltipContent side="right" className="bg-zinc-700 text-zinc-100 border-zinc-700">
+                    <p>{user?.email}</p>
+                  </TooltipContent>
+                )}
+              </Tooltip>
+            </TooltipProvider>
 
             {isProfileOpen && (
               <div className="absolute bottom-full mb-2 left-0 w-full bg-accent-foreground rounded-lg drop-shadow-xl py-2 z-50 animate-in slide-in-from-bottom-2 duration-200">
@@ -431,23 +457,38 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
 
       <div className="min-h-screen flex relative">
         {/* Sidebar: Always visible on desktop */}
-        <div className="hidden lg:flex flex-col fixed w-64 h-full text-zinc-900 pl-2 py-2 pr-2 bg-background shadow-sm">
-          <div className="mb-8">
-            <h1
-              onClick={() => router.push("/welcome")}
-              className="text-xl font-bold mt-4 flex cursor-pointer flex-1 items-center justify-center align-middle"
+        <div
+          className={`hidden lg:flex flex-col fixed h-full text-zinc-900 pl-2 py-2 pr-2 bg-background shadow-sm transition-all duration-300 ${
+            isSidebarCollapsed ? "w-20" : "w-64"
+          }`}
+        >
+          <div className="mb-8 relative">
+            {!isSidebarCollapsed && (
+              <h1
+                onClick={() => router.push("/welcome")}
+                className="text-xl font-bold mt-4 flex cursor-pointer flex-1 items-center justify-center align-middle"
+              >
+                <Image
+                  src="/cavya-ai-cropped-bgremoved.png"
+                  alt="Cavya Logo"
+                  width={150}
+                  height={150}
+                  priority
+                />
+              </h1>
+            )}
+            <button
+              onClick={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
+              className={`p-2 hover:bg-gray-100 rounded-md transition-colors ${
+                isSidebarCollapsed ? "mt-4 mx-auto block" : "absolute top-4 right-2"
+              }`}
+              aria-label={isSidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
             >
-              <Image
-                src="/cavya-ai-cropped-bgremoved.png"
-                alt="Cavya Logo"
-                width={150}
-                height={150}
-                priority
-              />
-            </h1>
+              <MenuIcon className="w-5 h-5" />
+            </button>
           </div>
 
-          <Sidebar />
+          <Sidebar isCollapsed={isSidebarCollapsed} />
         </div>
 
         {/* Mobile Header with Menu Trigger - Only on mobile */}
@@ -513,7 +554,9 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
 
         {/* Main content area */}
         <div
-          className={`flex-1 mt-[62px] lg:mt-0 lg:left-64 bg-background overflow-hidden inset-y-0 lg:fixed right-0 transition-opacity duration-300 rounded-lg my-4 ${
+          className={`flex-1 mt-[62px] lg:mt-0 bg-background overflow-hidden inset-y-0 lg:fixed right-0 transition-all duration-300 rounded-lg my-4 ${
+            isSidebarCollapsed ? "lg:left-20" : "lg:left-64"
+          } ${
             isDialogOpen
               ? "opacity-50 pointer-events-none lg:opacity-100 lg:pointer-events-auto"
               : ""
