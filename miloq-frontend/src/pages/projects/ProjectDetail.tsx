@@ -313,6 +313,9 @@ export default function ProjectDetail() {
         setCurrentProject(updatedProject);
         loadProjectStatus(project.id);
         loadSegmentsData(project.id);
+
+        // Navigate to AI QA tab to view results
+        setActiveTab("qa-analyses");
       }
     };
 
@@ -1320,6 +1323,9 @@ export default function ProjectDetail() {
             loadRuns(project.id);
             loadProjectStatus();
             loadSegmentsData(project.id);
+
+            // Navigate to AI QA tab to view results
+            setActiveTab("qa-analyses");
           }
         }
       );
