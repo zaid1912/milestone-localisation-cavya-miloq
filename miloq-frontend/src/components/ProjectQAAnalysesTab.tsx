@@ -136,92 +136,93 @@ export const ProjectQAAnalysesTab: React.FC<ProjectQAAnalysesTabProps> = ({
         <>
           {/* Project-wide Aggregated Statistics */}
           {aggregatedStats && aggregatedStats.totalAnalyses > 0 && (
-            <Card className="bg-gradient-to-r from-blue-50 to-indigo-50 dark:from-blue-950/20 dark:to-indigo-950/20 border-blue-200 dark:border-blue-800">
-              <CardHeader className="pb-3">
-                <CardTitle className="flex items-center gap-2 text-lg text-blue-900 dark:text-blue-100">
-                  <TrendingUp className="h-5 w-5" />
-                  Project QA Statistics
-                  <Badge variant="outline" className="text-xs bg-white/50">
-                    {aggregatedStats.totalAnalyses} Analysis
-                  </Badge>
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="pt-0">
-                <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                  {/* Combined Token Usage */}
-                  {aggregatedStats.tokenUsage.combined.totalTokens > 0 && (
-                    <Card className="bg-white/50 dark:bg-gray-800/50">
-                      <CardContent className="p-4">
-                        <div className="text-xl font-bold text-blue-700 dark:text-blue-300">
-                          {aggregatedStats.tokenUsage.combined.totalTokens.toLocaleString()}
-                        </div>
-                        <p className="text-sm text-gray-600 dark:text-gray-400">
-                          Total Tokens
-                        </p>
-                      </CardContent>
-                    </Card>
-                  )}
+            // <Card className="bg-gradient-to-r from-blue-50 to-indigo-50 dark:from-blue-950/20 dark:to-indigo-950/20 border-blue-200 dark:border-blue-800">
+            //   <CardHeader className="pb-3">
+            //     <CardTitle className="flex items-center gap-2 text-lg text-blue-900 dark:text-blue-100">
+            //       <TrendingUp className="h-5 w-5" />
+            //       Project QA Statistics
+            //       <Badge variant="outline" className="text-xs bg-white/50">
+            //         {aggregatedStats.totalAnalyses} Analysis
+            //       </Badge>
+            //     </CardTitle>
+            //   </CardHeader>
+            //   <CardContent className="pt-0">
+            //     <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            //       {/* Combined Token Usage */}
+            //       {aggregatedStats.tokenUsage.combined.totalTokens > 0 && (
+            //         <Card className="bg-white/50 dark:bg-gray-800/50">
+            //           <CardContent className="p-4">
+            //             <div className="text-xl font-bold text-blue-700 dark:text-blue-300">
+            //               {aggregatedStats.tokenUsage.combined.totalTokens.toLocaleString()}
+            //             </div>
+            //             <p className="text-sm text-gray-600 dark:text-gray-400">
+            //               Total Tokens
+            //             </p>
+            //           </CardContent>
+            //         </Card>
+            //       )}
 
-                  {/* Claude Tokens */}
-                  {aggregatedStats.tokenUsage.claude.totalTokens > 0 && (
-                    <Card className="bg-white/50 dark:bg-gray-800/50">
-                      <CardContent className="p-4">
-                        <div className="text-lg font-bold text-purple-700 dark:text-purple-300">
-                          {aggregatedStats.tokenUsage.claude.totalTokens.toLocaleString()}
-                        </div>
-                        <p className="text-sm text-gray-600 dark:text-gray-400">
-                          Claude Tokens
-                        </p>
-                        <p className="text-xs text-gray-500">
-                          (
-                          {aggregatedStats.tokenUsage.claude.inputTokens.toLocaleString()}{" "}
-                          in,{" "}
-                          {aggregatedStats.tokenUsage.claude.outputTokens.toLocaleString()}{" "}
-                          out)
-                        </p>
-                      </CardContent>
-                    </Card>
-                  )}
+            //       {/* Claude Tokens */}
+            //       {aggregatedStats.tokenUsage.claude.totalTokens > 0 && (
+            //         <Card className="bg-white/50 dark:bg-gray-800/50">
+            //           <CardContent className="p-4">
+            //             <div className="text-lg font-bold text-purple-700 dark:text-purple-300">
+            //               {aggregatedStats.tokenUsage.claude.totalTokens.toLocaleString()}
+            //             </div>
+            //             <p className="text-sm text-gray-600 dark:text-gray-400">
+            //               Claude Tokens
+            //             </p>
+            //             <p className="text-xs text-gray-500">
+            //               (
+            //               {aggregatedStats.tokenUsage.claude.inputTokens.toLocaleString()}{" "}
+            //               in,{" "}
+            //               {aggregatedStats.tokenUsage.claude.outputTokens.toLocaleString()}{" "}
+            //               out)
+            //             </p>
+            //           </CardContent>
+            //         </Card>
+            //       )}
 
-                  {/* Gemini Tokens */}
-                  {aggregatedStats.tokenUsage.gemini.totalTokens > 0 && (
-                    <Card className="bg-white/50 dark:bg-gray-800/50">
-                      <CardContent className="p-4">
-                        <div className="text-lg font-bold text-blue-700 dark:text-blue-300">
-                          {aggregatedStats.tokenUsage.gemini.totalTokens.toLocaleString()}
-                        </div>
-                        <p className="text-sm text-gray-600 dark:text-gray-400">
-                          Gemini Tokens
-                        </p>
-                        <p className="text-xs text-gray-500">
-                          (
-                          {aggregatedStats.tokenUsage.gemini.inputTokens.toLocaleString()}{" "}
-                          in,{" "}
-                          {aggregatedStats.tokenUsage.gemini.outputTokens.toLocaleString()}{" "}
-                          out)
-                        </p>
-                      </CardContent>
-                    </Card>
-                  )}
+            //       {/* Gemini Tokens */}
+            //       {aggregatedStats.tokenUsage.gemini.totalTokens > 0 && (
+            //         <Card className="bg-white/50 dark:bg-gray-800/50">
+            //           <CardContent className="p-4">
+            //             <div className="text-lg font-bold text-blue-700 dark:text-blue-300">
+            //               {aggregatedStats.tokenUsage.gemini.totalTokens.toLocaleString()}
+            //             </div>
+            //             <p className="text-sm text-gray-600 dark:text-gray-400">
+            //               Gemini Tokens
+            //             </p>
+            //             <p className="text-xs text-gray-500">
+            //               (
+            //               {aggregatedStats.tokenUsage.gemini.inputTokens.toLocaleString()}{" "}
+            //               in,{" "}
+            //               {aggregatedStats.tokenUsage.gemini.outputTokens.toLocaleString()}{" "}
+            //               out)
+            //             </p>
+            //           </CardContent>
+            //         </Card>
+            //       )}
 
-                  {/* Total Cost */}
-                  <Card className="bg-white/50 dark:bg-gray-800/50">
-                    <CardContent className="p-4">
-                      <div className="text-xl font-bold text-green-700 dark:text-green-300">
-                        ${Number(aggregatedStats.totalCostUSD).toFixed(4)}
-                      </div>
-                      <p className="text-sm text-gray-600 dark:text-gray-400">
-                        Total Project Cost
-                      </p>
-                    </CardContent>
-                  </Card>
-                </div>
-              </CardContent>
-            </Card>
+            //       {/* Total Cost */}
+            //       <Card className="bg-white/50 dark:bg-gray-800/50">
+            //         <CardContent className="p-4">
+            //           <div className="text-xl font-bold text-green-700 dark:text-green-300">
+            //             ${Number(aggregatedStats.totalCostUSD).toFixed(4)}
+            //           </div>
+            //           <p className="text-sm text-gray-600 dark:text-gray-400">
+            //             Total Project Cost
+            //           </p>
+            //         </CardContent>
+            //       </Card>
+            //     </div>
+            //   </CardContent>
+            // </Card>
+            <></>
           )}
 
           {/* Loading state for aggregated stats */}
-          {loadingStats && (
+          {/* {loadingStats && (
             <Card className="animate-pulse">
               <CardContent className="py-6">
                 <div className="h-4 bg-[#F8F8F0] rounded w-1/4 mb-4"></div>
@@ -232,7 +233,7 @@ export const ProjectQAAnalysesTab: React.FC<ProjectQAAnalysesTabProps> = ({
                 </div>
               </CardContent>
             </Card>
-          )}
+          )} */}
           {/* Mobile: Stack vertically, Desktop: Side by side */}
           <div className="block lg:hidden">
             <div className="space-y-4">
@@ -291,7 +292,7 @@ export const ProjectQAAnalysesTab: React.FC<ProjectQAAnalysesTabProps> = ({
                           className="text-xs sm:text-sm"
                         >
                           <span className="hidden sm:inline">
-                            View Segments
+                            View AI QA report
                           </span>
                           <span className="sm:hidden">Segments</span>
                         </Button>
@@ -351,100 +352,101 @@ export const ProjectQAAnalysesTab: React.FC<ProjectQAAnalysesTabProps> = ({
                       selectedQAAnalysis.geminiInputTokens ||
                       selectedQAAnalysis.geminiOutputTokens ||
                       selectedQAAnalysis.totalCostUSD) && (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-4 mt-4">
-                        {/* Only show Token Usage card if there are actual tokens */}
-                        {(selectedQAAnalysis.claudeInputTokens ||
-                          selectedQAAnalysis.claudeOutputTokens ||
-                          selectedQAAnalysis.geminiInputTokens ||
-                          selectedQAAnalysis.geminiOutputTokens) && (
-                          <Card>
-                            <CardContent className="p-2 sm:p-4">
-                              <div className="space-y-2">
-                                <p className="text-xs sm:text-sm font-medium text-gray-700">
-                                  Token Usage
-                                </p>
-                                {(selectedQAAnalysis.claudeInputTokens !== 0 ||
-                                  selectedQAAnalysis.claudeOutputTokens !==
-                                    0) && (
-                                  <div className="text-sm">
-                                    <span className="text-purple-600 font-medium text-xs sm:text-sm">
-                                      Claude:
-                                    </span>{" "}
-                                    {(
-                                      (selectedQAAnalysis.claudeInputTokens ||
-                                        0) +
-                                      (selectedQAAnalysis.claudeOutputTokens ||
-                                        0)
-                                    ).toLocaleString()}{" "}
-                                    tokens
-                                    <span className="text-gray-500 text-xs ml-1">
-                                      (
-                                      {(
-                                        selectedQAAnalysis.claudeInputTokens ||
-                                        0
-                                      ).toLocaleString()}{" "}
-                                      in,{" "}
-                                      {(
-                                        selectedQAAnalysis.claudeOutputTokens ||
-                                        0
-                                      ).toLocaleString()}{" "}
-                                      out)
-                                    </span>
-                                  </div>
-                                )}
-                                {(selectedQAAnalysis.geminiInputTokens !== 0 ||
-                                  selectedQAAnalysis.geminiOutputTokens !==
-                                    0) && (
-                                  <div className="text-sm">
-                                    <span className="text-blue-600 font-medium text-xs sm:text-sm">
-                                      Gemini:
-                                    </span>{" "}
-                                    {(
-                                      (selectedQAAnalysis.geminiInputTokens ||
-                                        0) +
-                                      (selectedQAAnalysis.geminiOutputTokens ||
-                                        0)
-                                    ).toLocaleString()}{" "}
-                                    tokens
-                                    <span className="text-gray-500 text-xs ml-1">
-                                      (
-                                      {(
-                                        selectedQAAnalysis.geminiInputTokens ||
-                                        0
-                                      ).toLocaleString()}{" "}
-                                      in,{" "}
-                                      {(
-                                        selectedQAAnalysis.geminiOutputTokens ||
-                                        0
-                                      ).toLocaleString()}{" "}
-                                      out)
-                                    </span>
-                                  </div>
-                                )}
-                              </div>
-                            </CardContent>
-                          </Card>
-                        )}
-                        {/* Always show cost card if there's cost data */}
-                        <Card>
-                          <CardContent className="p-2 sm:p-4">
-                            <div className="text-lg sm:text-2xl font-bold text-green-600">
-                              $
-                              {selectedQAAnalysis.totalCostUSD
-                                ? parseFloat(
-                                    selectedQAAnalysis.totalCostUSD
-                                  ).toFixed(4)
-                                : "0.0000"}
-                            </div>
-                            <p className="text-xs sm:text-sm text-gray-600">
-                              <span className="hidden sm:inline">
-                                Total Cost (USD)
-                              </span>
-                              <span className="sm:hidden">Cost</span>
-                            </p>
-                          </CardContent>
-                        </Card>
-                      </div>
+                      // <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-4 mt-4">
+                      //   {/* Only show Token Usage card if there are actual tokens */}
+                      //   {(selectedQAAnalysis.claudeInputTokens ||
+                      //     selectedQAAnalysis.claudeOutputTokens ||
+                      //     selectedQAAnalysis.geminiInputTokens ||
+                      //     selectedQAAnalysis.geminiOutputTokens) && (
+                      //     <Card>
+                      //       <CardContent className="p-2 sm:p-4">
+                      //         <div className="space-y-2">
+                      //           <p className="text-xs sm:text-sm font-medium text-gray-700">
+                      //             Token Usage
+                      //           </p>
+                      //           {(selectedQAAnalysis.claudeInputTokens !== 0 ||
+                      //             selectedQAAnalysis.claudeOutputTokens !==
+                      //               0) && (
+                      //             <div className="text-sm">
+                      //               <span className="text-purple-600 font-medium text-xs sm:text-sm">
+                      //                 Claude:
+                      //               </span>{" "}
+                      //               {(
+                      //                 (selectedQAAnalysis.claudeInputTokens ||
+                      //                   0) +
+                      //                 (selectedQAAnalysis.claudeOutputTokens ||
+                      //                   0)
+                      //               ).toLocaleString()}{" "}
+                      //               tokens
+                      //               <span className="text-gray-500 text-xs ml-1">
+                      //                 (
+                      //                 {(
+                      //                   selectedQAAnalysis.claudeInputTokens ||
+                      //                   0
+                      //                 ).toLocaleString()}{" "}
+                      //                 in,{" "}
+                      //                 {(
+                      //                   selectedQAAnalysis.claudeOutputTokens ||
+                      //                   0
+                      //                 ).toLocaleString()}{" "}
+                      //                 out)
+                      //               </span>
+                      //             </div>
+                      //           )}
+                      //           {(selectedQAAnalysis.geminiInputTokens !== 0 ||
+                      //             selectedQAAnalysis.geminiOutputTokens !==
+                      //               0) && (
+                      //             <div className="text-sm">
+                      //               <span className="text-blue-600 font-medium text-xs sm:text-sm">
+                      //                 Gemini:
+                      //               </span>{" "}
+                      //               {(
+                      //                 (selectedQAAnalysis.geminiInputTokens ||
+                      //                   0) +
+                      //                 (selectedQAAnalysis.geminiOutputTokens ||
+                      //                   0)
+                      //               ).toLocaleString()}{" "}
+                      //               tokens
+                      //               <span className="text-gray-500 text-xs ml-1">
+                      //                 (
+                      //                 {(
+                      //                   selectedQAAnalysis.geminiInputTokens ||
+                      //                   0
+                      //                 ).toLocaleString()}{" "}
+                      //                 in,{" "}
+                      //                 {(
+                      //                   selectedQAAnalysis.geminiOutputTokens ||
+                      //                   0
+                      //                 ).toLocaleString()}{" "}
+                      //                 out)
+                      //               </span>
+                      //             </div>
+                      //           )}
+                      //         </div>
+                      //       </CardContent>
+                      //     </Card>
+                      //   )}
+                      //   {/* Always show cost card if there's cost data */}
+                      //   <Card>
+                      //     <CardContent className="p-2 sm:p-4">
+                      //       <div className="text-lg sm:text-2xl font-bold text-green-600">
+                      //         $
+                      //         {selectedQAAnalysis.totalCostUSD
+                      //           ? parseFloat(
+                      //               selectedQAAnalysis.totalCostUSD
+                      //             ).toFixed(4)
+                      //           : "0.0000"}
+                      //       </div>
+                      //       <p className="text-xs sm:text-sm text-gray-600">
+                      //         <span className="hidden sm:inline">
+                      //           Total Cost (USD)
+                      //         </span>
+                      //         <span className="sm:hidden">Cost</span>
+                      //       </p>
+                      //     </CardContent>
+                      //   </Card>
+                      // </div>
+                      <></>
                     )}
 
                     <Card>
@@ -796,7 +798,7 @@ export const ProjectQAAnalysesTab: React.FC<ProjectQAAnalysesTabProps> = ({
                               )
                             }
                           >
-                            View Segments
+                            View AI QA report
                           </Button>
                         </div>
                       </div>
@@ -846,99 +848,100 @@ export const ProjectQAAnalysesTab: React.FC<ProjectQAAnalysesTabProps> = ({
                         selectedQAAnalysis.geminiInputTokens ||
                         selectedQAAnalysis.geminiOutputTokens ||
                         selectedQAAnalysis.totalCostUSD) && (
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
-                          {/* Only show Token Usage card if there are actual tokens */}
-                          {(selectedQAAnalysis.claudeInputTokens ||
-                            selectedQAAnalysis.claudeOutputTokens ||
-                            selectedQAAnalysis.geminiInputTokens ||
-                            selectedQAAnalysis.geminiOutputTokens) && (
-                            <Card>
-                              <CardContent className="p-4">
-                                <div className="space-y-2">
-                                  <p className="text-sm font-medium text-gray-700">
-                                    Token Usage
-                                  </p>
-                                  {(selectedQAAnalysis.claudeInputTokens !==
-                                    0 ||
-                                    selectedQAAnalysis.claudeOutputTokens !==
-                                      0) && (
-                                    <div className="text-sm">
-                                      <span className="text-purple-600 font-medium">
-                                        Claude:
-                                      </span>{" "}
-                                      {(
-                                        (selectedQAAnalysis.claudeInputTokens ||
-                                          0) +
-                                        (selectedQAAnalysis.claudeOutputTokens ||
-                                          0)
-                                      ).toLocaleString()}{" "}
-                                      tokens
-                                      <span className="text-gray-500 text-xs ml-1">
-                                        (
-                                        {(
-                                          selectedQAAnalysis.claudeInputTokens ||
-                                          0
-                                        ).toLocaleString()}{" "}
-                                        in,{" "}
-                                        {(
-                                          selectedQAAnalysis.claudeOutputTokens ||
-                                          0
-                                        ).toLocaleString()}{" "}
-                                        out)
-                                      </span>
-                                    </div>
-                                  )}
-                                  {(selectedQAAnalysis.geminiInputTokens !==
-                                    0 ||
-                                    selectedQAAnalysis.geminiOutputTokens !==
-                                      0) && (
-                                    <div className="text-sm">
-                                      <span className="text-blue-600 font-medium">
-                                        Gemini:
-                                      </span>{" "}
-                                      {(
-                                        (selectedQAAnalysis.geminiInputTokens ||
-                                          0) +
-                                        (selectedQAAnalysis.geminiOutputTokens ||
-                                          0)
-                                      ).toLocaleString()}{" "}
-                                      tokens
-                                      <span className="text-gray-500 text-xs ml-1">
-                                        (
-                                        {(
-                                          selectedQAAnalysis.geminiInputTokens ||
-                                          0
-                                        ).toLocaleString()}{" "}
-                                        in,{" "}
-                                        {(
-                                          selectedQAAnalysis.geminiOutputTokens ||
-                                          0
-                                        ).toLocaleString()}{" "}
-                                        out)
-                                      </span>
-                                    </div>
-                                  )}
-                                </div>
-                              </CardContent>
-                            </Card>
-                          )}
-                          {/* Always show cost card if there's cost data */}
-                          <Card>
-                            <CardContent className="p-4">
-                              <div className="text-2xl font-bold text-green-600">
-                                $
-                                {selectedQAAnalysis.totalCostUSD
-                                  ? parseFloat(
-                                      selectedQAAnalysis.totalCostUSD
-                                    ).toFixed(4)
-                                  : "0.0000"}
-                              </div>
-                              <p className="text-sm text-gray-600">
-                                Total Cost (USD)
-                              </p>
-                            </CardContent>
-                          </Card>
-                        </div>
+                        // <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
+                        //   {/* Only show Token Usage card if there are actual tokens */}
+                        //   {(selectedQAAnalysis.claudeInputTokens ||
+                        //     selectedQAAnalysis.claudeOutputTokens ||
+                        //     selectedQAAnalysis.geminiInputTokens ||
+                        //     selectedQAAnalysis.geminiOutputTokens) && (
+                        //     <Card>
+                        //       <CardContent className="p-4">
+                        //         <div className="space-y-2">
+                        //           <p className="text-sm font-medium text-gray-700">
+                        //             Token Usage
+                        //           </p>
+                        //           {(selectedQAAnalysis.claudeInputTokens !==
+                        //             0 ||
+                        //             selectedQAAnalysis.claudeOutputTokens !==
+                        //               0) && (
+                        //             <div className="text-sm">
+                        //               <span className="text-purple-600 font-medium">
+                        //                 Claude:
+                        //               </span>{" "}
+                        //               {(
+                        //                 (selectedQAAnalysis.claudeInputTokens ||
+                        //                   0) +
+                        //                 (selectedQAAnalysis.claudeOutputTokens ||
+                        //                   0)
+                        //               ).toLocaleString()}{" "}
+                        //               tokens
+                        //               <span className="text-gray-500 text-xs ml-1">
+                        //                 (
+                        //                 {(
+                        //                   selectedQAAnalysis.claudeInputTokens ||
+                        //                   0
+                        //                 ).toLocaleString()}{" "}
+                        //                 in,{" "}
+                        //                 {(
+                        //                   selectedQAAnalysis.claudeOutputTokens ||
+                        //                   0
+                        //                 ).toLocaleString()}{" "}
+                        //                 out)
+                        //               </span>
+                        //             </div>
+                        //           )}
+                        //           {(selectedQAAnalysis.geminiInputTokens !==
+                        //             0 ||
+                        //             selectedQAAnalysis.geminiOutputTokens !==
+                        //               0) && (
+                        //             <div className="text-sm">
+                        //               <span className="text-blue-600 font-medium">
+                        //                 Gemini:
+                        //               </span>{" "}
+                        //               {(
+                        //                 (selectedQAAnalysis.geminiInputTokens ||
+                        //                   0) +
+                        //                 (selectedQAAnalysis.geminiOutputTokens ||
+                        //                   0)
+                        //               ).toLocaleString()}{" "}
+                        //               tokens
+                        //               <span className="text-gray-500 text-xs ml-1">
+                        //                 (
+                        //                 {(
+                        //                   selectedQAAnalysis.geminiInputTokens ||
+                        //                   0
+                        //                 ).toLocaleString()}{" "}
+                        //                 in,{" "}
+                        //                 {(
+                        //                   selectedQAAnalysis.geminiOutputTokens ||
+                        //                   0
+                        //                 ).toLocaleString()}{" "}
+                        //                 out)
+                        //               </span>
+                        //             </div>
+                        //           )}
+                        //         </div>
+                        //       </CardContent>
+                        //     </Card>
+                        //   )}
+                        //   {/* Always show cost card if there's cost data */}
+                        //   <Card>
+                        //     <CardContent className="p-4">
+                        //       <div className="text-2xl font-bold text-green-600">
+                        //         $
+                        //         {selectedQAAnalysis.totalCostUSD
+                        //           ? parseFloat(
+                        //               selectedQAAnalysis.totalCostUSD
+                        //             ).toFixed(4)
+                        //           : "0.0000"}
+                        //       </div>
+                        //       <p className="text-sm text-gray-600">
+                        //         Total Cost (USD)
+                        //       </p>
+                        //     </CardContent>
+                        //   </Card>
+                        // </div>
+                        <></>
                       )}
 
                       <Card>

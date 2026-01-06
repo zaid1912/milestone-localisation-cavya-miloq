@@ -241,9 +241,9 @@ export default function SegmentDetailPanel({
                         qaAnalysisStats?.aiProvider === "dual") &&
                         selectedSegment.claudeResult?.details && (
                           <div className="mt-2 p-2 bg-orange-50 border border-orange-200 rounded">
-                            <p className="text-xs text-orange-600 font-medium">
+                            {/* <p className="text-xs text-orange-600 font-medium">
                               Claude:
-                            </p>
+                            </p> */}
                             <p className="text-sm text-orange-700">
                               {replaceSegmentIdsWithOrders(
                                 selectedSegment.claudeResult.details
@@ -257,9 +257,9 @@ export default function SegmentDetailPanel({
                         qaAnalysisStats?.aiProvider === "dual") &&
                         selectedSegment.geminiResult?.details && (
                           <div className="mt-2 p-2 bg-blue-50 border border-blue-200 rounded">
-                            <p className="text-xs text-blue-600 font-medium">
+                            {/* <p className="text-xs text-blue-600 font-medium">
                               Gemini:
-                            </p>
+                            </p> */}
                             <p className="text-sm text-blue-700">
                               {replaceSegmentIdsWithOrders(
                                 selectedSegment.geminiResult.details
@@ -323,7 +323,7 @@ export default function SegmentDetailPanel({
                           <CardHeader className="pb-3">
                             <CardTitle className="text-sm flex items-center gap-2">
                               <div className="w-4 h-4 bg-orange-500 rounded"></div>
-                              Claude Analysis
+                              AI Analysis
                             </CardTitle>
                           </CardHeader>
                           <CardContent className="space-y-3">
@@ -390,7 +390,7 @@ export default function SegmentDetailPanel({
                           <CardHeader className="pb-3">
                             <CardTitle className="text-sm flex items-center gap-2">
                               <div className="w-4 h-4 bg-blue-500 rounded"></div>
-                              Gemini Analysis
+                              AI Analysis
                             </CardTitle>
                           </CardHeader>
                           <CardContent className="space-y-3">

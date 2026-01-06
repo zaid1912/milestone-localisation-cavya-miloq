@@ -28,7 +28,14 @@ import {
   StartQAAnalysisResponse,
 } from "@/lib/api";
 import { jobTracker } from "@/lib/jobTracker";
-import { FileText, Database, Play, Loader2, Settings, Coins } from "lucide-react";
+import {
+  FileText,
+  Database,
+  Play,
+  Loader2,
+  Settings,
+  Coins,
+} from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useAuthStore } from "@/store/useAuthStore";
 
@@ -52,7 +59,9 @@ export function StartQAAnalysisModal({
   const [starting, setStarting] = useState(false);
   const [creditBalance, setCreditBalance] = useState<number | null>(null);
   const [loadingCredits, setLoadingCredits] = useState(false);
-  const [freeAnalysesRemaining, setFreeAnalysesRemaining] = useState<number | null>(null);
+  const [freeAnalysesRemaining, setFreeAnalysesRemaining] = useState<
+    number | null
+  >(null);
   const [hasFreeAnalyses, setHasFreeAnalyses] = useState<boolean>(false);
 
   const { user } = useAuthStore();
@@ -101,7 +110,7 @@ export function StartQAAnalysisModal({
       setFreeAnalysesRemaining(info.remaining_free_analyses);
       setHasFreeAnalyses(info.has_free_analyses);
 
-      console.log('Credit info loaded:', info);
+      console.log("Credit info loaded:", info);
     } catch (error) {
       console.error("Failed to fetch credits:", error);
       // Don't show error toast - it's okay if this fails (standalone mode)
@@ -242,10 +251,14 @@ export function StartQAAnalysisModal({
             onAnalysisCreated();
           } else if (error) {
             // Handle credit-specific errors
-            if (error.includes("Insufficient credits") || error.includes("credits")) {
+            if (
+              error.includes("Insufficient credits") ||
+              error.includes("credits")
+            ) {
               toast({
                 title: "Insufficient Credits",
-                description: "You don't have enough credits to run this analysis. 3 credits are required. Please purchase more credits in Cavya.",
+                description:
+                  "You don't have enough credits to run this analysis. 3 credits are required. Please purchase more credits in Cavya.",
                 variant: "destructive",
               });
             } else {
@@ -275,19 +288,25 @@ export function StartQAAnalysisModal({
       if (error.response?.status === 402) {
         toast({
           title: "Insufficient Credits",
-          description: "You don't have enough credits to run this analysis. 3 credits are required. Please purchase more credits in Cavya.",
+          description:
+            "You don't have enough credits to run this analysis. 3 credits are required. Please purchase more credits in Cavya.",
           variant: "destructive",
         });
-      } else if (error.message?.includes("Insufficient credits") || error.message?.includes("credits")) {
+      } else if (
+        error.message?.includes("Insufficient credits") ||
+        error.message?.includes("credits")
+      ) {
         toast({
           title: "Insufficient Credits",
-          description: "You don't have enough credits. 3 credits are required. Please purchase more credits in Cavya.",
+          description:
+            "You don't have enough credits. 3 credits are required. Please purchase more credits in Cavya.",
           variant: "destructive",
         });
       } else {
         toast({
           title: "Error",
-          description: error.response?.data?.message || "Failed to start QA analysis",
+          description:
+            error.response?.data?.message || "Failed to start QA analysis",
           variant: "destructive",
         });
       }
@@ -316,24 +335,30 @@ export function StartQAAnalysisModal({
           {(creditBalance !== null || freeAnalysesRemaining !== null) && (
             <div className="space-y-2 mt-3 p-3 bg-gray-50 dark:bg-gray-800 rounded-lg">
               {/* Free analyses counter (if applicable) */}
-              {hasFreeAnalyses && freeAnalysesRemaining !== null && freeAnalysesRemaining > 0 && (
-                <div className="flex items-center gap-2 text-sm text-green-600 dark:text-green-400">
-                  <Coins className="h-4 w-4" />
-                  <span className="font-semibold">
-                    {freeAnalysesRemaining} free {freeAnalysesRemaining === 1 ? 'analysis' : 'analyses'} remaining
-                  </span>
-                </div>
-              )}
+              {hasFreeAnalyses &&
+                freeAnalysesRemaining !== null &&
+                freeAnalysesRemaining > 0 && (
+                  <div className="flex items-center gap-2 text-sm text-green-600 dark:text-green-400">
+                    <Coins className="h-4 w-4" />
+                    <span className="font-semibold">
+                      {freeAnalysesRemaining} free{" "}
+                      {freeAnalysesRemaining === 1 ? "analysis" : "analyses"}{" "}
+                      remaining
+                    </span>
+                  </div>
+                )}
 
               {/* Credit balance */}
               {creditBalance !== null && (
                 <div className="flex items-center gap-2 text-sm text-muted-foreground">
                   <Coins className="h-4 w-4" />
                   <span>
-                    Available credits: <span className="font-semibold">{creditBalance}</span>
+                    Available credits:{" "}
+                    <span className="font-semibold">{creditBalance}</span>
                     {!hasFreeAnalyses && creditBalance < 3 && (
                       <span className="text-destructive ml-2">
-                        (Insufficient credits - 3 credits required. Please purchase more in Cavya)
+                        (Insufficient credits - 3 credits required. Please
+                        purchase more in Cavya)
                       </span>
                     )}
                   </span>
@@ -341,11 +366,13 @@ export function StartQAAnalysisModal({
               )}
 
               {/* Cost info */}
-              {!hasFreeAnalyses && creditBalance !== null && creditBalance >= 3 && (
-                <div className="text-xs text-muted-foreground">
-                  This analysis will cost 3 credits
-                </div>
-              )}
+              {!hasFreeAnalyses &&
+                creditBalance !== null &&
+                creditBalance >= 3 && (
+                  <div className="text-xs text-muted-foreground">
+                    Each file will cost 3 credits
+                  </div>
+                )}
             </div>
           )}
         </DialogHeader>
@@ -455,7 +482,7 @@ export function StartQAAnalysisModal({
               </CardHeader>
               <CardContent className="p-6">
                 <div className="grid grid-cols-1 gap-4">
-                  <div className="space-y-2">
+                  {/* <div className="space-y-2">
                     <Label
                       htmlFor="projectContext"
                       className="text-xs font-medium text-muted-foreground uppercase tracking-wide"
@@ -475,7 +502,7 @@ export function StartQAAnalysisModal({
                       rows={3}
                       className="min-h-[80px]"
                     />
-                  </div>
+                  </div> */}
 
                   <div className="space-y-2">
                     <Label
@@ -484,10 +511,14 @@ export function StartQAAnalysisModal({
                     >
                       Tone (Optional)
                     </Label>
+                    <p className="text-xs text-yellow-800">
+                      The character limit is 350
+                    </p>
                     <Textarea
                       id="tone"
                       placeholder="Specify the desired tone (e.g., formal, informal, technical, conversational)..."
                       value={projectInstructions.tone}
+                      maxLength={350}
                       onChange={(e) =>
                         setProjectInstructions((prev) => ({
                           ...prev,
@@ -506,10 +537,14 @@ export function StartQAAnalysisModal({
                     >
                       How to Handle Gender (Optional)
                     </Label>
+                    <p className="text-xs text-yellow-800">
+                      The character limit is 350
+                    </p>
                     <Textarea
                       id="genderHandling"
                       placeholder="Provide guidelines for handling gender-specific language and terms..."
                       value={projectInstructions.genderHandling}
+                      maxLength={350}
                       onChange={(e) =>
                         setProjectInstructions((prev) => ({
                           ...prev,
@@ -526,12 +561,17 @@ export function StartQAAnalysisModal({
                       htmlFor="styleGuideHighlights"
                       className="text-xs font-medium text-muted-foreground uppercase tracking-wide"
                     >
-                      Style Guide Highlights (Optional)
+                      Style Guide Highlights (Optional) <br /> For best results,
+                      keep these instructions brief and to the point
                     </Label>
+                    <p className="text-xs text-yellow-800">
+                      The character limit is 500
+                    </p>
                     <Textarea
                       id="styleGuideHighlights"
                       placeholder="Key style guide points and specific requirements..."
                       value={projectInstructions.styleGuideHighlights}
+                      maxLength={500}
                       onChange={(e) =>
                         setProjectInstructions((prev) => ({
                           ...prev,
@@ -549,9 +589,13 @@ export function StartQAAnalysisModal({
                     >
                       Target Audience (Optional)
                     </Label>
+                    <p className="text-xs text-yellow-800">
+                      The character limit is 350
+                    </p>
                     <Input
                       id="audience"
                       placeholder="Target audience for the translations..."
+                      maxLength={350}
                       value={audience}
                       onChange={(e) => setAudience(e.target.value)}
                       className="min-h-[40px]"
@@ -574,7 +618,8 @@ export function StartQAAnalysisModal({
               starting ||
               loading ||
               // Disable if: no free analyses AND insufficient credits
-              (!hasFreeAnalyses && (creditBalance === null || creditBalance < 3))
+              (!hasFreeAnalyses &&
+                (creditBalance === null || creditBalance < 3))
             }
           >
             {starting ? (

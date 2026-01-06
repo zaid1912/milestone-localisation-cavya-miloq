@@ -62,7 +62,7 @@ export class ProjectsController {
   @Get()
   @ApiOperation({
     summary: 'Get all projects',
-    description: 'Retrieve all projects from all users with optional pagination',
+    description: 'Retrieve projects with optional pagination. Admins can see all projects, regular users can only see their own projects.',
   })
   @ApiQuery({
     name: 'page',
@@ -112,7 +112,7 @@ export class ProjectsController {
   @Get(':id')
   @ApiOperation({
     summary: 'Get project by ID',
-    description: 'Retrieve a specific project by its ID (accessible by all users)',
+    description: 'Retrieve a specific project by its ID. Admins can view any project, regular users can only view their own projects.',
   })
   @ApiResponse({
     status: 200,
@@ -128,7 +128,7 @@ export class ProjectsController {
   @ApiOperation({
     summary: 'Update project',
     description:
-      'Update an existing project. Project title must be unique within your own projects.',
+      'Update an existing project. Admins can update any project, regular users can only update their own projects. Project title must be unique within your own projects.',
   })
   @ApiResponse({
     status: 200,
@@ -141,7 +141,7 @@ export class ProjectsController {
     @Body() updateProjectDto: UpdateProjectDto,
     @Request() req,
   ) {
-    return this.projectsService.update(id, updateProjectDto, req.user.id);
+    return this.projectsService.update(id, updateProjectDto, req.user.id, req.user.role);
   }
 
   @Delete(':id')

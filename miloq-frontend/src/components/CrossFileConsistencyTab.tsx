@@ -53,7 +53,9 @@ export function CrossFileConsistencyTab({
   const { toast } = useToast();
 
   // State for creating new analysis
-  const [selectedFileIds, setSelectedFileIds] = useState<Set<string>>(new Set());
+  const [selectedFileIds, setSelectedFileIds] = useState<Set<string>>(
+    new Set()
+  );
   const [selectedTermListId, setSelectedTermListId] = useState<string>("");
   const [isCreating, setIsCreating] = useState(false);
 
@@ -73,11 +75,14 @@ export function CrossFileConsistencyTab({
   const [searchTerm, setSearchTerm] = useState("");
 
   // Detail panel state
-  const [selectedCheck, setSelectedCheck] = useState<CrossFileConsistencyCheck | null>(null);
+  const [selectedCheck, setSelectedCheck] =
+    useState<CrossFileConsistencyCheck | null>(null);
   const [isDetailPanelOpen, setIsDetailPanelOpen] = useState(false);
 
   // Polling state for analysis status
-  const [pollingAnalysisId, setPollingAnalysisId] = useState<string | null>(null);
+  const [pollingAnalysisId, setPollingAnalysisId] = useState<string | null>(
+    null
+  );
 
   // Get XLIFF files and term list files
   const xliffFiles = projectFiles.filter((file) => file.type === "xliff");
@@ -94,9 +99,10 @@ export function CrossFileConsistencyTab({
 
     const interval = setInterval(async () => {
       try {
-        const analysis = await consistencyAnalysisApi.getConsistencyAnalysis(
-          pollingAnalysisId
-        );
+        const analysis =
+          await consistencyAnalysisApi.getConsistencyAnalysis(
+            pollingAnalysisId
+          );
         if (analysis.status === "completed" || analysis.status === "failed") {
           setPollingAnalysisId(null);
           loadAnalyses();
@@ -104,12 +110,16 @@ export function CrossFileConsistencyTab({
             loadChecks(pollingAnalysisId);
           }
           toast({
-            title: analysis.status === "completed" ? "Analysis Complete" : "Analysis Failed",
+            title:
+              analysis.status === "completed"
+                ? "Analysis Complete"
+                : "Analysis Failed",
             description:
               analysis.status === "completed"
                 ? `Found ${analysis.totalIssuesFound} issues`
                 : "The analysis encountered an error",
-            variant: analysis.status === "completed" ? "default" : "destructive",
+            variant:
+              analysis.status === "completed" ? "default" : "destructive",
           });
         }
       } catch (error) {
@@ -130,7 +140,8 @@ export function CrossFileConsistencyTab({
   const loadAnalyses = async () => {
     setIsLoadingAnalyses(true);
     try {
-      const data = await consistencyAnalysisApi.getConsistencyAnalyses(projectId);
+      const data =
+        await consistencyAnalysisApi.getConsistencyAnalyses(projectId);
       setAnalyses(data);
       // Auto-select the most recent analysis
       if (data.length > 0 && !selectedAnalysisId) {
@@ -150,7 +161,8 @@ export function CrossFileConsistencyTab({
   const loadChecks = async (analysisId: string) => {
     setIsLoadingChecks(true);
     try {
-      const data = await consistencyAnalysisApi.getConsistencyChecks(analysisId);
+      const data =
+        await consistencyAnalysisApi.getConsistencyChecks(analysisId);
       setChecks(data);
     } catch (error) {
       toast({
@@ -167,7 +179,9 @@ export function CrossFileConsistencyTab({
     const selectedFiles = xliffFiles.filter((f) => selectedFileIds.has(f.id));
     if (selectedFiles.length === 0) return "Consistency Check";
     if (selectedFiles.length <= 2) {
-      return selectedFiles.map((f) => f.fileName.replace(/\.(xliff|xml)$/i, "")).join(" vs ");
+      return selectedFiles
+        .map((f) => f.fileName.replace(/\.(xliff|xml)$/i, ""))
+        .join(" vs ");
     }
     return `${selectedFiles.length} Files Consistency Check`;
   };
@@ -184,11 +198,14 @@ export function CrossFileConsistencyTab({
 
     setIsCreating(true);
     try {
-      const analysis = await consistencyAnalysisApi.createConsistencyAnalysis(projectId, {
-        analysisName: generateAnalysisName(),
-        selectedFileIds: Array.from(selectedFileIds),
-        termListFileId: selectedTermListId || undefined,
-      });
+      const analysis = await consistencyAnalysisApi.createConsistencyAnalysis(
+        projectId,
+        {
+          analysisName: generateAnalysisName(),
+          selectedFileIds: Array.from(selectedFileIds),
+          termListFileId: selectedTermListId || undefined,
+        }
+      );
 
       toast({
         title: "Success",
@@ -306,7 +323,10 @@ export function CrossFileConsistencyTab({
   const selectedAnalysis = analyses.find((a) => a.id === selectedAnalysisId);
 
   return (
-    <div className="space-y-6" style={{ paddingBottom: isDetailPanelOpen ? "50vh" : "0" }}>
+    <div
+      className="space-y-6"
+      style={{ paddingBottom: isDetailPanelOpen ? "50vh" : "0" }}
+    >
       {/* Create New Analysis Section */}
       <Card>
         <CardHeader>
@@ -315,13 +335,16 @@ export function CrossFileConsistencyTab({
         <CardContent className="space-y-4">
           {/* File Selection */}
           <div className="space-y-2">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-col gap-3">
               <Label>Select XLIFF Files (minimum 2)</Label>
               {xliffFiles.length > 0 && (
                 <div className="flex items-center space-x-2">
                   <Checkbox
                     id="select-all"
-                    checked={selectedFileIds.size === xliffFiles.length && xliffFiles.length > 0}
+                    checked={
+                      selectedFileIds.size === xliffFiles.length &&
+                      xliffFiles.length > 0
+                    }
                     onCheckedChange={handleSelectAll}
                   />
                   <label
@@ -335,7 +358,9 @@ export function CrossFileConsistencyTab({
             </div>
             <div className="border rounded-md p-4 space-y-2 max-h-48 overflow-y-auto">
               {xliffFiles.length === 0 ? (
-                <p className="text-sm text-muted-foreground">No XLIFF files available</p>
+                <p className="text-sm text-muted-foreground">
+                  No XLIFF files available
+                </p>
               ) : (
                 xliffFiles.map((file) => (
                   <div key={file.id} className="flex items-center space-x-2">
@@ -367,10 +392,13 @@ export function CrossFileConsistencyTab({
 
           {/* Terms List Selection */}
           <div className="space-y-2">
-            <Label htmlFor="term-list">Terms List (optional)</Label>
-            <Select value={selectedTermListId} onValueChange={setSelectedTermListId}>
+            <Label htmlFor="term-list">Term List (optional)</Label>
+            <Select
+              value={selectedTermListId}
+              onValueChange={setSelectedTermListId}
+            >
               <SelectTrigger id="term-list">
-                <SelectValue placeholder="Select a terms list" />
+                <SelectValue placeholder="Select a term list" />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value=" ">None</SelectItem>
@@ -410,14 +438,18 @@ export function CrossFileConsistencyTab({
             <Label className="text-sm font-medium mb-2 block">
               Select Analysis
             </Label>
-            <Select value={selectedAnalysisId} onValueChange={setSelectedAnalysisId}>
+            <Select
+              value={selectedAnalysisId}
+              onValueChange={setSelectedAnalysisId}
+            >
               <SelectTrigger className="w-full sm:w-[400px]">
                 <SelectValue placeholder="Select an analysis" />
               </SelectTrigger>
               <SelectContent>
                 {analyses.map((analysis) => (
                   <SelectItem key={analysis.id} value={analysis.id}>
-                    {analysis.analysisName} - {new Date(analysis.createdAt).toLocaleString()}
+                    {analysis.analysisName} -{" "}
+                    {new Date(analysis.createdAt).toLocaleString()}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -431,37 +463,53 @@ export function CrossFileConsistencyTab({
         <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
           <Card>
             <CardHeader className="pb-2">
-              <CardTitle className="text-sm font-medium">Total Issues</CardTitle>
+              <CardTitle className="text-sm font-medium">
+                Total Issues
+              </CardTitle>
             </CardHeader>
             <CardContent>
-              <div className="text-2xl font-bold">{selectedAnalysis.totalIssuesFound}</div>
+              <div className="text-2xl font-bold">
+                {selectedAnalysis.totalIssuesFound}
+              </div>
             </CardContent>
           </Card>
 
           <Card>
             <CardHeader className="pb-2">
-              <CardTitle className="text-sm font-medium">Target Inconsistencies</CardTitle>
+              <CardTitle className="text-sm font-medium">
+                Target Inconsistencies
+              </CardTitle>
             </CardHeader>
             <CardContent>
-              <div className="text-2xl font-bold">{selectedAnalysis.targetInconsistencies}</div>
+              <div className="text-2xl font-bold">
+                {selectedAnalysis.targetInconsistencies}
+              </div>
             </CardContent>
           </Card>
 
           <Card>
             <CardHeader className="pb-2">
-              <CardTitle className="text-sm font-medium">Terms List Violations</CardTitle>
+              <CardTitle className="text-sm font-medium">
+                Terms List Violations
+              </CardTitle>
             </CardHeader>
             <CardContent>
-              <div className="text-2xl font-bold">{selectedAnalysis.termListViolations}</div>
+              <div className="text-2xl font-bold">
+                {selectedAnalysis.termListViolations}
+              </div>
             </CardContent>
           </Card>
 
           <Card>
             <CardHeader className="pb-2">
-              <CardTitle className="text-sm font-medium">Source Inconsistencies</CardTitle>
+              <CardTitle className="text-sm font-medium">
+                Source Inconsistencies
+              </CardTitle>
             </CardHeader>
             <CardContent>
-              <div className="text-2xl font-bold">{selectedAnalysis.sourceInconsistencies}</div>
+              <div className="text-2xl font-bold">
+                {selectedAnalysis.sourceInconsistencies}
+              </div>
             </CardContent>
           </Card>
         </div>
@@ -491,7 +539,10 @@ export function CrossFileConsistencyTab({
               </div>
 
               {/* Check Type Filter */}
-              <Select value={selectedCheckType} onValueChange={setSelectedCheckType}>
+              <Select
+                value={selectedCheckType}
+                onValueChange={setSelectedCheckType}
+              >
                 <SelectTrigger className="w-full sm:w-[200px]">
                   <SelectValue placeholder="Check Type" />
                 </SelectTrigger>
@@ -510,7 +561,10 @@ export function CrossFileConsistencyTab({
               </Select>
 
               {/* Severity Filter */}
-              <Select value={selectedSeverity} onValueChange={setSelectedSeverity}>
+              <Select
+                value={selectedSeverity}
+                onValueChange={setSelectedSeverity}
+              >
                 <SelectTrigger className="w-full sm:w-[180px]">
                   <SelectValue placeholder="Severity" />
                 </SelectTrigger>
@@ -523,7 +577,10 @@ export function CrossFileConsistencyTab({
               </Select>
 
               {/* Status Filter */}
-              <Select value={filterType} onValueChange={(v) => setFilterType(v as FilterType)}>
+              <Select
+                value={filterType}
+                onValueChange={(v) => setFilterType(v as FilterType)}
+              >
                 <SelectTrigger className="w-full sm:w-[180px]">
                   <SelectValue placeholder="Status" />
                 </SelectTrigger>
@@ -541,8 +598,22 @@ export function CrossFileConsistencyTab({
                 <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
               </div>
             ) : filteredChecks.length === 0 ? (
-              <div className="text-center py-8 text-muted-foreground">
-                <p>No checks found</p>
+              <div className="text-center py-8">
+                {checks.length === 0 ? (
+                  <div className="flex flex-col items-center gap-2">
+                    <CheckCircle className="h-12 w-12 text-green-500" />
+                    <p className="text-lg font-medium text-green-600">
+                      No cross-file inconsistencies found
+                    </p>
+                    <p className="text-sm text-muted-foreground">
+                      All files are consistent with each other
+                    </p>
+                  </div>
+                ) : (
+                  <p className="text-muted-foreground">
+                    No checks match your current filters
+                  </p>
+                )}
               </div>
             ) : (
               <div className="rounded-md border overflow-x-auto">
@@ -564,8 +635,15 @@ export function CrossFileConsistencyTab({
                         onClick={() => handleRowClick(check)}
                       >
                         <td className="p-2">
-                          <Badge variant="outline" className="text-xs whitespace-nowrap">
-                            {checkTypeLabels[check.checkType as CrossFileCheckType]}
+                          <Badge
+                            variant="outline"
+                            className="text-xs whitespace-nowrap"
+                          >
+                            {
+                              checkTypeLabels[
+                                check.checkType as CrossFileCheckType
+                              ]
+                            }
                           </Badge>
                         </td>
                         <td className="p-2">
@@ -579,18 +657,24 @@ export function CrossFileConsistencyTab({
                           </p>
                         </td>
                         <td className="p-2">
-                          <Badge variant="secondary">{check.affectedFiles.length} files</Badge>
+                          <Badge variant="secondary">
+                            {check.affectedFiles.length} files
+                          </Badge>
                         </td>
                         <td className="p-2">
                           {check.isConfirmed ? (
                             <div className="flex items-center gap-1 text-green-600">
                               <CheckCircle className="h-4 w-4" />
-                              <span className="text-sm font-medium">Confirmed</span>
+                              <span className="text-sm font-medium">
+                                Confirmed
+                              </span>
                             </div>
                           ) : (
                             <div className="flex items-center gap-1 text-orange-600">
                               <AlertCircle className="h-4 w-4" />
-                              <span className="text-sm font-medium">Pending</span>
+                              <span className="text-sm font-medium">
+                                Pending
+                              </span>
                             </div>
                           )}
                         </td>
@@ -613,7 +697,8 @@ export function CrossFileConsistencyTab({
         <Card>
           <CardContent className="text-center py-8">
             <p className="text-muted-foreground">
-              No consistency analyses yet. Select files above and run a consistency check to get started.
+              No consistency analyses yet. Select files above and run a
+              consistency check to get started.
             </p>
           </CardContent>
         </Card>

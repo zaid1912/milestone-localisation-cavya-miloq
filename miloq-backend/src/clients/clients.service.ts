@@ -12,20 +12,31 @@ import { UpdateClientDto } from './dto/update-client.dto';
 export class ClientsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async create(createClientDto: CreateClientDto) {
+  async create(createClientDto: CreateClientDto, userId: string) {
     return this.prisma.client.create({
-      data: createClientDto,
+      data: {
+        ...createClientDto,
+        userId,
+      },
     });
   }
 
-  async findAll() {
+  async findAll(userId: string, userRole: string) {
+    // Admins can see all clients, regular users only see their own
+    const whereClause = userRole === 'admin' ? {} : { userId };
+
     return this.prisma.client.findMany({
+      where: whereClause,
       orderBy: [{ name: 'asc' }],
     });
   }
 
-  async findAllWithStats() {
+  async findAllWithStats(userId: string, userRole: string) {
+    // Admins can see all clients, regular users only see their own
+    const whereClause = userRole === 'admin' ? {} : { userId };
+
     const clients = await this.prisma.client.findMany({
+      where: whereClause,
       orderBy: [{ createdAt: 'desc' }],
     });
 
@@ -58,9 +69,12 @@ export class ClientsService {
     return clientsWithStats;
   }
 
-  async findOne(id: string) {
+  async findOne(id: string, userId: string, userRole: string) {
+    // Admins can view any client, regular users only their own
+    const whereClause = userRole === 'admin' ? { id } : { id, userId };
+
     const client = await this.prisma.client.findUnique({
-      where: { id },
+      where: whereClause,
     });
 
     if (!client) {
@@ -70,10 +84,18 @@ export class ClientsService {
     return client;
   }
 
-  async update(id: string, updateClientDto: UpdateClientDto) {
-    // First, verify the client exists
+  async update(
+    id: string,
+    updateClientDto: UpdateClientDto,
+    userId: string,
+    userRole: string,
+  ) {
+    // Admins can update any client, regular users only their own
+    const whereClause = userRole === 'admin' ? { id } : { id, userId };
+
+    // First, verify the client exists and user has access
     const existingClient = await this.prisma.client.findUnique({
-      where: { id },
+      where: whereClause,
     });
 
     if (!existingClient) {
@@ -86,10 +108,13 @@ export class ClientsService {
     });
   }
 
-  async remove(id: string) {
-    // First, verify the client exists
+  async remove(id: string, userId: string, userRole: string) {
+    // Admins can delete any client, regular users only their own
+    const whereClause = userRole === 'admin' ? { id } : { id, userId };
+
+    // First, verify the client exists and user has access
     const client = await this.prisma.client.findUnique({
-      where: { id },
+      where: whereClause,
     });
 
     if (!client) {

@@ -266,6 +266,7 @@ export class AIService {
         );
       } else if (
         mode === 'claude-sonnet' ||
+        mode === 'claude-sonnet-4.5' ||
         mode === 'claude-haiku' ||
         mode === 'claude'
       ) {
@@ -278,6 +279,7 @@ export class AIService {
         );
       } else if (
         mode === 'gemini-flash' ||
+        mode === 'gemini-3-flash-preview' ||
         mode === 'gemini-lite' ||
         mode === 'gemini'
       ) {
@@ -586,10 +588,20 @@ export class AIService {
     const calculatedBatchSize = Math.floor(
       (maxTokensPerBatch - fixedTokens) / tokensPerSegment,
     );
-    const safeBatchSize = Math.min(
+    let safeBatchSize = Math.min(
       Math.max(calculatedBatchSize, 5),
       adjustedMaxSegmentsPerBatch,
     );
+
+    // CRITICAL FIX: Reduce batch size significantly when glossary is present
+    // Glossary validation responses are much longer (~5x) than simple YES/NO
+    if (glossaryPairs.length > 0) {
+      const glossaryAdjustedSize = Math.floor(safeBatchSize * 0.6); // Reduce by 40%
+      this.logger.log(
+        `Glossary detected (${glossaryPairs.length} terms): reducing batch size from ${safeBatchSize} to ${glossaryAdjustedSize}`,
+      );
+      safeBatchSize = Math.max(glossaryAdjustedSize, 5); // Minimum 5 segments
+    }
 
     this.logger.log(
       `Token estimation: base=${basePromptTokens}, glossary=${glossaryTokens}, segment=${avgSegmentTokens}, calculated batch size=${calculatedBatchSize}, using=${safeBatchSize}`,
@@ -612,11 +624,12 @@ export class AIService {
     const prompts: string[] = [];
     for (const batch of segmentBatches) {
       // Build segments WITHOUT glossary (glossary will be added once to the prompt template)
+      // IMPORTANT: Use format that AI should mimic in response (ID: result)
       const segmentsPrompts = batch
         .map((segment) => {
-          return `segment_id: ${segment.segmentId}
-source_text: ${segment.sourceText}
-target_text: ${segment.targetText}`;
+          return `ID: ${segment.segmentId}
+Source: ${segment.sourceText}
+Target: ${segment.targetText}`;
         })
         .join('\n\n---SEGMENT_SEPARATOR---\n\n');
 
@@ -641,8 +654,19 @@ target_text: ${segment.targetText}`;
       );
 
       prompts.push(batchPrompt);
+
+      // Log first prompt with glossary for debugging
+      if (prompts.length === 1 && glossaryPairs.length > 0) {
+        this.logger.log(
+          `First prompt with ${glossaryPairs.length} glossary terms:`,
+        );
+        console.log('=== FIRST PROMPT WITH GLOSSARY ===');
+        console.log(batchPrompt.substring(0, 2000));
+        console.log('...');
+        console.log(batchPrompt.substring(batchPrompt.length - 500));
+        console.log('=== END FIRST PROMPT ===');
+      }
     }
-    console.log('prompts', prompts);
     this.logger.log(
       `buildBatchPrompts returning ${prompts.length} prompts for ${segmentBatches.length} batches`,
     );
@@ -689,6 +713,10 @@ target_text: ${segment.targetText}`;
       // Select Claude model based on mode
       if (mode === 'claude-sonnet' || mode === 'dual') {
         claudeProvider = allProviders.find((p) => p.providerKey === 'claude');
+      } else if (mode === 'claude-sonnet-4.5') {
+        claudeProvider = allProviders.find(
+          (p) => p.providerKey === 'claude-sonnet-4.5',
+        );
       } else if (mode === 'claude-haiku') {
         claudeProvider = allProviders.find(
           (p) => p.providerKey === 'claude-haiku',
@@ -702,10 +730,16 @@ target_text: ${segment.targetText}`;
 
       // Fallback to default model if no provider found
       const modelName = claudeProvider?.modelName || 'claude-sonnet-4-20250514';
-      const maxTokens = (claudeProvider?.config as any)?.maxTokens || 8000;
+      // Increase max tokens significantly for glossary-heavy responses
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion
+      const maxTokens = (claudeProvider?.config as any)?.maxTokens || 16000;
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion
       const temperature = (claudeProvider?.config as any)?.temperature || 0.1;
 
       this.logger.log(`Using Claude model: ${modelName} (mode: ${mode})`);
+      this.logger.log(
+        `Prompt length: ${prompt.length} characters, estimated ${Math.ceil(prompt.length / 3)} tokens`,
+      );
 
       const response = await this.anthropic.messages.create({
         model: modelName,
@@ -721,11 +755,26 @@ target_text: ${segment.targetText}`;
 
       const result = response.content[0];
       if (result.type === 'text') {
-        this.logger.log('Claude AI batch response received successfully');
-
-        // Track token usage with model name for accurate pricing
         const inputTokens = response.usage.input_tokens;
         const outputTokens = response.usage.output_tokens;
+
+        this.logger.log(
+          `Claude AI batch response received - Input: ${inputTokens} tokens, Output: ${outputTokens} tokens`,
+        );
+
+        // Log response preview for debugging
+        const responsePreview = result.text.substring(0, 500);
+        const responseSuffix = result.text.length > 500 ? '...' : '';
+        this.logger.log(
+          `Claude response preview: ${responsePreview}${responseSuffix}`,
+        );
+
+        // Log full response in development/debugging
+        console.log('=== FULL CLAUDE RESPONSE START ===');
+        console.log(result.text);
+        console.log('=== FULL CLAUDE RESPONSE END ===');
+
+        // Track token usage with model name for accurate pricing
         this.addTokenUsage('claude', inputTokens, outputTokens, modelName);
 
         return result.text;
@@ -754,6 +803,10 @@ target_text: ${segment.targetText}`;
       // Select Gemini model based on mode
       if (mode === 'gemini-flash' || mode === 'dual') {
         geminiProvider = allProviders.find((p) => p.providerKey === 'gemini');
+      } else if (mode === 'gemini-3-flash-preview') {
+        geminiProvider = allProviders.find(
+          (p) => p.providerKey === 'gemini-3-flash-preview',
+        );
       } else if (mode === 'gemini-lite') {
         geminiProvider = allProviders.find(
           (p) => p.providerKey === 'gemini-lite',
@@ -796,13 +849,27 @@ target_text: ${segment.targetText}`;
     segments: any[],
     providerName: string,
   ): Map<string, IndividualAIResult> {
-    console.log(`Parsing ${providerName} response...`);
+    console.log(
+      `Parsing ${providerName} response for ${segments.length} segments...`,
+    );
     const results = new Map<string, IndividualAIResult>();
     const lines = aiResponse.split('\n').filter((line) => line.trim());
 
+    console.log(`Total lines in response: ${lines.length}`);
+    let matchedLines = 0;
+    let skippedLines = 0;
+
     for (const line of lines) {
-      const match = line.match(/^(\d+|[a-zA-Z0-9_-]+):\s*(.+)$/);
+      // CRITICAL FIX: Handle both "segment_id: 12345: YES" and "12345: YES" formats
+      // Claude may prefix with "segment_id: " when it sees that in the prompt
+      let trimmedLine = line.trim();
+      if (trimmedLine.startsWith('segment_id:')) {
+        trimmedLine = trimmedLine.replace(/^segment_id:\s*/, '');
+      }
+
+      const match = trimmedLine.match(/^(\d+|[a-zA-Z0-9_-]+):\s*(.+)$/);
       if (match) {
+        matchedLines++;
         let segmentId = match[1];
         // Handle Gemini returning SEGMENT_ID_ prefix
         if (segmentId.startsWith('SEGMENT_ID_')) {
@@ -830,21 +897,47 @@ target_text: ${segment.targetText}`;
           };
         } else {
           // Fallback for unexpected format
+          console.log(
+            `[WARN] Unexpected response format for segment ${segmentId}: "${responseText.substring(0, 100)}"`,
+          );
           result = { result: 'SKIPPED' };
         }
 
         results.set(segmentId, result);
+      } else if (line.trim().length > 0) {
+        skippedLines++;
+        // Log non-matching lines for debugging
+        if (skippedLines <= 5) {
+          console.log(
+            `[WARN] Line doesn't match expected format: "${line.substring(0, 100)}"`,
+          );
+        }
       }
     }
 
+    console.log(
+      `${providerName} parsing stats: ${matchedLines} matched, ${skippedLines} skipped lines`,
+    );
+
     // Ensure all segments have results, add SKIPPED for missing ones
+    const missingSegments: string[] = [];
     segments.forEach((segment) => {
       if (!results.has(segment.segmentId)) {
         results.set(segment.segmentId, { result: 'SKIPPED' });
+        missingSegments.push(segment.segmentId);
       }
     });
 
-    console.log(`${providerName} parsed ${results.size} segment results`);
+    if (missingSegments.length > 0) {
+      console.log(
+        `[WARN] ${missingSegments.length} segments missing from AI response:`,
+        missingSegments.slice(0, 10),
+      );
+    }
+
+    console.log(
+      `${providerName} parsed ${results.size} segment results (${missingSegments.length} defaulted to SKIPPED)`,
+    );
     return results;
   }
 

@@ -20,54 +20,49 @@ export class ClientsController {
   constructor(private readonly clientsService: ClientsService) {}
 
   @Post()
-  create(@Body() createClientDto: CreateClientDto) {
-    return this.clientsService.create(createClientDto);
+  create(@Body() createClientDto: CreateClientDto, @Request() req: any) {
+    const userId = req.user.id;
+    return this.clientsService.create(createClientDto, userId);
   }
 
   @Get()
-  findAll() {
-    return this.clientsService.findAll();
+  findAll(@Request() req: any) {
+    const userId = req.user.id;
+    const userRole = req.user.role;
+    return this.clientsService.findAll(userId, userRole);
   }
 
   @Get('with-stats')
   async findAllWithStats(@Request() req: any) {
-    const user = req.user;
+    const userId = req.user.id;
+    const userRole = req.user.role;
 
-    // Check if user is admin
-    if (!user || user.role !== 'admin') {
-      return {
-        status: 403,
-        message: 'Forbidden: Admin access required',
-        timestamp: new Date().toISOString(),
-      };
-    }
-
-    return this.clientsService.findAllWithStats();
+    return this.clientsService.findAllWithStats(userId, userRole);
   }
 
   @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.clientsService.findOne(id);
+  findOne(@Param('id') id: string, @Request() req: any) {
+    const userId = req.user.id;
+    const userRole = req.user.role;
+    return this.clientsService.findOne(id, userId, userRole);
   }
 
   @Patch(':id')
-  update(@Param('id') id: string, @Body() updateClientDto: UpdateClientDto) {
-    return this.clientsService.update(id, updateClientDto);
+  update(
+    @Param('id') id: string,
+    @Body() updateClientDto: UpdateClientDto,
+    @Request() req: any,
+  ) {
+    const userId = req.user.id;
+    const userRole = req.user.role;
+    return this.clientsService.update(id, updateClientDto, userId, userRole);
   }
 
   @Delete(':id')
   async remove(@Param('id') id: string, @Request() req: any) {
-    const user = req.user;
+    const userId = req.user.id;
+    const userRole = req.user.role;
 
-    // Check if user is admin
-    if (!user || user.role !== 'admin') {
-      return {
-        status: 403,
-        message: 'Forbidden: Admin access required',
-        timestamp: new Date().toISOString(),
-      };
-    }
-
-    return this.clientsService.remove(id);
+    return this.clientsService.remove(id, userId, userRole);
   }
 }

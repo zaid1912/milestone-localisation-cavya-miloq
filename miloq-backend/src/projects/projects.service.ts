@@ -39,8 +39,8 @@ export class ProjectsService {
   }
 
   async findAll(userId: string, userRole: string, page?: number, limit?: number) {
-    // Everyone can see all projects now
-    const whereClause = {};
+    // Admins can see all projects, regular users only see their own
+    const whereClause = userRole === 'admin' ? {} : { userId };
 
     // If no pagination parameters, return all projects (backward compatibility)
     if (!page || !limit) {
@@ -120,8 +120,8 @@ export class ProjectsService {
   }
 
   async findOne(id: string, userId: string, userRole: string) {
-    // Everyone can view any project now
-    const whereClause = { id };
+    // Admins can view any project, regular users only their own
+    const whereClause = userRole === 'admin' ? { id } : { id, userId };
 
     const project = await this.prisma.project.findFirst({
       where: whereClause,
@@ -154,14 +154,16 @@ export class ProjectsService {
     return project;
   }
 
-  async update(id: string, updateProjectDto: UpdateProjectDto, userId: string) {
-    // Everyone can edit any project now
+  async update(id: string, updateProjectDto: UpdateProjectDto, userId: string, userRole?: string) {
+    // Admins can edit any project, regular users only their own
+    const whereClause = userRole === 'admin' ? { id } : { id, userId };
+
     const project = await this.prisma.project.findFirst({
-      where: { id },
+      where: whereClause,
     });
 
     if (!project) {
-      throw new NotFoundException('Project not found');
+      throw new NotFoundException('Project not found or access denied');
     }
 
     // Check if title is being updated and if it conflicts with any existing project

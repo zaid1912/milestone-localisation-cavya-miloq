@@ -18,6 +18,7 @@ interface FileUploadProps {
   description?: string;
   fileType?: "xliff" | "csv" | "any";
   multiple?: boolean; // Allow multiple file selection
+  infoText?: string; // Informational text displayed above Choose File button
 }
 
 export function FileUpload({
@@ -33,6 +34,7 @@ export function FileUpload({
   description = "Drag and drop your file here, or click to browse",
   fileType = "any",
   multiple = false,
+  infoText,
 }: FileUploadProps) {
   const [isDragOver, setIsDragOver] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -58,7 +60,9 @@ export function FileUpload({
           : fileType === "csv"
             ? "CSV, XLSX, or XLS"
             : "supported";
-      setError(`File ${file.name} is not supported. Please upload ${fileTypeText} files.`);
+      setError(
+        `File ${file.name} is not supported. Please upload ${fileTypeText} files.`
+      );
       return false;
     }
 
@@ -70,7 +74,7 @@ export function FileUpload({
 
     if (multiple && Array.isArray(files)) {
       // Validate all files
-      const validFiles = files.filter(file => validateFile(file));
+      const validFiles = files.filter((file) => validateFile(file));
       if (validFiles.length > 0) {
         onFileSelect(validFiles);
       }
@@ -125,7 +129,11 @@ export function FileUpload({
     return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + " " + sizes[i];
   };
 
-  const files = selectedFile ? (Array.isArray(selectedFile) ? selectedFile : [selectedFile]) : [];
+  const files = selectedFile
+    ? Array.isArray(selectedFile)
+      ? selectedFile
+      : [selectedFile]
+    : [];
   const hasFiles = files.length > 0;
 
   return (
@@ -135,9 +143,7 @@ export function FileUpload({
           "border-2 border-dashed transition-colors",
           isDragOver && "border-primary bg-primary/5",
           error && "border-destructive",
-          hasFiles &&
-            !error &&
-            "border-green-500 bg-green-50 dark:bg-green-950",
+          hasFiles && !error && "border-green-500 bg-green-50 dark:bg-green-950"
         )}
         onDrop={handleDrop}
         onDragOver={handleDragOver}
@@ -151,6 +157,11 @@ export function FileUpload({
                 {title}
               </h3>
               <p className="text-muted-foreground mb-4">{description}</p>
+              {infoText && (
+                <p className="text-sm text-primary mb-3 font-bold">
+                  {infoText}
+                </p>
+              )}
               <Button
                 type="button"
                 variant="outline"
@@ -158,10 +169,10 @@ export function FileUpload({
                 disabled={isUploading}
               >
                 <Upload className="mr-2 h-4 w-4" />
-                Choose File{multiple ? 's' : ''}
+                Choose File{multiple ? "s" : ""}
               </Button>
               <p className="text-xs text-muted-foreground mt-2">
-                Maximum file size: {maxSize}MB{multiple ? ' each' : ''}
+                Maximum file size: {maxSize}MB{multiple ? " each" : ""}
               </p>
             </div>
           ) : (
@@ -171,9 +182,7 @@ export function FileUpload({
                   <div className="flex items-center gap-3">
                     <FileText className="h-8 w-8 text-primary" />
                     <div>
-                      <p className="font-medium text-foreground">
-                        {file.name}
-                      </p>
+                      <p className="font-medium text-foreground">{file.name}</p>
                       <p className="text-sm text-muted-foreground">
                         {formatFileSize(file.size)}
                       </p>
@@ -208,7 +217,8 @@ export function FileUpload({
                 <div className="flex items-center gap-2 text-green-600 dark:text-green-400">
                   <CheckCircle2 className="h-4 w-4" />
                   <span className="text-sm">
-                    {files.length} file{files.length > 1 ? 's' : ''} ready for upload
+                    {files.length} file{files.length > 1 ? "s" : ""} ready for
+                    upload
                   </span>
                 </div>
               )}

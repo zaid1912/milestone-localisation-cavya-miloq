@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import clsx from "clsx";
+import { Languages } from "lucide-react";
 
 const ToolOption = ({
   icon,
@@ -22,7 +23,7 @@ const ToolOption = ({
   return (
     <div
       onClick={onClick}
-      className="relative mb-5 cursor-pointer overflow-hidden rounded-2xl border-2 border-transparent bg-white p-6 shadow-md transition-all duration-300 hover:-translate-y-2 hover:border-[#F37A7E] hover:shadow-xl"
+      className="relative mb-3 cursor-pointer overflow-hidden rounded-2xl border-2 border-transparent bg-white p-5 shadow-md transition-all duration-300 hover:-translate-y-2 hover:border-[#F37A7E] hover:shadow-xl"
     >
       <div className="absolute left-0 top-0 h-full w-full -translate-x-full bg-gradient-to-r from-transparent via-[#f37a7e1a] to-transparent transition-all duration-500 hover:translate-x-full"></div>
 
@@ -33,7 +34,7 @@ const ToolOption = ({
             iconBg
           )}
         >
-          {icon}
+          {icon === "Languages" ? <Languages size={32} /> : icon}
         </div>
         <div className="mt-4 md:mt-0 md:text-left">
           <h3 className="text-xl font-semibold">{title}</h3>
@@ -71,7 +72,7 @@ export default function Welcome() {
   const router = useRouter();
 
   return (
-    <main className="flex flex-col items-center justify-center overflow-y-hidden py-0 px-0 lg:py-6">
+    <main className="flex flex-col items-center overflow-y-hidden py-0 px-0 lg:py-2">
       <div className="flex flex-col items-center text-center">
         <div className="mx-auto flex max-w-3xl flex-col items-center text-center">
           <Image
@@ -79,7 +80,7 @@ export default function Welcome() {
             alt="Company Logo"
             width={180}
             height={60}
-            className="mb-4 hidden md:block"
+            className="mb-1 hidden md:block"
           />
           <p className="max-w-sm text-base font-medium">
             Professional AI translation tools that save hours of preparation
@@ -87,12 +88,19 @@ export default function Welcome() {
           </p>
         </div>
 
-        <div className="mx-auto mt-6 md:mt-12 max-w-2xl">
-          <h2 className="text-center text-lg md:text-2xl font-semibold mb-3 md:mb-6">
+        <div className="mt-2 max-w-2xl">
+          <h2 className="text-center text-lg md:text-2xl font-semibold mb-2 md:mb-4">
             Choose your tool to get started
           </h2>
 
           <div className="max-w-xl mx-auto px-2.5 lg:px-0">
+            <ToolOption
+              icon="Languages"
+              title="CavyaQA"
+              summary="Rule based + AI quality assurance to catch linguists + stylistic errors. Get the best of both worlds: all the traditional checks + linguistic checks by AI."
+              iconBg="bg-gradient-to-br from-[#32746D] to-[#2D6B63]"
+              onClick={() => router.push("/miloq")}
+            />
             <ToolOption
               icon="📚"
               title="Glossary Generator"
@@ -116,17 +124,9 @@ export default function Welcome() {
               iconBg="bg-gradient-to-br from-[#6366F1] to-[#8B5CF6]"
               onClick={() => router.push("/analyser")}
             />
-
-            <ToolOption
-              icon="🌐"
-              title="Miloq QA"
-              summary="Automated translation quality assurance to catch errors and ensure consistency across all your translations"
-              iconBg="bg-gradient-to-br from-[#32746D] to-[#2D6B63]"
-              onClick={() => router.push("/miloq")}
-            />
           </div>
 
-          <div className="mt-4 md:mt-8 rounded-xl border-l-4 border-[#F9C22E] bg-[#f9c22e1a] p-6 text-sm text-[#666]">
+          <div className="mt-3 md:mt-5 rounded-xl border-l-4 border-[#F9C22E] bg-[#f9c22e1a] p-4 text-sm text-[#666]">
             <p>
               <span className="font-semibold text-[#F37A7E]">
                 Secure & Private:

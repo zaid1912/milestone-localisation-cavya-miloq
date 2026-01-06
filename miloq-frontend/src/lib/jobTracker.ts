@@ -133,10 +133,10 @@ class JobTracker {
 
     // Show initial toast
     const toastId = toast(
-      "Processing started. This may take a while. You can leave this page.",
+      "QA Analysis started. Processing segments...",
       {
-        duration: 5000,
-        dismissible: true,
+        duration: Infinity, // Don't auto-dismiss until job completes
+        dismissible: false, // Prevent manual dismissal during processing
       }
     );
 
@@ -267,14 +267,14 @@ class JobTracker {
     if (data.status === "pending") {
       toast("Job starting...", {
         id: job.toastId,
-        duration: 5000,
-        dismissible: true,
+        duration: Infinity,
+        dismissible: false,
       });
     } else if (data.status === "in-progress") {
-      toast(`Processing: ${data.progress}% complete`, {
+      toast(`Processing segments: ${data.progress}% complete`, {
         id: job.toastId,
-        duration: 5000,
-        dismissible: true,
+        duration: Infinity,
+        dismissible: false,
       });
 
       // Notify Cavya that credits were deducted via localStorage
