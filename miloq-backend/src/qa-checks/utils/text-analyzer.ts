@@ -7,9 +7,19 @@ export class TextAnalyzer {
    * Extract all tags from text (XLIFF tags, HTML tags, etc.)
    * Matches patterns like <tag>, </tag>, <tag attr="value"/>
    */
-  static extractTags(text: string): Array<{ tag: string; position: number; isClosing: boolean; isSelfClosing: boolean }> {
+  static extractTags(text: string): Array<{
+    tag: string;
+    position: number;
+    isClosing: boolean;
+    isSelfClosing: boolean;
+  }> {
     const tagRegex = /<\/?([a-zA-Z0-9_-]+)([^>]*)>/g;
-    const tags: Array<{ tag: string; position: number; isClosing: boolean; isSelfClosing: boolean }> = [];
+    const tags: Array<{
+      tag: string;
+      position: number;
+      isClosing: boolean;
+      isSelfClosing: boolean;
+    }> = [];
     let match;
 
     while ((match = tagRegex.exec(text)) !== null) {
@@ -31,7 +41,9 @@ export class TextAnalyzer {
   /**
    * Extract numbers from text (integers and decimals)
    */
-  static extractNumbers(text: string): Array<{ value: string; position: number }> {
+  static extractNumbers(
+    text: string,
+  ): Array<{ value: string; position: number }> {
     // Match numbers including decimals, thousands separators, and negative numbers
     const numberRegex = /-?\d+(?:[.,]\d+)*(?:[.,]\d+)?/g;
     const numbers: Array<{ value: string; position: number }> = [];
@@ -50,7 +62,9 @@ export class TextAnalyzer {
   /**
    * Extract dates from text (various formats)
    */
-  static extractDates(text: string): Array<{ value: string; position: number }> {
+  static extractDates(
+    text: string,
+  ): Array<{ value: string; position: number }> {
     const datePatterns = [
       // ISO format: 2024-01-15
       /\b\d{4}-\d{2}-\d{2}\b/g,
@@ -81,7 +95,9 @@ export class TextAnalyzer {
    * Extract alphanumeric codes (e.g., ABC-123, REF123456, R4013, 4013R)
    * Matches any combination of letters and numbers that contains BOTH letters and numbers
    */
-  static extractAlphanumericCodes(text: string): Array<{ value: string; position: number }> {
+  static extractAlphanumericCodes(
+    text: string,
+  ): Array<{ value: string; position: number }> {
     // Match alphanumeric patterns that contain both letters and numbers
     // Examples: R4013, ABC-123, REF123, A1B2C3, 4013R, Model123, SKU-456
     // Patterns matched:
@@ -89,7 +105,8 @@ export class TextAnalyzer {
     // 2. Numbers followed by letters: 4013R, 123ABC
     // 3. Mixed: A1B2C3, Model-123
     // Using word boundaries to avoid matching parts of words
-    const codeRegex = /\b[A-Za-z]+[-_]?[0-9]+[A-Za-z0-9]*\b|\b[0-9]+[-_]?[A-Za-z]+[A-Za-z0-9]*\b|\b[A-Za-z0-9]*[A-Za-z][0-9][A-Za-z0-9]*\b/g;
+    const codeRegex =
+      /\b[A-Za-z]+[-_]?[0-9]+[A-Za-z0-9]*\b|\b[0-9]+[-_]?[A-Za-z]+[A-Za-z0-9]*\b|\b[A-Za-z0-9]*[A-Za-z][0-9][A-Za-z0-9]*\b/g;
     const codes: Array<{ value: string; position: number }> = [];
     let match;
 
@@ -126,7 +143,9 @@ export class TextAnalyzer {
   /**
    * Extract email addresses
    */
-  static extractEmails(text: string): Array<{ value: string; position: number }> {
+  static extractEmails(
+    text: string,
+  ): Array<{ value: string; position: number }> {
     const emailRegex = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b/g;
     const emails: Array<{ value: string; position: number }> = [];
     let match;
@@ -163,7 +182,9 @@ export class TextAnalyzer {
   /**
    * Extract phone numbers (various formats)
    */
-  static extractPhoneNumbers(text: string): Array<{ value: string; position: number }> {
+  static extractPhoneNumbers(
+    text: string,
+  ): Array<{ value: string; position: number }> {
     const phonePatterns = [
       // International format: +1-234-567-8900, +1 (234) 567-8900
       /\+\d{1,3}[-.\s]?\(?\d{1,4}\)?[-.\s]?\d{1,4}[-.\s]?\d{1,9}/g,
@@ -173,7 +194,11 @@ export class TextAnalyzer {
       /\b0\d{1,4}[-.\s]?\d{3,4}[-.\s]?\d{3,4}\b/g,
     ];
 
-    const phones: Array<{ value: string; position: number; endPosition: number }> = [];
+    const phones: Array<{
+      value: string;
+      position: number;
+      endPosition: number;
+    }> = [];
 
     for (const pattern of phonePatterns) {
       let match;
@@ -184,9 +209,10 @@ export class TextAnalyzer {
         // Check if this match overlaps with any existing match
         const overlaps = phones.some(
           (existing) =>
-            (startPos >= existing.position && startPos < existing.endPosition) ||
+            (startPos >= existing.position &&
+              startPos < existing.endPosition) ||
             (endPos > existing.position && endPos <= existing.endPosition) ||
-            (startPos <= existing.position && endPos >= existing.endPosition)
+            (startPos <= existing.position && endPos >= existing.endPosition),
         );
 
         if (!overlaps) {
@@ -208,7 +234,9 @@ export class TextAnalyzer {
   /**
    * Find line breaks and excessive line breaks
    */
-  static findLineBreaks(text: string): Array<{ position: number; count: number }> {
+  static findLineBreaks(
+    text: string,
+  ): Array<{ position: number; count: number }> {
     const lineBreaks: Array<{ position: number; count: number }> = [];
     const lineBreakRegex = /\n{2,}/g;
     let match;
@@ -245,7 +273,8 @@ export class TextAnalyzer {
     const nbspaces: Array<{ position: number }> = [];
 
     for (let i = 0; i < text.length; i++) {
-      if (text.charCodeAt(i) === 160) { // Non-breaking space
+      if (text.charCodeAt(i) === 160) {
+        // Non-breaking space
         nbspaces.push({ position: i });
       }
     }
@@ -259,7 +288,7 @@ export class TextAnalyzer {
   static extractCustomPattern(
     text: string,
     pattern: string,
-    flags: string = 'g'
+    flags: string = 'g',
   ): Array<{ value: string; position: number }> {
     try {
       const regex = new RegExp(pattern, flags);
@@ -287,13 +316,16 @@ export class TextAnalyzer {
   static findProhibitedTerms(
     text: string,
     prohibitedTerms: string[],
-    caseSensitive: boolean = false
+    caseSensitive: boolean = false,
   ): Array<{ term: string; position: number }> {
     const found: Array<{ term: string; position: number }> = [];
 
     for (const term of prohibitedTerms) {
       const flags = caseSensitive ? 'g' : 'gi';
-      const regex = new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), flags);
+      const regex = new RegExp(
+        term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
+        flags,
+      );
       let match;
 
       while ((match = regex.exec(text)) !== null) {
@@ -314,7 +346,10 @@ export class TextAnalyzer {
    * Returns true if the apostrophe is surrounded by word characters (letters/digits),
    * indicating it's part of a contraction and should not be treated as a quote.
    */
-  private static isApostropheInContraction(text: string, position: number): boolean {
+  private static isApostropheInContraction(
+    text: string,
+    position: number,
+  ): boolean {
     // Check if we have characters before and after the apostrophe
     const hasCharBefore = position > 0;
     const hasCharAfter = position < text.length - 1;
@@ -339,7 +374,9 @@ export class TextAnalyzer {
   /**
    * Find brackets and quotes
    */
-  static extractBracketsAndQuotes(text: string): Array<{ char: string; position: number; type: 'opening' | 'closing' }> {
+  static extractBracketsAndQuotes(
+    text: string,
+  ): Array<{ char: string; position: number; type: 'opening' | 'closing' }> {
     const brackets = [
       { open: '(', close: ')' },
       { open: '[', close: ']' },
@@ -354,13 +391,17 @@ export class TextAnalyzer {
 
     // Define apostrophe-like characters that can appear in contractions
     const apostropheLikeChars = new Set([
-      "'",      // U+0027 - Straight apostrophe
+      "'", // U+0027 - Straight apostrophe
       '\u2019', // U+2019 - Right single quotation mark (commonly used as apostrophe)
       '\u02BC', // U+02BC - Modifier letter apostrophe
       '\u2032', // U+2032 - Prime (sometimes used as apostrophe)
     ]);
 
-    const items: Array<{ char: string; position: number; type: 'opening' | 'closing' }> = [];
+    const items: Array<{
+      char: string;
+      position: number;
+      type: 'opening' | 'closing';
+    }> = [];
 
     for (const bracket of brackets) {
       // Handle symmetric quotes (same opening and closing)
@@ -370,7 +411,8 @@ export class TextAnalyzer {
           if (text[i] === bracket.open) {
             // Check if this is an apostrophe-like character in a contraction
             const isApostrophe = apostropheLikeChars.has(text[i]);
-            const isContraction = isApostrophe && this.isApostropheInContraction(text, i);
+            const isContraction =
+              isApostrophe && this.isApostropheInContraction(text, i);
 
             // Skip apostrophes that are part of contractions
             if (isContraction) {
@@ -392,7 +434,10 @@ export class TextAnalyzer {
             items.push({ char: bracket.open, position: i, type: 'opening' });
           } else if (text[i] === bracket.close) {
             // Special handling for right single quote (U+2019) which can be an apostrophe
-            if (text[i] === '\u2019' && this.isApostropheInContraction(text, i)) {
+            if (
+              text[i] === '\u2019' &&
+              this.isApostropheInContraction(text, i)
+            ) {
               continue; // Skip if it's part of a contraction
             }
             items.push({ char: bracket.close, position: i, type: 'closing' });
@@ -407,7 +452,9 @@ export class TextAnalyzer {
   /**
    * Check for repeated words
    */
-  static findRepeatedWords(text: string): Array<{ word: string; position: number }> {
+  static findRepeatedWords(
+    text: string,
+  ): Array<{ word: string; position: number }> {
     const words = text.split(/\s+/);
     const repeated: Array<{ word: string; position: number }> = [];
     let currentPos = 0;
@@ -466,10 +513,10 @@ export class TextAnalyzer {
     // Greek: 0x0370-0x03FF
     // Armenian: 0x0530-0x058F
     if (
-      (code >= 0x0041 && code <= 0x024F) || // Latin
-      (code >= 0x0400 && code <= 0x04FF) || // Cyrillic
-      (code >= 0x0370 && code <= 0x03FF) || // Greek
-      (code >= 0x0530 && code <= 0x058F)    // Armenian
+      (code >= 0x0041 && code <= 0x024f) || // Latin
+      (code >= 0x0400 && code <= 0x04ff) || // Cyrillic
+      (code >= 0x0370 && code <= 0x03ff) || // Greek
+      (code >= 0x0530 && code <= 0x058f) // Armenian
     ) {
       return true;
     }
@@ -497,7 +544,9 @@ export class TextAnalyzer {
   /**
    * Find extra spaces (multiple consecutive spaces)
    */
-  static findExtraSpaces(text: string): Array<{ position: number; count: number }> {
+  static findExtraSpaces(
+    text: string,
+  ): Array<{ position: number; count: number }> {
     const extraSpaces: Array<{ position: number; count: number }> = [];
     const spaceRegex = /\s{2,}/g;
     let match;
@@ -515,7 +564,9 @@ export class TextAnalyzer {
   /**
    * Find spaces before punctuation
    */
-  static findSpacesBeforePunctuation(text: string): Array<{ punctuation: string; position: number }> {
+  static findSpacesBeforePunctuation(
+    text: string,
+  ): Array<{ punctuation: string; position: number }> {
     const issues: Array<{ punctuation: string; position: number }> = [];
     const pattern = /\s+([.,!?;:])/g;
     let match;
@@ -547,7 +598,9 @@ export class TextAnalyzer {
   /**
    * Find duplicate punctuation (e.g., "..", "!!")
    */
-  static findDuplicatePunctuation(text: string): Array<{ punctuation: string; position: number }> {
+  static findDuplicatePunctuation(
+    text: string,
+  ): Array<{ punctuation: string; position: number }> {
     const issues: Array<{ punctuation: string; position: number }> = [];
     const pattern = /([.,!?;:])\1+/g;
     let match;
@@ -565,7 +618,9 @@ export class TextAnalyzer {
   /**
    * Find consecutive dashes (e.g., "--", "---")
    */
-  static findConsecutiveDashes(text: string): Array<{ position: number; count: number }> {
+  static findConsecutiveDashes(
+    text: string,
+  ): Array<{ position: number; count: number }> {
     const consecutiveDashes: Array<{ position: number; count: number }> = [];
     const dashRegex = /-{2,}/g;
     let match: RegExpExecArray | null;
@@ -585,30 +640,30 @@ export class TextAnalyzer {
    * En-dash: – (U+2013)
    * Em-dash: — (U+2014)
    */
-  static findSpecialDashes(text: string): Array<{ position: number; dashType: string; character: string }> {
-    const specialDashes: Array<{ position: number; dashType: string; character: string }> = [];
+  // static findSpecialDashes(text: string): Array<{ position: number; dashType: string; character: string }> {
+  //   const specialDashes: Array<{ position: number; dashType: string; character: string }> = [];
 
-    for (let i = 0; i < text.length; i++) {
-      const char = text[i];
-      const charCode = text.charCodeAt(i);
+  //   for (let i = 0; i < text.length; i++) {
+  //     const char = text[i];
+  //     const charCode = text.charCodeAt(i);
 
-      if (charCode === 0x2013) {
-        // En-dash (–)
-        specialDashes.push({
-          position: i,
-          dashType: 'en-dash',
-          character: char,
-        });
-      } else if (charCode === 0x2014) {
-        // Em-dash (—)
-        specialDashes.push({
-          position: i,
-          dashType: 'em-dash',
-          character: char,
-        });
-      }
-    }
+  //     if (charCode === 0x2013) {
+  //       // En-dash (–)
+  //       specialDashes.push({
+  //         position: i,
+  //         dashType: 'en-dash',
+  //         character: char,
+  //       });
+  //     } else if (charCode === 0x2014) {
+  //       // Em-dash (—)
+  //       specialDashes.push({
+  //         position: i,
+  //         dashType: 'em-dash',
+  //         character: char,
+  //       });
+  //     }
+  //   }
 
-    return specialDashes;
-  }
+  //   return specialDashes;
+  // }
 }

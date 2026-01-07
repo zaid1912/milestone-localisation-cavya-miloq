@@ -276,21 +276,19 @@ class JobTracker {
         duration: Infinity,
         dismissible: false,
       });
-
-      // Notify Cavya that credits were deducted via localStorage
-      // Credits are deducted when job moves to "in-progress" status
-      if (data.progress === 5) {
-        // Only notify once at the start (progress = 5%)
-        console.log('[JobTracker] Job started, notifying Cavya about credit update');
-
-        // Use localStorage to communicate with Cavya
-        // This works across separate JS contexts (Vite app + Next.js app)
-        localStorage.setItem('miloq-credits-updated', Date.now().toString());
-
-        // Also dispatch regular event (fallback)
-        window.dispatchEvent(new CustomEvent('miloq-credits-updated'));
-      }
     } else if (data.status === "completed") {
+      // Notify Cavya that credits were deducted via localStorage
+      // Credits are deducted AFTER successful completion (not at the start)
+      console.log('[JobTracker] Job completed, notifying Cavya about credit update');
+
+      // Use localStorage to communicate with Cavya
+      // This works across separate JS contexts (Vite app + Next.js app)
+      localStorage.setItem('miloq-credits-updated', Date.now().toString());
+
+      // Also dispatch regular event (fallback)
+      window.dispatchEvent(new CustomEvent('miloq-credits-updated'));
+
+      // Continue with completion handling
       // Dismiss the progress toast and show success
       if (job.toastId) {
         toast.dismiss(job.toastId);
@@ -312,10 +310,8 @@ class JobTracker {
         new CustomEvent("job-completed", { detail: { jobId, success: true } })
       );
 
-      // Trigger page refresh if we're on the project page
-      if (window.location.pathname.includes(`/projects/${job.projectId}`)) {
-        window.location.reload();
-      }
+      // Don't reload the page - let the event handlers update the data
+      // The handleJobCompleted in ProjectDetail.tsx will handle updates and set active tab
     } else if (data.status === "failed") {
       // Dismiss the progress toast and show error
       if (job.toastId) {

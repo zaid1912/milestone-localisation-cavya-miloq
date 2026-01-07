@@ -545,6 +545,30 @@ export type QACheckStatus =
   | "ignored"
   | "false_positive";
 
+export type CheckTag =
+  | "critical"
+  | "recommended"
+  | "formatting"
+  | "consistency"
+  | "optional"
+  | "technical";
+
+export interface CheckMetadata {
+  checkType: string;
+  category: CheckCategory;
+  displayName: string;
+  description: string;
+  tags: CheckTag[];
+  severity: Severity;
+  defaultEnabled: boolean;
+}
+
+export interface CheckMetadataResponse {
+  checks: CheckMetadata[];
+  categories: CheckCategory[];
+  tags: string[];
+}
+
 export interface CheckComment {
   id: string;
   checkId: string;
@@ -687,9 +711,7 @@ export const qaAnalysisApi = {
     return response.data;
   },
 
-  exportConsolidatedReport: async (
-    qaAnalysisId: string
-  ): Promise<Blob> => {
+  exportConsolidatedReport: async (qaAnalysisId: string): Promise<Blob> => {
     const response = await api.get(
       `/qa-analysis/${qaAnalysisId}/export/consolidated-report`,
       {
@@ -1015,14 +1037,22 @@ export const qaChecksApi = {
     return response.data;
   },
 
+  // Get QA check metadata
+  getCheckMetadata: async (): Promise<CheckMetadataResponse> => {
+    const response =
+      await api.get<CheckMetadataResponse>(`/qa-checks/metadata`);
+    return response.data;
+  },
+
   // Re-run QA checks
   rerunChecks: async (
     qaAnalysisId: string,
-    categories?: string[]
+    categories?: string[],
+    checkTypes?: string[]
   ): Promise<{ message: string }> => {
     const response = await api.post<{ message: string }>(
       `/qa-checks/qa-analysis/${qaAnalysisId}/rerun`,
-      { categories }
+      { categories, checkTypes }
     );
     return response.data;
   },
@@ -1247,12 +1277,16 @@ export const consistencyAnalysisApi = {
 
 // Credits API
 export const creditsApi = {
-  getUserCredits: async (userId: string): Promise<{ credits: number; userId: string }> => {
+  getUserCredits: async (
+    userId: string
+  ): Promise<{ credits: number; userId: string }> => {
     const response = await api.get(`/credits/${userId}`);
     return response.data;
   },
 
-  getUserCreditsInfo: async (userId: string): Promise<{
+  getUserCreditsInfo: async (
+    userId: string
+  ): Promise<{
     userId: string;
     credits: number;
     remaining_free_analyses: number;

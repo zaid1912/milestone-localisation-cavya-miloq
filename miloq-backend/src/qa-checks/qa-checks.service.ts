@@ -19,6 +19,12 @@ import { TranslationMemoryChecker } from './checkers/translation-memory-checker'
 import { SupabaseService } from '../supabase/supabase.service';
 import { FileValidationService } from '../files/file-validation.service';
 import { HunspellService } from './services/hunspell.service';
+import {
+  CHECK_METADATA,
+  getAllCategories,
+  getAllTags,
+  getCheckTypesForCategory,
+} from './metadata/check-metadata';
 
 @Injectable()
 export class QAChecksService {
@@ -30,12 +36,24 @@ export class QAChecksService {
   ) {}
 
   /**
+   * Get metadata for all available QA checks
+   */
+  async getCheckMetadata() {
+    return {
+      checks: CHECK_METADATA,
+      categories: getAllCategories(),
+      tags: getAllTags(),
+    };
+  }
+
+  /**
    * Run all QA checks for a given QA analysis
    */
   async runQAChecks(
     qaAnalysisId: string,
     progressCallback?: (progress: number) => Promise<void>,
     selectedCategories?: CheckCategory[],
+    selectedCheckTypes?: string[],
   ): Promise<void> {
     console.log(`Starting QA checks for analysis ${qaAnalysisId}`);
 
@@ -72,17 +90,55 @@ export class QAChecksService {
 
     console.log(`Found ${segments.length} segments to check`);
 
+    // Determine which categories and check types to run
+    // If specific check types are provided, derive categories from them
+    let categoriesToRun: CheckCategory[] | undefined;
+    let checkTypesToRun: Set<string> | undefined;
+
+    if (selectedCheckTypes && selectedCheckTypes.length > 0) {
+      // Build set of check types for fast lookup
+      checkTypesToRun = new Set(selectedCheckTypes);
+
+      // Derive categories from the selected check types
+      const categoriesSet = new Set<CheckCategory>();
+      selectedCheckTypes.forEach((checkType) => {
+        const metadata = CHECK_METADATA.find((m) => m.checkType === checkType);
+        if (metadata) {
+          categoriesSet.add(metadata.category);
+        }
+      });
+      categoriesToRun = Array.from(categoriesSet);
+
+      console.log(
+        `Running specific check types: ${selectedCheckTypes.join(', ')}`,
+      );
+      console.log(`Derived categories: ${categoriesToRun.join(', ')}`);
+    } else if (selectedCategories && selectedCategories.length > 0) {
+      categoriesToRun = selectedCategories;
+      console.log(`Running categories: ${categoriesToRun.join(', ')}`);
+    } else {
+      console.log('Running all checks');
+    }
+
     // Delete existing checks for this QA analysis (in case of re-run)
-    // Delete existing checks for selected categories (or all if none specified)
-    if (selectedCategories && selectedCategories.length > 0) {
+    if (checkTypesToRun) {
+      // Delete only specific check types
       await this.prisma.qACheck.deleteMany({
         where: {
           qaAnalysisId,
-          checkCategory: { in: selectedCategories },
+          checkType: { in: Array.from(checkTypesToRun) },
+        },
+      });
+    } else if (categoriesToRun && categoriesToRun.length > 0) {
+      // Delete only specific categories
+      await this.prisma.qACheck.deleteMany({
+        where: {
+          qaAnalysisId,
+          checkCategory: { in: categoriesToRun },
         },
       });
     } else {
-      // Delete all checks if no specific categories selected
+      // Delete all checks
       await this.prisma.qACheck.deleteMany({
         where: { qaAnalysisId },
       });
@@ -90,7 +146,7 @@ export class QAChecksService {
 
     // Helper function to determine if category should run
     const shouldRunCategory = (category: CheckCategory): boolean => {
-      return !selectedCategories || selectedCategories.includes(category);
+      return !categoriesToRun || categoriesToRun.includes(category);
     };
 
     // Build checkers array dynamically based on selected categories
@@ -132,39 +188,69 @@ export class QAChecksService {
     ) {
       try {
         console.log(
-          `Downloading term list file: ${qaAnalysis.termListFile.fileName}`,
+          `[QAChecks] Term list file detected: ${qaAnalysis.termListFile.fileName}`,
         );
+        console.log(`[QAChecks] File URL: ${qaAnalysis.termListFile.fileUrl}`);
 
         // Download as Buffer for Excel files
+        console.log('[QAChecks] Downloading term list file...');
         const termListBuffer = await this.supabaseService.downloadFileAsBuffer(
           qaAnalysis.termListFile.fileUrl,
         );
+        console.log(
+          `[QAChecks] Downloaded file, size: ${termListBuffer.length} bytes`,
+        );
 
         // Convert XLSX to CSV
+        console.log('[QAChecks] Validating and converting XLSX to CSV...');
         const xlsxValidation =
           this.fileValidationService.validateXLSXContent(termListBuffer);
 
         if (!xlsxValidation.isValid || !xlsxValidation.csvContent) {
-          console.error('Failed to parse XLSX file:', xlsxValidation.errors);
+          console.error(
+            '[QAChecks] Failed to parse XLSX file:',
+            xlsxValidation.errors,
+          );
           throw new Error('Invalid XLSX file');
         }
 
+        console.log(
+          `[QAChecks] XLSX converted to CSV successfully, CSV length: ${xlsxValidation.csvContent.length}`,
+        );
+
         // Parse CSV content to get term pairs
+        console.log('[QAChecks] Parsing CSV content to extract term pairs...');
         const termList = this.fileValidationService.parseTermListToJSON(
           xlsxValidation.csvContent,
         );
 
         if (termList && termList.length > 0) {
-          console.log(`Parsed ${termList.length} terms from term list`);
+          console.log(
+            `[QAChecks] ✓ Successfully parsed ${termList.length} terms from term list`,
+          );
+          console.log('[QAChecks] Creating TerminologyChecker...');
           const terminologyChecker = new TerminologyChecker(termList);
           checkersToRun.push(terminologyChecker);
+          console.log('[QAChecks] ✓ TerminologyChecker added to checkers list');
         } else {
-          console.log('Term list is empty or could not be parsed');
+          console.warn(
+            '[QAChecks] ⚠️ Term list is empty or could not be parsed - no terms extracted',
+          );
         }
       } catch (error) {
-        console.error('Error loading term list for terminology checks:', error);
+        console.error(
+          '[QAChecks] ❌ Error loading term list for terminology checks:',
+          error,
+        );
+        if (error instanceof Error) {
+          console.error('[QAChecks] Stack trace:', error.stack);
+        }
         // Continue with other checks even if term list fails
       }
+    } else {
+      console.log(
+        '[QAChecks] No term list file configured for this QA analysis',
+      );
     }
 
     // Report initial progress
@@ -180,13 +266,21 @@ export class QAChecksService {
         `Running checker: ${checker.constructor.name} (${completedCheckers + 1}/${totalCheckers})`,
       );
       const checkerResults = await checker.check(segments as SegmentData[]);
-      allCheckResults.push(checkerResults);
+
+      // Filter results by checkTypesToRun if specified
+      const filteredResults = checkTypesToRun
+        ? checkerResults.filter((result) =>
+            checkTypesToRun.has(result.checkType),
+          )
+        : checkerResults;
+
+      allCheckResults.push(filteredResults);
 
       completedCheckers++;
       const progress =
         Math.round((completedCheckers / totalCheckers) * 90) + 10; // 10-100%
       console.log(
-        `Checker ${checker.constructor.name} completed. Progress: ${progress}%`,
+        `Checker ${checker.constructor.name} completed. Results: ${checkerResults.length}, Filtered: ${filteredResults.length}, Progress: ${progress}%`,
       );
 
       if (progressCallback) await progressCallback(progress);
@@ -369,6 +463,7 @@ export class QAChecksService {
   async rerunChecks(
     qaAnalysisId: string,
     categories?: CheckCategory[],
+    checkTypes?: string[],
   ): Promise<void> {
     // Verify QA analysis exists
     const qaAnalysis = await this.prisma.qAAnalysis.findUnique({
@@ -384,7 +479,7 @@ export class QAChecksService {
       throw new Error('Checks already performed for this analysis');
     }
 
-    await this.runQAChecks(qaAnalysisId, undefined, categories);
+    await this.runQAChecks(qaAnalysisId, undefined, categories, checkTypes);
   }
 
   /**
