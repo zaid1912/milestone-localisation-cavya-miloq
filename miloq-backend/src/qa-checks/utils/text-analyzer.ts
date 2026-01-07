@@ -640,14 +640,8 @@ export class TextAnalyzer {
    * En-dash: – (U+2013)
    * Em-dash: — (U+2014)
    */
-  // static findSpecialDashes(
-  //   text: string,
-  // ): Array<{ position: number; dashType: string; character: string }> {
-  //   const specialDashes: Array<{
-  //     position: number;
-  //     dashType: string;
-  //     character: string;
-  //   }> = [];
+  // static findSpecialDashes(text: string): Array<{ position: number; dashType: string; character: string }> {
+  //   const specialDashes: Array<{ position: number; dashType: string; character: string }> = [];
 
   //   for (let i = 0; i < text.length; i++) {
   //     const char = text[i];

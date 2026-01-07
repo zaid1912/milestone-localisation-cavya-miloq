@@ -33,6 +33,7 @@ import {
   CreateCheckCommentDto,
   CheckCommentDto,
   RerunChecksDto,
+  GetCheckMetadataResponseDto,
 } from './dto/qa-check-response.dto';
 
 @ApiTags('QA Checks')
@@ -44,6 +45,21 @@ export class QAChecksController {
     private readonly qaChecksService: QAChecksService,
     private readonly hunspellService: HunspellService,
   ) {}
+
+  @Get('metadata')
+  @ApiOperation({
+    summary: 'Get QA check metadata',
+    description:
+      'Retrieve metadata for all available quality checks including categories, tags, and descriptions',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Check metadata retrieved successfully',
+    type: GetCheckMetadataResponseDto,
+  })
+  async getCheckMetadata() {
+    return this.qaChecksService.getCheckMetadata();
+  }
 
   @Get('health/spell-check')
   @ApiOperation({
@@ -118,7 +134,8 @@ export class QAChecksController {
   @Get('qa-analysis/:qaAnalysisId')
   @ApiOperation({
     summary: 'Get all QA checks for an analysis',
-    description: 'Retrieve all quality checks for a specific QA analysis with optional filters',
+    description:
+      'Retrieve all quality checks for a specific QA analysis with optional filters',
   })
   @ApiParam({
     name: 'qaAnalysisId',
@@ -164,7 +181,8 @@ export class QAChecksController {
   @Get('qa-analysis/:qaAnalysisId/stats')
   @ApiOperation({
     summary: 'Get QA check statistics',
-    description: 'Retrieve statistics for QA checks (counts by category, severity, status)',
+    description:
+      'Retrieve statistics for QA checks (counts by category, severity, status)',
   })
   @ApiParam({
     name: 'qaAnalysisId',
@@ -202,7 +220,8 @@ export class QAChecksController {
   @Patch(':checkId/status')
   @ApiOperation({
     summary: 'Update check status',
-    description: 'Update the status of a QA check (reviewed, ignored, false_positive)',
+    description:
+      'Update the status of a QA check (reviewed, ignored, false_positive)',
   })
   @ApiParam({
     name: 'checkId',
@@ -228,7 +247,8 @@ export class QAChecksController {
   @Post('qa-analysis/:qaAnalysisId/rerun')
   @ApiOperation({
     summary: 'Re-run QA checks',
-    description: 'Re-run all quality checks for a QA analysis. Optionally accepts array of categories to run selectively.',
+    description:
+      'Re-run all quality checks for a QA analysis. Optionally accepts array of categories to run selectively.',
   })
   @ApiParam({
     name: 'qaAnalysisId',
@@ -242,13 +262,17 @@ export class QAChecksController {
     schema: {
       type: 'object',
       properties: {
-        message: { type: 'string', example: 'QA checks completed successfully' },
+        message: {
+          type: 'string',
+          example: 'QA checks completed successfully',
+        },
       },
     },
   })
   @ApiResponse({
     status: 400,
-    description: 'Checks already performed for this analysis or validation error',
+    description:
+      'Checks already performed for this analysis or validation error',
   })
   @ApiResponse({
     status: 404,
@@ -256,14 +280,20 @@ export class QAChecksController {
   })
   async rerunChecks(
     @Param('qaAnalysisId') qaAnalysisId: string,
-    @Body() body: RerunChecksDto = {}
+    @Body() body: RerunChecksDto = {},
   ) {
     try {
-      await this.qaChecksService.rerunChecks(qaAnalysisId, body.categories);
+      await this.qaChecksService.rerunChecks(
+        qaAnalysisId,
+        body.categories,
+        body.checkTypes,
+      );
       return { message: 'QA checks completed successfully' };
     } catch (error) {
       if (error.message === 'Checks already performed for this analysis') {
-        throw new BadRequestException('Checks already performed for this analysis');
+        throw new BadRequestException(
+          'Checks already performed for this analysis',
+        );
       }
       throw error;
     }

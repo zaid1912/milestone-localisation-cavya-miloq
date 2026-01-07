@@ -192,10 +192,12 @@ export function QAChecksTab({
     mutationFn: ({
       qaAnalysisId,
       categories,
+      checkTypes,
     }: {
       qaAnalysisId: string;
       categories?: string[];
-    }) => qaChecksApi.rerunChecks(qaAnalysisId, categories),
+      checkTypes?: string[];
+    }) => qaChecksApi.rerunChecks(qaAnalysisId, categories, checkTypes),
     onSuccess: () => {
       toast({
         title: "Success",
@@ -235,10 +237,10 @@ export function QAChecksTab({
   });
 
   // Handler for category selection modal
-  const handleRunChecksWithCategories = (categories: string[]) => {
+  const handleRunChecksWithCategories = (checkTypes: string[]) => {
     runChecksMutation.mutate({
       qaAnalysisId: selectedQAAnalysisId,
-      categories,
+      checkTypes,
     });
   };
 

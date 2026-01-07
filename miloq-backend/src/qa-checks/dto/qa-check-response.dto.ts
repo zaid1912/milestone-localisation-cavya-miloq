@@ -1,6 +1,14 @@
 import { CheckCategory, Severity, QACheckStatus } from '@prisma/client';
 import { ApiProperty } from '@nestjs/swagger';
-import { IsBoolean, IsString, IsArray, IsNotEmpty, IsEnum, IsOptional, ArrayMinSize } from 'class-validator';
+import {
+  IsBoolean,
+  IsString,
+  IsArray,
+  IsNotEmpty,
+  IsEnum,
+  IsOptional,
+  ArrayMinSize,
+} from 'class-validator';
 
 export class CheckCommentDto {
   @ApiProperty()
@@ -133,14 +141,74 @@ export class CreateCheckCommentDto {
 
 export class RerunChecksDto {
   @ApiProperty({
-    description: 'Array of check categories to run. If not provided, all categories will be run.',
+    description:
+      'Array of check categories to run. If not provided, all categories will be run.',
     enum: CheckCategory,
     isArray: true,
-    required: false
+    required: false,
   })
   @IsArray()
   @IsEnum(CheckCategory, { each: true })
   @ArrayMinSize(1, { message: 'At least one category must be selected' })
   @IsOptional()
   categories?: CheckCategory[];
+
+  @ApiProperty({
+    description:
+      'Array of specific check types to run (e.g., ["tag_count_mismatch", "number_value_mismatch"]). Takes precedence over categories if provided.',
+    type: [String],
+    required: false,
+  })
+  @IsArray()
+  @IsString({ each: true })
+  @ArrayMinSize(1, { message: 'At least one check type must be selected' })
+  @IsOptional()
+  checkTypes?: string[];
+}
+
+export class CheckMetadataDto {
+  @ApiProperty({ description: 'Unique identifier for the check type' })
+  checkType: string;
+
+  @ApiProperty({
+    enum: CheckCategory,
+    description: 'Category this check belongs to',
+  })
+  category: CheckCategory;
+
+  @ApiProperty({ description: 'Display name for the check' })
+  displayName: string;
+
+  @ApiProperty({ description: 'Detailed description of what this check does' })
+  description: string;
+
+  @ApiProperty({
+    description: 'Tags for grouping and filtering',
+    type: [String],
+  })
+  tags: string[];
+
+  @ApiProperty({ enum: Severity, description: 'Default severity level' })
+  severity: Severity;
+
+  @ApiProperty({ description: 'Whether this check is enabled by default' })
+  defaultEnabled: boolean;
+}
+
+export class GetCheckMetadataResponseDto {
+  @ApiProperty({
+    description: 'All available check metadata',
+    type: [CheckMetadataDto],
+  })
+  checks: CheckMetadataDto[];
+
+  @ApiProperty({
+    description: 'All available categories',
+    enum: CheckCategory,
+    isArray: true,
+  })
+  categories: CheckCategory[];
+
+  @ApiProperty({ description: 'All available tags', type: [String] })
+  tags: string[];
 }
