@@ -30,8 +30,8 @@ export class FormattingChecker extends BaseChecker {
                 position: lineBreak.position,
                 actualValue: `${lineBreak.count} line breaks`,
                 expectedValue: '1-2 line breaks',
-              }
-            )
+              },
+            ),
           );
         }
       }
@@ -49,10 +49,10 @@ export class FormattingChecker extends BaseChecker {
               position: tabs[0].position,
               actualValue: `${tabs.length} tab(s)`,
               context: {
-                positions: tabs.map(t => t.position),
+                positions: tabs.map((t) => t.position),
               },
-            }
-          )
+            },
+          ),
         );
       }
 
@@ -69,10 +69,10 @@ export class FormattingChecker extends BaseChecker {
               position: nbSpaces[0].position,
               actualValue: `${nbSpaces.length} non-breaking space(s)`,
               context: {
-                positions: nbSpaces.map(n => n.position),
+                positions: nbSpaces.map((n) => n.position),
               },
-            }
-          )
+            },
+          ),
         );
       }
 
@@ -92,8 +92,8 @@ export class FormattingChecker extends BaseChecker {
               context: {
                 spaceCount: space.count,
               },
-            }
-          )
+            },
+          ),
         );
       }
 
@@ -108,8 +108,8 @@ export class FormattingChecker extends BaseChecker {
             {
               position: 0,
               actualValue: 'Leading space',
-            }
-          )
+            },
+          ),
         );
       }
 
@@ -123,8 +123,8 @@ export class FormattingChecker extends BaseChecker {
             {
               position: targetText.length - 1,
               actualValue: 'Trailing space',
-            }
-          )
+            },
+          ),
         );
       }
 
@@ -144,32 +144,32 @@ export class FormattingChecker extends BaseChecker {
               context: {
                 dashCount: dash.count,
               },
-            }
-          )
+            },
+          ),
         );
       }
 
       // Check 7: Special dashes (en-dash and em-dash)
-      const specialDashes = TextAnalyzer.findSpecialDashes(targetText);
-      for (const dash of specialDashes) {
-        results.push(
-          this.createCheckResult(
-            segment,
-            'special_dash',
-            `Em-dash found: "${dash.character}"`,
-            'warning',
-            {
-              position: dash.position,
-              expectedValue: 'Regular hyphen (-) or double dash (--)',
-              actualValue: `${dash.dashType} (${dash.character})`,
-              context: {
-                dashType: dash.dashType,
-                unicodeChar: `U+${dash.character.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}`,
-              },
-            }
-          )
-        );
-      }
+      // const specialDashes = TextAnalyzer.findSpecialDashes(targetText);
+      // for (const dash of specialDashes) {
+      //   results.push(
+      //     this.createCheckResult(
+      //       segment,
+      //       'special_dash',
+      //       `Em-dash found: "${dash.character}"`,
+      //       'warning',
+      //       {
+      //         position: dash.position,
+      //         expectedValue: 'Regular hyphen (-) or double dash (--)',
+      //         actualValue: `${dash.dashType} (${dash.character})`,
+      //         context: {
+      //           dashType: dash.dashType,
+      //           unicodeChar: `U+${dash.character.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}`,
+      //         },
+      //       }
+      //     )
+      //   );
+      // }
     }
 
     return results;
