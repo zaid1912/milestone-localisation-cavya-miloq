@@ -39,6 +39,7 @@ type NavItemType = {
   href: string;
   title: string;
   icon: React.ElementType;
+  isProminent?: boolean; // For highlighting special nav items like "Back to Home"
 };
 
 const NavItem = ({
@@ -65,6 +66,11 @@ const NavItem = ({
     setIsDialogOpen(false);
   };
 
+  // Special styling for prominent items (like "Back to Home" in Miloq)
+  const prominentStyles = item.isProminent
+    ? "bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200 hover:from-blue-100 hover:to-indigo-100"
+    : "";
+
   return (
     <TooltipProvider>
       <Tooltip delayDuration={300}>
@@ -76,7 +82,10 @@ const NavItem = ({
             className={`flex items-center ${
               isCollapsed ? "justify-center px-2" : "space-x-3 px-3"
             } py-2 text-[14px] rounded-lg transition-colors ${
-              pathname === item.href
+              item.isProminent
+                ? prominentStyles +
+                  " text-blue-700 font-semibold hover:text-blue-800"
+                : pathname === item.href
                 ? "bg-border text-popover-foreground font-bold"
                 : "text-secondary hover:text-popover hover:bg-accent-foreground"
             }`}
@@ -86,7 +95,10 @@ const NavItem = ({
           </Link>
         </TooltipTrigger>
         {isCollapsed && (
-          <TooltipContent side="right" className="bg-zinc-700 text-zinc-100 border-zinc-700">
+          <TooltipContent
+            side="right"
+            className="bg-zinc-700 text-zinc-100 border-zinc-700"
+          >
             <p>{item.title}</p>
           </TooltipContent>
         )}
@@ -245,7 +257,7 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
 
   // Miloq-specific navigation items (shown when on /miloq route)
   const miloqNavItems = [
-    { title: "Back to Home", href: "/welcome", icon: Home },
+    { title: "Back to Home", href: "/welcome", icon: Home, isProminent: true },
     { title: "Projects", href: "/miloq/projects", icon: FileText },
     { title: "New Project", href: "/miloq/new-project", icon: FileText },
   ];
@@ -258,7 +270,7 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
 
   // Main Cavya navigation items
   const navItems = [
-    { title: "CavyaQA", href: "/miloq", icon: Languages },
+    { title: "Kavia QA", href: "/miloq", icon: Languages },
     { title: "Style Guide Generator", href: "/style-guide", icon: FileText },
     { title: "Glossary Generator", href: "/glossary", icon: Book },
     { title: "Smart Document Analyser", href: "/analyser", icon: FileSearch },
@@ -403,7 +415,10 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
                   </button>
                 </TooltipTrigger>
                 {isCollapsed && (
-                  <TooltipContent side="right" className="bg-zinc-700 text-zinc-100 border-zinc-700">
+                  <TooltipContent
+                    side="right"
+                    className="bg-zinc-700 text-zinc-100 border-zinc-700"
+                  >
                     <p>{user?.email}</p>
                   </TooltipContent>
                 )}
@@ -478,9 +493,13 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
             <button
               onClick={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
               className={`p-2 hover:bg-gray-100 rounded-md transition-colors ${
-                isSidebarCollapsed ? "mt-4 mx-auto block" : "absolute top-4 right-2"
+                isSidebarCollapsed
+                  ? "mt-4 mx-auto block"
+                  : "absolute top-4 right-2"
               }`}
-              aria-label={isSidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+              aria-label={
+                isSidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"
+              }
             >
               <MenuIcon className="w-5 h-5" />
             </button>

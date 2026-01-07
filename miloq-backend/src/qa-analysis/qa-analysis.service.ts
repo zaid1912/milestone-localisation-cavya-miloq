@@ -1335,24 +1335,17 @@ export class QAAnalysisService {
 
           if (eligibility.eligible) {
             console.log(
-              `User ${userId} is eligible for free analysis (${eligibility.remaining} remaining). Skipping credit deduction.`,
+              `User ${userId} is eligible for free analysis (${eligibility.remaining} remaining). Will use free analysis.`,
             );
             wasEligibleForFree = true;
             // Don't deduct credits - user has free analyses left
             // Counter will be decremented AFTER successful completion
           } else {
             console.log(
-              `User ${userId} not eligible for free analysis (legacy=${eligibility.isLegacyUser}). Deducting 3 credits.`,
+              `User ${userId} not eligible for free analysis (legacy=${eligibility.isLegacyUser}). Will deduct 3 credits AFTER successful completion.`,
             );
-
-            // Deduct 3 credits (not 1)
-            await this.creditsService.deductCreditsForAnalysis(
-              userId,
-              qaAnalysisId,
-              3, // 3 credits per analysis
-            );
-
-            console.log(`3 credits deducted successfully for analysis ${qaAnalysisId}`);
+            // Credits will be deducted AFTER successful completion (not here)
+            wasEligibleForFree = false;
           }
         } catch (creditError) {
           console.error(`Credit check/deduction failed:`, creditError);
@@ -1463,14 +1456,32 @@ export class QAAnalysisService {
       }
 
       // Decrement free analysis counter if user was eligible for free analysis
-      if (isEmbeddedMode && wasEligibleForFree) {
-        try {
-          console.log(`Decrementing free analysis counter for user ${userId} after successful completion`);
-          await this.creditsService.decrementFreeAnalysisCounter(userId);
-          console.log(`Free analysis counter decremented successfully for user ${userId}`);
-        } catch (counterError) {
-          console.error(`Failed to decrement free analysis counter for user ${userId}:`, counterError);
-          // Don't throw - counter error shouldn't fail the job since analysis succeeded
+      // OR deduct credits if user needs to pay
+      if (isEmbeddedMode) {
+        if (wasEligibleForFree) {
+          try {
+            console.log(`Decrementing free analysis counter for user ${userId} after successful completion`);
+            await this.creditsService.decrementFreeAnalysisCounter(userId);
+            console.log(`Free analysis counter decremented successfully for user ${userId}`);
+          } catch (counterError) {
+            console.error(`Failed to decrement free analysis counter for user ${userId}:`, counterError);
+            // Don't throw - counter error shouldn't fail the job since analysis succeeded
+          }
+        } else {
+          // User needs to pay with credits - deduct NOW after successful completion
+          try {
+            console.log(`Deducting 3 credits for user ${userId} after successful completion of analysis ${qaAnalysisId}`);
+            await this.creditsService.deductCreditsForAnalysis(
+              userId,
+              qaAnalysisId,
+              3, // 3 credits per analysis
+            );
+            console.log(`3 credits deducted successfully for analysis ${qaAnalysisId}`);
+          } catch (creditError) {
+            console.error(`Failed to deduct credits for user ${userId}:`, creditError);
+            // Don't throw - credit deduction error shouldn't fail the job since analysis succeeded
+            // The analysis is still valid, we just need to handle the credit error separately
+          }
         }
       }
 

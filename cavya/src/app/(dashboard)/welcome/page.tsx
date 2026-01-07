@@ -96,7 +96,7 @@ export default function Welcome() {
           <div className="max-w-xl mx-auto px-2.5 lg:px-0">
             <ToolOption
               icon="Languages"
-              title="CavyaQA"
+              title="Kavia QA"
               summary="Rule based + AI quality assurance to catch linguists + stylistic errors. Get the best of both worlds: all the traditional checks + linguistic checks by AI."
               iconBg="bg-gradient-to-br from-[#32746D] to-[#2D6B63]"
               onClick={() => router.push("/miloq")}
