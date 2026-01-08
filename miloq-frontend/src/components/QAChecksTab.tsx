@@ -41,6 +41,12 @@ interface QAChecksTabProps {
   onQAAnalysisChange: (id: string) => void;
 }
 
+// Track selected analyses for batch processing
+interface BatchRunState {
+  isRunning: boolean;
+  selectedAnalyses: Set<string>;
+}
+
 const categoryLabels: Record<CheckCategory, string> = {
   TAGS: "Tags",
   DATES_NUMBERS: "Dates & Numbers",
@@ -102,6 +108,11 @@ export function QAChecksTab({
   const [isDetailPanelOpen, setIsDetailPanelOpen] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
+  const [batchRunState, setBatchRunState] = useState<BatchRunState>({
+    isRunning: false,
+    selectedAnalyses: new Set(),
+  });
+  const [showBatchRunUI, setShowBatchRunUI] = useState(false);
 
   // Fetch checks
   const {
@@ -187,7 +198,7 @@ export function QAChecksTab({
     return result;
   }, [checks, selectedCheckType, filterType, searchTerm]);
 
-  // Run checks mutation - now accepts selected categories
+  // Run checks mutation - now accepts selected check types
   const runChecksMutation = useMutation({
     mutationFn: ({
       qaAnalysisId,
@@ -236,12 +247,142 @@ export function QAChecksTab({
     },
   });
 
-  // Handler for category selection modal
   const handleRunChecksWithCategories = (checkTypes: string[]) => {
     runChecksMutation.mutate({
       qaAnalysisId: selectedQAAnalysisId,
       checkTypes,
     });
+  };
+
+  // Handle batch run of checks for multiple analyses
+  const handleBatchRunChecks = async (checkTypes: string[]) => {
+    if (batchRunState.selectedAnalyses.size === 0) {
+      toast({
+        title: "Error",
+        description: "Please select at least one analysis",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    setBatchRunState((prev) => ({ ...prev, isRunning: true }));
+    let successCount = 0;
+    let failureCount = 0;
+    let alreadyPerformedCount = 0;
+
+    try {
+      // Run checks for each selected analysis
+      for (const analysisId of Array.from(batchRunState.selectedAnalyses)) {
+        try {
+          await qaChecksApi.rerunChecks(analysisId, undefined, checkTypes);
+          successCount++;
+        } catch (error) {
+          const errorMessage =
+            (error as Error & { response?: { data?: { message?: string } } })
+              ?.response?.data?.message ||
+            (error as Error)?.message ||
+            "";
+          if (errorMessage.includes("already performed")) {
+            alreadyPerformedCount++;
+          } else {
+            failureCount++;
+          }
+        }
+      }
+
+      // Show appropriate toast based on results
+      if (
+        successCount > 0 &&
+        failureCount === 0 &&
+        alreadyPerformedCount === 0
+      ) {
+        toast({
+          title: "Success",
+          description: `Checks completed successfully for ${successCount} ${successCount === 1 ? "analysis" : "analyses"}`,
+        });
+      } else if (
+        successCount > 0 &&
+        (failureCount > 0 || alreadyPerformedCount > 0)
+      ) {
+        const messages = [];
+        if (successCount > 0) messages.push(`${successCount} succeeded`);
+        if (alreadyPerformedCount > 0)
+          messages.push(`${alreadyPerformedCount} already performed`);
+        if (failureCount > 0) messages.push(`${failureCount} failed`);
+
+        toast({
+          title: "Partial Success",
+          description: messages.join(", "),
+          variant: "default",
+        });
+      } else if (alreadyPerformedCount > 0 && failureCount === 0) {
+        toast({
+          title: "Info",
+          description: `Checks have already been performed for ${alreadyPerformedCount} ${alreadyPerformedCount === 1 ? "analysis" : "analyses"}`,
+          variant: "default",
+        });
+      } else {
+        toast({
+          title: "Error",
+          description: "Failed to run checks",
+          variant: "destructive",
+        });
+      }
+
+      // Refresh data
+      queryClient.invalidateQueries({
+        queryKey: ["qa-checks"],
+      });
+      queryClient.invalidateQueries({
+        queryKey: ["qa-check-stats"],
+      });
+
+      // Close modal and reset selection
+      setIsCategoryModalOpen(false);
+      if (successCount > 0) {
+        setBatchRunState({ isRunning: false, selectedAnalyses: new Set() });
+        setShowBatchRunUI(false);
+      }
+    } catch (error) {
+      toast({
+        title: "Error",
+        description: "Failed to run checks",
+        variant: "destructive",
+      });
+    } finally {
+      setBatchRunState((prev) => ({ ...prev, isRunning: false }));
+    }
+  };
+
+  // Handle analysis selection toggle for batch run
+  const handleAnalysisToggle = (analysisId: string, checked: boolean) => {
+    setBatchRunState((prev) => {
+      const newSet = new Set(prev.selectedAnalyses);
+      if (checked) {
+        newSet.add(analysisId);
+      } else {
+        newSet.delete(analysisId);
+      }
+      return { ...prev, selectedAnalyses: newSet };
+    });
+  };
+
+  // Handle select all analyses
+  const handleSelectAllAnalyses = (checked: boolean) => {
+    if (checked) {
+      const allIds = availableQAAnalyses
+        .filter((a) => !a.checksPerformed)
+        .map((a) => a.id);
+      setBatchRunState((prev) => ({
+        ...prev,
+        selectedAnalyses: new Set(allIds),
+      }));
+    } else {
+      setBatchRunState((prev) => ({
+        ...prev,
+        selectedAnalyses: new Set(),
+      }));
+    }
   };
 
   // Handle individual check confirmation
@@ -362,7 +503,6 @@ export function QAChecksTab({
         "Source Text",
         "Target Text",
         "Expected Value",
-        "Actual Value",
         "Confirmed",
         "Comments",
       ];
@@ -375,7 +515,6 @@ export function QAChecksTab({
         check.sourceText,
         check.targetText,
         check.expectedValue || "",
-        check.actualValue || "",
         check.isConfirmed ? "Yes" : "No",
         check.comments && check.comments.length > 0
           ? check.comments.map((c: CheckComment) => c.content).join(" | ")
@@ -395,7 +534,6 @@ export function QAChecksTab({
         { wch: 40 }, // Source Text
         { wch: 40 }, // Target Text
         { wch: 20 }, // Expected Value
-        { wch: 20 }, // Actual Value
         { wch: 12 }, // Confirmed
         { wch: 30 }, // Comments
       ];
@@ -453,33 +591,156 @@ export function QAChecksTab({
         style={{ paddingBottom: isDetailPanelOpen ? "50vh" : "0" }}
       >
         {/* Header with QA Analysis Selector */}
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-          <div className="flex-1 w-full sm:w-auto">
-            <Label className="text-sm font-medium mb-2 block">
-              Select QA Analysis
-            </Label>
-            <Select
-              value={selectedQAAnalysisId}
-              onValueChange={onQAAnalysisChange}
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+            <div className="flex-1 w-full sm:w-auto">
+              <Label className="text-sm font-medium mb-2 block">
+                {showBatchRunUI
+                  ? "Select Analyses for Batch Run"
+                  : "Select QA Analysis"}
+              </Label>
+              {!showBatchRunUI ? (
+                <Select
+                  value={selectedQAAnalysisId}
+                  onValueChange={onQAAnalysisChange}
+                >
+                  <SelectTrigger className="w-full sm:w-[400px]">
+                    <SelectValue placeholder="Select a QA analysis" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {availableQAAnalyses.map((analysis) => (
+                      <SelectItem key={analysis.id} value={analysis.id}>
+                        {analysis.analysisName ||
+                          `Analysis #${analysis.id.slice(0, 8)}`}{" "}
+                        - {new Date(analysis.createdAt).toLocaleString()}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : null}
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setShowBatchRunUI(!showBatchRunUI);
+                if (showBatchRunUI) {
+                  // Reset selection when exiting batch mode
+                  setBatchRunState({
+                    isRunning: false,
+                    selectedAnalyses: new Set(),
+                  });
+                }
+              }}
             >
-              <SelectTrigger className="w-full sm:w-[400px]">
-                <SelectValue placeholder="Select a QA analysis" />
-              </SelectTrigger>
-              <SelectContent>
-                {availableQAAnalyses.map((analysis) => (
-                  <SelectItem key={analysis.id} value={analysis.id}>
-                    {analysis.analysisName ||
-                      `Analysis #${analysis.id.slice(0, 8)}`}{" "}
-                    - {new Date(analysis.createdAt).toLocaleString()}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              {showBatchRunUI ? "Exit Batch Mode" : "Batch Run Checks"}
+            </Button>
           </div>
+
+          {/* Batch Run UI - Multi-select analyses */}
+          {showBatchRunUI && (
+            <Card>
+              <CardHeader>
+                <div className="flex justify-between items-center">
+                  <CardTitle className="text-base">
+                    Select Analyses ({batchRunState.selectedAnalyses.size}{" "}
+                    selected)
+                  </CardTitle>
+                  <div className="flex gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleSelectAllAnalyses(true)}
+                    >
+                      Select All
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleSelectAllAnalyses(false)}
+                    >
+                      Clear All
+                    </Button>
+                    <Button
+                      onClick={() => setIsCategoryModalOpen(true)}
+                      disabled={
+                        batchRunState.selectedAnalyses.size === 0 ||
+                        batchRunState.isRunning
+                      }
+                      size="sm"
+                    >
+                      {batchRunState.isRunning ? (
+                        <>
+                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                          Running Checks...
+                        </>
+                      ) : (
+                        <>
+                          <Play className="mr-2 h-4 w-4" />
+                          Run Checks on Selected
+                        </>
+                      )}
+                    </Button>
+                  </div>
+                </div>
+              </CardHeader>
+              <CardContent>
+                <div className="border rounded-md p-3 max-h-96 overflow-y-auto space-y-2">
+                  {availableQAAnalyses.length === 0 ? (
+                    <div className="text-sm text-muted-foreground p-4 text-center">
+                      No QA analyses available
+                    </div>
+                  ) : (
+                    availableQAAnalyses.map((analysis) => (
+                      <div
+                        key={analysis.id}
+                        className="flex items-center space-x-3 p-2 hover:bg-gray-100 rounded-md transition-colors"
+                      >
+                        <Checkbox
+                          id={`analysis-${analysis.id}`}
+                          checked={batchRunState.selectedAnalyses.has(
+                            analysis.id
+                          )}
+                          onCheckedChange={(checked) =>
+                            handleAnalysisToggle(
+                              analysis.id,
+                              checked as boolean
+                            )
+                          }
+                          disabled={analysis.checksPerformed}
+                        />
+                        <Label
+                          htmlFor={`analysis-${analysis.id}`}
+                          className="flex-1 flex items-center justify-between cursor-pointer"
+                        >
+                          <span className="text-sm font-medium">
+                            {analysis.analysisName ||
+                              `Analysis #${analysis.id.slice(0, 8)}`}
+                          </span>
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs text-muted-foreground">
+                              {new Date(analysis.createdAt).toLocaleString()}
+                            </span>
+                            {analysis.checksPerformed && (
+                              <Badge variant="secondary" className="text-xs">
+                                Checks Done
+                              </Badge>
+                            )}
+                          </div>
+                        </Label>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+          )}
         </div>
 
         {/* Statistics Cards */}
-        {stats && (
+        {!showBatchRunUI && stats && (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <Card>
               <CardHeader className="pb-2">
@@ -523,441 +784,443 @@ export function QAChecksTab({
         )}
 
         {/* Main Content Card */}
-        <Card className="bg-transparent">
-          <CardHeader>
-            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-              <CardTitle>QA Checks</CardTitle>
-              <div className="flex gap-2">
-                {checks && checks.length === 0 && !stats?.checksPerformed && (
-                  <Button
-                    onClick={() => setIsCategoryModalOpen(true)}
-                    disabled={runChecksMutation.isPending}
-                    size="sm"
-                  >
-                    {runChecksMutation.isPending && (
-                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    )}
-                    <Play className="mr-2 h-4 w-4" />
-                    Run Checks Now
-                  </Button>
-                )}
-                {checks && checks.length > 0 && (
-                  <Button
-                    onClick={handleExportExcel}
-                    disabled={isExporting}
-                    variant="outline"
-                    size="sm"
-                  >
-                    {isExporting ? (
-                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    ) : (
-                      <Download className="mr-2 h-4 w-4" />
-                    )}
-                    Export Excel
-                  </Button>
-                )}
-              </div>
-            </div>
-          </CardHeader>
-
-          <CardContent>
-            {/* Filters and Search */}
-            <div className="flex flex-col sm:flex-row gap-4 mb-4">
-              {/* Search */}
-              <div className="flex-1">
-                <div className="relative">
-                  <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                  <Input
-                    placeholder="Search source, target, description, or segment..."
-                    value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.target.value)}
-                    className="pl-10"
-                  />
-                </div>
-              </div>
-
-              {/* Category Filter */}
-              <Select
-                value={selectedCategory}
-                onValueChange={(value) =>
-                  setSelectedCategory(value as CheckCategory | "all")
-                }
-              >
-                <SelectTrigger className="w-full sm:w-[180px]">
-                  <SelectValue placeholder="Category" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Categories</SelectItem>
-                  {Object.entries(categoryLabels).map(([key, label]) => (
-                    <SelectItem key={key} value={key}>
-                      {label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-
-              {/* Check Type Filter */}
-              <Select
-                value={selectedCheckType}
-                onValueChange={(value) => setSelectedCheckType(value)}
-              >
-                <SelectTrigger className="w-full sm:w-[200px]">
-                  <SelectValue placeholder="Check Type" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Check Types</SelectItem>
-                  {uniqueCheckTypes.map((checkType) => (
-                    <SelectItem key={checkType} value={checkType}>
-                      {formatCheckTypeLabel(checkType)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-
-              {/* Status Filter */}
-              <Select
-                value={filterType}
-                onValueChange={(value) => setFilterType(value as FilterType)}
-              >
-                <SelectTrigger className="w-full sm:w-[180px]">
-                  <SelectValue placeholder="Status" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Checks</SelectItem>
-                  <SelectItem value="confirmed">Confirmed</SelectItem>
-                  <SelectItem value="pending">Unconfirmed</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            {/* Bulk Actions */}
-            {selectedCheckIds.size > 0 && (
-              <div className="flex items-center gap-2 mb-4 p-3 bg-muted rounded-lg">
-                <span className="text-sm font-medium">
-                  {selectedCheckIds.size} check(s) selected
-                </span>
-                <Button
-                  onClick={() => handleBulkConfirmation(true)}
-                  disabled={isBulkUpdating}
-                  size="sm"
-                  variant="default"
-                >
-                  {isBulkUpdating && (
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+        {!showBatchRunUI && (
+          <Card>
+            <CardHeader>
+              <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+                <CardTitle>QA Checks</CardTitle>
+                <div className="flex gap-2">
+                  {checks && checks.length === 0 && !stats?.checksPerformed && (
+                    <Button
+                      onClick={() => setIsCategoryModalOpen(true)}
+                      disabled={runChecksMutation.isPending}
+                      size="sm"
+                    >
+                      {runChecksMutation.isPending && (
+                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      )}
+                      <Play className="mr-2 h-4 w-4" />
+                      Run Checks Now
+                    </Button>
                   )}
-                  Confirm Selected
-                </Button>
-                <Button
-                  onClick={() => handleBulkConfirmation(false)}
-                  disabled={isBulkUpdating}
-                  size="sm"
-                  variant="outline"
-                >
-                  Unconfirm Selected
-                </Button>
-                <Button
-                  onClick={() => setSelectedCheckIds(new Set())}
-                  size="sm"
-                  variant="ghost"
-                >
-                  Clear Selection
-                </Button>
+                  {checks && checks.length > 0 && (
+                    <Button
+                      onClick={handleExportExcel}
+                      disabled={isExporting}
+                      variant="outline"
+                      size="sm"
+                    >
+                      {isExporting ? (
+                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      ) : (
+                        <Download className="mr-2 h-4 w-4" />
+                      )}
+                      Export Excel
+                    </Button>
+                  )}
+                </div>
               </div>
-            )}
+            </CardHeader>
 
-            {/* Checks Table */}
-            {checksLoading ? (
-              <div className="flex justify-center py-8">
-                <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-              </div>
-            ) : checksError ? (
-              <div className="text-center py-8 text-red-500">
-                Error loading checks: {(checksError as Error).message}
-              </div>
-            ) : filteredChecks.length === 0 ? (
-              checks?.length === 0 && !stats?.checksPerformed ? (
-                // Detailed empty state when no checks have been run
-                <div className="py-8">
-                  <div className="flex items-start gap-3 mb-6">
-                    <AlertCircle className="h-6 w-6 text-blue-500 mt-1" />
-                    <div>
-                      <h3 className="text-xl font-semibold mb-2">
-                        No Quality Checks Performed
-                      </h3>
-                      <p className="text-muted-foreground mb-6">
-                        No quality checks have been performed for this analysis
-                        yet. Run the automated quality checks to detect
-                        potential translation issues.
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="mb-6">
-                    <h4 className="font-medium mb-4">
-                      The following checks will be performed:
-                    </h4>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      <div className="flex items-start gap-2">
-                        <CheckCircle className="h-5 w-5 text-green-500 mt-0.5" />
-                        <div>
-                          <p className="font-medium">Tags Validation</p>
-                          <p className="text-sm text-muted-foreground">
-                            XML/HTML tag consistency between source and target
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="flex items-start gap-2">
-                        <CheckCircle className="h-5 w-5 text-green-500 mt-0.5" />
-                        <div>
-                          <p className="font-medium">Numbers & Dates</p>
-                          <p className="text-sm text-muted-foreground">
-                            Number formats, dates, and decimal consistency
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="flex items-start gap-2">
-                        <CheckCircle className="h-5 w-5 text-green-500 mt-0.5" />
-                        <div>
-                          <p className="font-medium">Punctuation</p>
-                          <p className="text-sm text-muted-foreground">
-                            Punctuation marks and quotation consistency
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="flex items-start gap-2">
-                        <CheckCircle className="h-5 w-5 text-green-500 mt-0.5" />
-                        <div>
-                          <p className="font-medium">Grammar</p>
-                          <p className="text-sm text-muted-foreground">
-                            Grammar checks
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="flex items-start gap-2">
-                        <CheckCircle className="h-5 w-5 text-green-500 mt-0.5" />
-                        <div>
-                          <p className="font-medium">Repetition</p>
-                          <p className="text-sm text-muted-foreground">
-                            Repeating words
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="flex items-start gap-2">
-                        <CheckCircle className="h-5 w-5 text-green-500 mt-0.5" />
-                        <div>
-                          <p className="font-medium">Consistency</p>
-                          <p className="text-sm text-muted-foreground">
-                            Same source text should have same translation
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="flex items-start gap-2">
-                        <CheckCircle className="h-5 w-5 text-green-500 mt-0.5" />
-                        <div>
-                          <p className="font-medium">Formatting</p>
-                          <p className="text-sm text-muted-foreground">
-                            Whitespace, line breaks, and text formatting
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="flex items-start gap-2">
-                        <CheckCircle className="h-5 w-5 text-green-500 mt-0.5" />
-                        <div>
-                          <p className="font-medium">Other Quality Checks</p>
-                          <p className="text-sm text-muted-foreground">
-                            Additional translation quality validations
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex items-start gap-2 p-4 bg-blue-50 rounded-lg border border-blue-200">
-                    <AlertCircle className="h-5 w-5 text-blue-600 mt-0.5" />
-                    <p className="text-sm text-blue-900">
-                      These checks complement the AI analysis and help identify
-                      technical issues that might have been missed.
-                    </p>
-                  </div>
-                </div>
-              ) : checks?.length === 0 && stats?.checksPerformed ? (
-                // Checks have been performed but found 0 errors
-                <div className="py-8 text-center">
-                  <div className="flex flex-col items-center gap-3">
-                    <CheckCircle className="h-12 w-12 text-green-500" />
-                    <div>
-                      <h3 className="text-xl font-semibold text-green-700 mb-2">
-                        No Errors Found
-                      </h3>
-                      <p className="text-muted-foreground">
-                        All quality checks passed successfully. No issues were
-                        detected in the translation.
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                // Simple message when checks exist but filters don't match
-                <div className="text-center py-8 text-muted-foreground">
-                  <p>No checks match your current filters</p>
-                </div>
-              )
-            ) : (
-              <div className="rounded-md border">
-                {/* Table Header */}
-                <div className="w-full text-sm border-b bg-muted/50">
-                  <div className="flex items-center">
-                    <div className="p-2 w-12 flex-shrink-0">
-                      <Checkbox
-                        checked={
-                          selectedCheckIds.size === filteredChecks.length &&
-                          filteredChecks.length > 0
-                        }
-                        onCheckedChange={handleSelectAll}
-                      />
-                    </div>
-                    <div className="p-2 w-12 flex-shrink-0 font-medium text-muted-foreground">
-                      #
-                    </div>
-                    <div className="p-2 w-44 flex-shrink-0 font-medium text-muted-foreground">
-                      Category
-                    </div>
-                    <div className="p-2 flex-1 font-medium text-muted-foreground">
-                      Source Text
-                    </div>
-                    <div className="p-2 flex-1 font-medium text-muted-foreground">
-                      Target Text
-                    </div>
-                    <div className="p-2 w-48 flex-shrink-0 font-medium text-muted-foreground">
-                      Check Info
-                    </div>
-                    <div className="p-2 w-36 flex-shrink-0 font-medium text-muted-foreground">
-                      Check Status
-                    </div>
+            <CardContent>
+              {/* Filters and Search */}
+              <div className="flex flex-col sm:flex-row gap-4 mb-4">
+                {/* Search */}
+                <div className="flex-1">
+                  <div className="relative">
+                    <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                    <Input
+                      placeholder="Search source, target, description, or segment..."
+                      value={searchTerm}
+                      onChange={(e) => setSearchTerm(e.target.value)}
+                      className="pl-10"
+                    />
                   </div>
                 </div>
 
-                {/* Virtual Scrolling Table Body */}
-                <List
-                  height={600}
-                  itemCount={filteredChecks.length}
-                  itemSize={80}
-                  width="100%"
-                  itemData={filteredChecks}
+                {/* Category Filter */}
+                <Select
+                  value={selectedCategory}
+                  onValueChange={(value) =>
+                    setSelectedCategory(value as CheckCategory | "all")
+                  }
                 >
-                  {({ index, style }) => {
-                    const check = filteredChecks[index];
-                    return (
-                      <div
-                        style={style}
-                        className="border-b hover:bg-muted/50 cursor-pointer text-sm"
-                        onClick={(e) => {
-                          if (
-                            !(e.target as HTMLElement).closest(
-                              'input[type="checkbox"], button'
-                            )
-                          ) {
-                            handleRowClick(check);
-                          }
-                        }}
-                      >
-                        <div className="flex items-center h-full">
-                          <div className="p-2 w-12 flex-shrink-0">
-                            <Checkbox
-                              checked={selectedCheckIds.has(check.id)}
-                              onCheckedChange={(checked) =>
-                                handleRowSelect(check.id, checked as boolean)
-                              }
-                              onClick={(e) => e.stopPropagation()}
-                            />
-                          </div>
-                          <div className="p-2 w-12 flex-shrink-0">
-                            {check.segmentOrder}
-                          </div>
-                          <div className="p-2 w-44 flex-shrink-0">
-                            <Badge
-                              variant="outline"
-                              className="text-xs whitespace-nowrap"
-                            >
-                              {categoryLabels[check.checkCategory]}
-                            </Badge>
-                          </div>
-                          <div className="p-2 flex-1 overflow-hidden">
-                            <span className="line-clamp-2 break-words">
-                              {check.sourceText}
-                            </span>
-                          </div>
-                          <div className="p-2 flex-1 overflow-hidden">
-                            <span className="line-clamp-2 break-words">
-                              {check.targetText}
-                            </span>
-                          </div>
-                          <div className="p-2 w-48 flex-shrink-0 overflow-hidden">
-                            <p className="font-medium text-sm line-clamp-2 break-words">
-                              {check.description}
+                  <SelectTrigger className="w-full sm:w-[180px]">
+                    <SelectValue placeholder="Category" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All Categories</SelectItem>
+                    {Object.entries(categoryLabels).map(([key, label]) => (
+                      <SelectItem key={key} value={key}>
+                        {label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+
+                {/* Check Type Filter */}
+                <Select
+                  value={selectedCheckType}
+                  onValueChange={(value) => setSelectedCheckType(value)}
+                >
+                  <SelectTrigger className="w-full sm:w-[200px]">
+                    <SelectValue placeholder="Check Type" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All Check Types</SelectItem>
+                    {uniqueCheckTypes.map((checkType) => (
+                      <SelectItem key={checkType} value={checkType}>
+                        {formatCheckTypeLabel(checkType)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+
+                {/* Status Filter */}
+                <Select
+                  value={filterType}
+                  onValueChange={(value) => setFilterType(value as FilterType)}
+                >
+                  <SelectTrigger className="w-full sm:w-[180px]">
+                    <SelectValue placeholder="Status" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All Checks</SelectItem>
+                    <SelectItem value="confirmed">Confirmed</SelectItem>
+                    <SelectItem value="pending">Unconfirmed</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {/* Bulk Actions */}
+              {selectedCheckIds.size > 0 && (
+                <div className="flex items-center gap-2 mb-4 p-3 bg-muted rounded-lg">
+                  <span className="text-sm font-medium">
+                    {selectedCheckIds.size} check(s) selected
+                  </span>
+                  <Button
+                    onClick={() => handleBulkConfirmation(true)}
+                    disabled={isBulkUpdating}
+                    size="sm"
+                    variant="default"
+                  >
+                    {isBulkUpdating && (
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    )}
+                    Confirm Selected
+                  </Button>
+                  <Button
+                    onClick={() => handleBulkConfirmation(false)}
+                    disabled={isBulkUpdating}
+                    size="sm"
+                    variant="outline"
+                  >
+                    Unconfirm Selected
+                  </Button>
+                  <Button
+                    onClick={() => setSelectedCheckIds(new Set())}
+                    size="sm"
+                    variant="ghost"
+                  >
+                    Clear Selection
+                  </Button>
+                </div>
+              )}
+
+              {/* Checks Table */}
+              {checksLoading ? (
+                <div className="flex justify-center py-8">
+                  <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+                </div>
+              ) : checksError ? (
+                <div className="text-center py-8 text-red-500">
+                  Error loading checks: {(checksError as Error).message}
+                </div>
+              ) : filteredChecks.length === 0 ? (
+                checks?.length === 0 && !stats?.checksPerformed ? (
+                  // Detailed empty state when no checks have been run
+                  <div className="py-8">
+                    <div className="flex items-start gap-3 mb-6">
+                      <AlertCircle className="h-6 w-6 text-blue-500 mt-1" />
+                      <div>
+                        <h3 className="text-xl font-semibold mb-2">
+                          No Quality Checks Performed
+                        </h3>
+                        <p className="text-muted-foreground mb-6">
+                          No quality checks have been performed for this
+                          analysis yet. Run the automated quality checks to
+                          detect potential translation issues.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="mb-6">
+                      <h4 className="font-medium mb-4">
+                        The following checks will be performed:
+                      </h4>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div className="flex items-start gap-2">
+                          <CheckCircle className="h-5 w-5 text-green-500 mt-0.5" />
+                          <div>
+                            <p className="font-medium">Tags Validation</p>
+                            <p className="text-sm text-muted-foreground">
+                              XML/HTML tag consistency between source and target
                             </p>
                           </div>
-                          <div className="p-2 w-36 flex-shrink-0">
-                            <div className="flex items-center gap-2">
-                              {check.isConfirmed ? (
-                                <div className="flex items-center gap-1 text-green-600">
-                                  <CheckCircle className="h-4 w-4" />
-                                  <span className="text-sm font-medium">
-                                    Confirmed
-                                  </span>
-                                </div>
-                              ) : (
-                                <div className="flex items-center gap-1 text-red-600">
-                                  <XCircle className="h-4 w-4" />
-                                  <span className="text-sm font-medium">
-                                    Issues
-                                  </span>
-                                </div>
-                              )}
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleCheckConfirmation(
-                                    check,
-                                    !check.isConfirmed
-                                  );
-                                }}
-                                disabled={confirmingCheckId === check.id}
-                                className="h-6 w-6 ml-auto"
-                                title={
-                                  check.isConfirmed
-                                    ? "Unconfirm issue"
-                                    : "Confirm issue"
+                        </div>
+
+                        <div className="flex items-start gap-2">
+                          <CheckCircle className="h-5 w-5 text-green-500 mt-0.5" />
+                          <div>
+                            <p className="font-medium">Numbers & Dates</p>
+                            <p className="text-sm text-muted-foreground">
+                              Number formats, dates, and decimal consistency
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-start gap-2">
+                          <CheckCircle className="h-5 w-5 text-green-500 mt-0.5" />
+                          <div>
+                            <p className="font-medium">Punctuation</p>
+                            <p className="text-sm text-muted-foreground">
+                              Punctuation marks and quotation consistency
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-start gap-2">
+                          <CheckCircle className="h-5 w-5 text-green-500 mt-0.5" />
+                          <div>
+                            <p className="font-medium">Grammar</p>
+                            <p className="text-sm text-muted-foreground">
+                              Grammar checks
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-start gap-2">
+                          <CheckCircle className="h-5 w-5 text-green-500 mt-0.5" />
+                          <div>
+                            <p className="font-medium">Repetition</p>
+                            <p className="text-sm text-muted-foreground">
+                              Repeating words
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-start gap-2">
+                          <CheckCircle className="h-5 w-5 text-green-500 mt-0.5" />
+                          <div>
+                            <p className="font-medium">Consistency</p>
+                            <p className="text-sm text-muted-foreground">
+                              Same source text should have same translation
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-start gap-2">
+                          <CheckCircle className="h-5 w-5 text-green-500 mt-0.5" />
+                          <div>
+                            <p className="font-medium">Formatting</p>
+                            <p className="text-sm text-muted-foreground">
+                              Whitespace, line breaks, and text formatting
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-start gap-2">
+                          <CheckCircle className="h-5 w-5 text-green-500 mt-0.5" />
+                          <div>
+                            <p className="font-medium">Other Quality Checks</p>
+                            <p className="text-sm text-muted-foreground">
+                              Additional translation quality validations
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-start gap-2 p-4 bg-blue-50 rounded-lg border border-blue-200">
+                      <AlertCircle className="h-5 w-5 text-blue-600 mt-0.5" />
+                      <p className="text-sm text-blue-900">
+                        These checks complement the AI analysis and help
+                        identify technical issues that might have been missed.
+                      </p>
+                    </div>
+                  </div>
+                ) : checks?.length === 0 && stats?.checksPerformed ? (
+                  // Checks have been performed but found 0 errors
+                  <div className="py-8 text-center">
+                    <div className="flex flex-col items-center gap-3">
+                      <CheckCircle className="h-12 w-12 text-green-500" />
+                      <div>
+                        <h3 className="text-xl font-semibold text-green-700 mb-2">
+                          No Errors Found
+                        </h3>
+                        <p className="text-muted-foreground">
+                          All quality checks passed successfully. No issues were
+                          detected in the translation.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  // Simple message when checks exist but filters don't match
+                  <div className="text-center py-8 text-muted-foreground">
+                    <p>No checks match your current filters</p>
+                  </div>
+                )
+              ) : (
+                <div className="rounded-md border">
+                  {/* Table Header */}
+                  <div className="w-full text-sm border-b bg-muted/50">
+                    <div className="flex items-center">
+                      <div className="p-2 w-12 flex-shrink-0">
+                        <Checkbox
+                          checked={
+                            selectedCheckIds.size === filteredChecks.length &&
+                            filteredChecks.length > 0
+                          }
+                          onCheckedChange={handleSelectAll}
+                        />
+                      </div>
+                      <div className="p-2 w-12 flex-shrink-0 font-medium text-muted-foreground">
+                        #
+                      </div>
+                      <div className="p-2 flex-1 flex-shrink-0 font-medium text-muted-foreground">
+                        Category
+                      </div>
+                      <div className="p-2 flex-1 font-medium text-muted-foreground">
+                        Source Text
+                      </div>
+                      <div className="p-2 flex-1 font-medium text-muted-foreground">
+                        Target Text
+                      </div>
+                      <div className="p-2 w-48 flex-shrink-0 font-medium text-muted-foreground">
+                        Check Info
+                      </div>
+                      <div className="p-2 w-36 flex-shrink-0 font-medium text-muted-foreground">
+                        Check Status
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Virtual Scrolling Table Body */}
+                  <List
+                    height={600}
+                    itemCount={filteredChecks.length}
+                    itemSize={80}
+                    width="100%"
+                    itemData={filteredChecks}
+                  >
+                    {({ index, style }) => {
+                      const check = filteredChecks[index];
+                      return (
+                        <div
+                          style={style}
+                          className="border-b hover:bg-muted/50 cursor-pointer text-sm"
+                          onClick={(e) => {
+                            if (
+                              !(e.target as HTMLElement).closest(
+                                'input[type="checkbox"], button'
+                              )
+                            ) {
+                              handleRowClick(check);
+                            }
+                          }}
+                        >
+                          <div className="flex items-center h-full">
+                            <div className="p-2 w-12 flex-shrink-0">
+                              <Checkbox
+                                checked={selectedCheckIds.has(check.id)}
+                                onCheckedChange={(checked) =>
+                                  handleRowSelect(check.id, checked as boolean)
                                 }
+                                onClick={(e) => e.stopPropagation()}
+                              />
+                            </div>
+                            <div className="p-2 w-12 flex-shrink-0">
+                              {check.segmentOrder}
+                            </div>
+                            <div className="p-2 flex-1 flex-shrink-0">
+                              <Badge
+                                variant="outline"
+                                className="text-xs whitespace-nowrap"
                               >
-                                {confirmingCheckId === check.id ? (
-                                  <Loader2 className="h-4 w-4 animate-spin" />
+                                {categoryLabels[check.checkCategory]}
+                              </Badge>
+                            </div>
+                            <div className="p-2 flex-1 overflow-hidden">
+                              <span className="line-clamp-2 break-words">
+                                {check.sourceText}
+                              </span>
+                            </div>
+                            <div className="p-2 flex-1 overflow-hidden">
+                              <span className="line-clamp-2 break-words">
+                                {check.targetText}
+                              </span>
+                            </div>
+                            <div className="p-2 w-48 flex-shrink-0 overflow-hidden">
+                              <p className="font-medium text-sm line-clamp-2 break-words">
+                                {check.description}
+                              </p>
+                            </div>
+                            <div className="p-2 w-36 flex-shrink-0">
+                              <div className="flex items-center gap-2">
+                                {check.isConfirmed ? (
+                                  <div className="flex items-center gap-1 text-green-600">
+                                    <CheckCircle className="h-4 w-4" />
+                                    <span className="text-sm font-medium">
+                                      Confirmed
+                                    </span>
+                                  </div>
                                 ) : (
-                                  <CheckCircle
-                                    className={`h-4 w-4 ${check.isConfirmed ? "text-green-500" : "text-gray-300"}`}
-                                  />
+                                  <div className="flex items-center gap-1 text-red-600">
+                                    <XCircle className="h-4 w-4" />
+                                    <span className="text-sm font-medium">
+                                      Issues
+                                    </span>
+                                  </div>
                                 )}
-                              </Button>
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleCheckConfirmation(
+                                      check,
+                                      !check.isConfirmed
+                                    );
+                                  }}
+                                  disabled={confirmingCheckId === check.id}
+                                  className="h-6 w-6 ml-auto"
+                                  title={
+                                    check.isConfirmed
+                                      ? "Unconfirm issue"
+                                      : "Confirm issue"
+                                  }
+                                >
+                                  {confirmingCheckId === check.id ? (
+                                    <Loader2 className="h-4 w-4 animate-spin" />
+                                  ) : (
+                                    <CheckCircle
+                                      className={`h-4 w-4 ${check.isConfirmed ? "text-green-500" : "text-gray-300"}`}
+                                    />
+                                  )}
+                                </Button>
+                              </div>
                             </div>
                           </div>
                         </div>
-                      </div>
-                    );
-                  }}
-                </List>
-              </div>
-            )}
-          </CardContent>
-        </Card>
+                      );
+                    }}
+                  </List>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        )}
       </div>
 
       {/* Check Detail Panel */}
@@ -979,8 +1242,12 @@ export function QAChecksTab({
       <CheckCategorySelectionModal
         open={isCategoryModalOpen}
         onOpenChange={setIsCategoryModalOpen}
-        onConfirm={handleRunChecksWithCategories}
-        isRunning={runChecksMutation.isPending}
+        onConfirm={
+          showBatchRunUI ? handleBatchRunChecks : handleRunChecksWithCategories
+        }
+        isRunning={
+          showBatchRunUI ? batchRunState.isRunning : runChecksMutation.isPending
+        }
       />
     </>
   );

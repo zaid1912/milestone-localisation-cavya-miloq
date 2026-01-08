@@ -404,6 +404,7 @@ export interface QAAnalysis {
   confirmedSegments: number;
   issuesFound: number;
   notSureCount?: number;
+  checksPerformed?: boolean;
   claudeInputTokens?: number;
   claudeOutputTokens?: number;
   geminiInputTokens?: number;
