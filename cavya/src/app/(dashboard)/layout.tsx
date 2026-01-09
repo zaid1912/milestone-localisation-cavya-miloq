@@ -68,7 +68,7 @@ const NavItem = ({
 
   // Special styling for prominent items (like "Back to Home" in Miloq)
   const prominentStyles = item.isProminent
-    ? "bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200 hover:from-blue-100 hover:to-indigo-100"
+    ? "bg-teal/100 border border-teal/90 hover:bg-teal/90"
     : "";
 
   return (
@@ -83,8 +83,7 @@ const NavItem = ({
               isCollapsed ? "justify-center px-2" : "space-x-3 px-3"
             } py-2 text-[14px] rounded-lg transition-colors ${
               item.isProminent
-                ? prominentStyles +
-                  " text-blue-700 font-semibold hover:text-blue-800"
+                ? prominentStyles + " text-white "
                 : pathname === item.href
                 ? "bg-border text-popover-foreground font-bold"
                 : "text-secondary hover:text-popover hover:bg-accent-foreground"

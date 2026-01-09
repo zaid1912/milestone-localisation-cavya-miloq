@@ -40,7 +40,11 @@ export class QAAnalysisService {
   ) {}
 
   // Get all QA analyses for a project
-  async getQAAnalysesByProjectId(projectId: string, userId: string, userRole: string) {
+  async getQAAnalysesByProjectId(
+    projectId: string,
+    userId: string,
+    userRole: string,
+  ) {
     // Everyone can access all projects
     const projectWhereClause = { id: projectId };
 
@@ -58,11 +62,11 @@ export class QAAnalysisService {
       where: { projectId },
       include: {
         sourceFile: {
-          select: { id: true, fileName: true, type: true }
+          select: { id: true, fileName: true, type: true },
         },
         termListFile: {
-          select: { id: true, fileName: true, type: true }
-        }
+          select: { id: true, fileName: true, type: true },
+        },
       },
       orderBy: { createdAt: 'desc' },
     });
@@ -71,8 +75,16 @@ export class QAAnalysisService {
   }
 
   // Get single QA analysis by project ID (latest one for backward compatibility)
-  async getQAAnalysisByProjectId(projectId: string, userId: string, userRole: string = 'user') {
-    const qaAnalyses = await this.getQAAnalysesByProjectId(projectId, userId, userRole);
+  async getQAAnalysisByProjectId(
+    projectId: string,
+    userId: string,
+    userRole: string = 'user',
+  ) {
+    const qaAnalyses = await this.getQAAnalysesByProjectId(
+      projectId,
+      userId,
+      userRole,
+    );
 
     if (qaAnalyses.length === 0) {
       throw new NotFoundException('No QA analysis found for this project');
@@ -81,7 +93,11 @@ export class QAAnalysisService {
     return qaAnalyses[0]; // Return the latest one
   }
 
-  async getSegmentsByQAAnalysisId(qaAnalysisId: string, userId: string, userRole: string = 'user') {
+  async getSegmentsByQAAnalysisId(
+    qaAnalysisId: string,
+    userId: string,
+    userRole: string = 'user',
+  ) {
     // Everyone can access all QA analyses
     const qaAnalysisWhereClause = { id: qaAnalysisId };
 
@@ -103,10 +119,18 @@ export class QAAnalysisService {
     return segments;
   }
 
-  async getSegmentsByProjectId(projectId: string, userId: string, userRole: string = 'user') {
+  async getSegmentsByProjectId(
+    projectId: string,
+    userId: string,
+    userRole: string = 'user',
+  ) {
     try {
       // Get the QA analysis first
-      const qaAnalysis = await this.getQAAnalysisByProjectId(projectId, userId, userRole);
+      const qaAnalysis = await this.getQAAnalysisByProjectId(
+        projectId,
+        userId,
+        userRole,
+      );
 
       // Then get the segments
       return this.getSegmentsByQAAnalysisId(qaAnalysis.id, userId, userRole);
@@ -302,8 +326,16 @@ export class QAAnalysisService {
     }
 
     // Get QA analysis and segments
-    const qaAnalysis = await this.getQAAnalysisByProjectId(projectId, userId, userRole);
-    const allSegments = await this.getSegmentsByProjectId(projectId, userId, userRole);
+    const qaAnalysis = await this.getQAAnalysisByProjectId(
+      projectId,
+      userId,
+      userRole,
+    );
+    const allSegments = await this.getSegmentsByProjectId(
+      projectId,
+      userId,
+      userRole,
+    );
 
     // Conditionally filter segments based on filterType
     let segments = allSegments;
@@ -368,7 +400,8 @@ export class QAAnalysisService {
             segment.reasons ||
             'Issues found';
         } else if (segment.result === 'NOT_SURE') {
-          qaIssues = claudeResult?.reasons || segment.reasons || 'Review needed';
+          qaIssues =
+            claudeResult?.reasons || segment.reasons || 'Review needed';
         } else if (segment.result === 'YES') {
           qaIssues = 'No issues';
         } else {
@@ -383,7 +416,8 @@ export class QAAnalysisService {
             segment.reasons ||
             'Issues found';
         } else if (segment.result === 'NOT_SURE') {
-          qaIssues = geminiResult?.reasons || segment.reasons || 'Review needed';
+          qaIssues =
+            geminiResult?.reasons || segment.reasons || 'Review needed';
         } else if (segment.result === 'YES') {
           qaIssues = 'No issues';
         } else {
@@ -657,7 +691,8 @@ export class QAAnalysisService {
             segment.reasons ||
             'Issues found';
         } else if (segment.result === 'NOT_SURE') {
-          qaIssues = claudeResult?.reasons || segment.reasons || 'Review needed';
+          qaIssues =
+            claudeResult?.reasons || segment.reasons || 'Review needed';
         } else if (segment.result === 'YES') {
           qaIssues = 'No issues';
         } else {
@@ -672,7 +707,8 @@ export class QAAnalysisService {
             segment.reasons ||
             'Issues found';
         } else if (segment.result === 'NOT_SURE') {
-          qaIssues = geminiResult?.reasons || segment.reasons || 'Review needed';
+          qaIssues =
+            geminiResult?.reasons || segment.reasons || 'Review needed';
         } else if (segment.result === 'YES') {
           qaIssues = 'No issues';
         } else {
@@ -858,7 +894,11 @@ export class QAAnalysisService {
   }
 
   // Comment methods
-  async getSegmentComments(segmentId: string, userId: string, userRole: string = 'user') {
+  async getSegmentComments(
+    segmentId: string,
+    userId: string,
+    userRole: string = 'user',
+  ) {
     // Everyone can access all segments
     const segmentWhereClause = { id: segmentId };
 
@@ -1014,7 +1054,11 @@ export class QAAnalysisService {
     return comments[commentIndex];
   }
 
-  async deleteSegmentComment(commentId: string, userId: string, userRole: string = 'user') {
+  async deleteSegmentComment(
+    commentId: string,
+    userId: string,
+    userRole: string = 'user',
+  ) {
     // Everyone can access all segments
     const segmentWhereClause = {
       comments: {
@@ -1102,7 +1146,7 @@ export class QAAnalysisService {
       where: {
         id: sourceFileId,
         projectId,
-        type: FileType.xliff
+        type: FileType.xliff,
       },
     });
 
@@ -1129,25 +1173,36 @@ export class QAAnalysisService {
     if (progressCallback) await progressCallback(10);
 
     // Download and parse XLIFF file
-    const xliffContent = await this.supabaseService.downloadFileAsString(sourceFile.fileUrl);
-    const xliffData = this.fileValidationService.parseXLIFFContent(xliffContent);
+    const xliffContent = await this.supabaseService.downloadFileAsString(
+      sourceFile.fileUrl,
+    );
+    const xliffData =
+      this.fileValidationService.parseXLIFFContent(xliffContent);
 
     // Download and parse term list file if provided
     let glossaryPairs: any[] = [];
     if (termListFile && termListFile.fileUrl) {
       // Download as Buffer for Excel files
-      const termListBuffer = await this.supabaseService.downloadFileAsBuffer(termListFile.fileUrl);
+      const termListBuffer = await this.supabaseService.downloadFileAsBuffer(
+        termListFile.fileUrl,
+      );
 
       // Convert XLSX to CSV
-      const xlsxValidation = this.fileValidationService.validateXLSXContent(termListBuffer);
+      const xlsxValidation =
+        this.fileValidationService.validateXLSXContent(termListBuffer);
 
       if (!xlsxValidation.isValid || !xlsxValidation.csvContent) {
-        console.error('Failed to parse term list XLSX file:', xlsxValidation.errors);
+        console.error(
+          'Failed to parse term list XLSX file:',
+          xlsxValidation.errors,
+        );
         throw new Error('Invalid term list XLSX file');
       }
 
       // Parse CSV content to get term pairs
-      glossaryPairs = this.fileValidationService.parseTermListToJSON(xlsxValidation.csvContent);
+      glossaryPairs = this.fileValidationService.parseTermListToJSON(
+        xlsxValidation.csvContent,
+      );
       console.log(`Loaded ${glossaryPairs.length} terms from term list file`);
     }
 
@@ -1157,10 +1212,12 @@ export class QAAnalysisService {
     const effectiveAiMode = await this.authService.getEffectiveAIMode(userId);
 
     // Process with AI (reserve space for rules-based checks)
-    const aiProgressCallback = progressCallback ? async (aiProgress: number) => {
-      const overallProgress = 20 + (aiProgress * 50) / 100; // Map 0-100% to 20-70%
-      await progressCallback(Math.round(overallProgress));
-    } : undefined;
+    const aiProgressCallback = progressCallback
+      ? async (aiProgress: number) => {
+          const overallProgress = 20 + (aiProgress * 50) / 100; // Map 0-100% to 20-70%
+          await progressCallback(Math.round(overallProgress));
+        }
+      : undefined;
 
     const analysisResult = await this.aiService.processQAAnalysis(
       xliffData,
@@ -1182,7 +1239,8 @@ export class QAAnalysisService {
         userId,
         sourceFileId,
         termListFileId,
-        analysisName: analysisName || `QA Analysis ${new Date().toLocaleString()}`,
+        analysisName:
+          analysisName || `QA Analysis ${new Date().toLocaleString()}`,
         aiProvider: effectiveAiMode, // Store the actual AI mode used (user preference or global)
         projectInstructions: projectInstructions
           ? JSON.stringify(projectInstructions)
@@ -1205,23 +1263,25 @@ export class QAAnalysisService {
     });
 
     // Create segment results
-    const segmentResultsData = analysisResult.segments.map((segment, index) => ({
-      qaAnalysisId: qaAnalysis.id,
-      segmentId: segment.segmentId,
-      segmentOrder: index + 1, // Store the order starting from 1
-      sourceText:
-        xliffData.segments.find((s) => s.segmentId === segment.segmentId)
-          ?.sourceText || '',
-      targetText:
-        xliffData.segments.find((s) => s.segmentId === segment.segmentId)
-          ?.targetText || '',
-      result: segment.result as any,
-      reasons: segment.reasons,
-      suggestedFix: segment.suggestedFix,
-      claudeResult: segment.claudeResult as any,
-      geminiResult: segment.geminiResult as any,
-      isConfirmed: segment.result === 'YES',
-    }));
+    const segmentResultsData = analysisResult.segments.map(
+      (segment, index) => ({
+        qaAnalysisId: qaAnalysis.id,
+        segmentId: segment.segmentId,
+        segmentOrder: index + 1, // Store the order starting from 1
+        sourceText:
+          xliffData.segments.find((s) => s.segmentId === segment.segmentId)
+            ?.sourceText || '',
+        targetText:
+          xliffData.segments.find((s) => s.segmentId === segment.segmentId)
+            ?.targetText || '',
+        result: segment.result as any,
+        reasons: segment.reasons,
+        suggestedFix: segment.suggestedFix,
+        claudeResult: segment.claudeResult as any,
+        geminiResult: segment.geminiResult as any,
+        isConfirmed: segment.result === 'YES',
+      }),
+    );
 
     await this.prisma.segmentResult.createMany({
       data: segmentResultsData,
@@ -1328,10 +1388,13 @@ export class QAAnalysisService {
 
       if (isEmbeddedMode) {
         try {
-          console.log(`Embedded mode: Checking free analyses eligibility for user ${userId}`);
+          console.log(
+            `Embedded mode: Checking free analyses eligibility for user ${userId}`,
+          );
 
           // Check if user is eligible for free analysis
-          const eligibility = await this.creditsService.checkFreeAnalysesEligibility(userId);
+          const eligibility =
+            await this.creditsService.checkFreeAnalysesEligibility(userId);
 
           if (eligibility.eligible) {
             console.log(
@@ -1407,13 +1470,17 @@ export class QAAnalysisService {
         const appSettings = await this.aiProvidersService.getAppSettings();
         if (appSettings.autoRunRulesChecks) {
           // Run QA checks after analysis completes (if enabled in settings)
-          console.log(`Starting QA checks for analysis ${qaAnalysis.id} (auto-run enabled)`);
+          console.log(
+            `Starting QA checks for analysis ${qaAnalysis.id} (auto-run enabled)`,
+          );
           try {
             // Create progress callback for rules checks (70-95%)
             const rulesProgressCallback = async (rulesProgress: number) => {
               try {
                 const overallProgress = 70 + (rulesProgress * 25) / 100; // Map 0-100% to 70-95%
-                console.log(`Rules checks progress: ${rulesProgress}%, overall: ${overallProgress}%`);
+                console.log(
+                  `Rules checks progress: ${rulesProgress}%, overall: ${overallProgress}%`,
+                );
                 await this.prisma.job.update({
                   where: { id: jobId },
                   data: { progress: Math.round(overallProgress) },
@@ -1423,21 +1490,31 @@ export class QAAnalysisService {
               }
             };
 
-            await this.qaChecksService.runQAChecks(qaAnalysis.id, rulesProgressCallback);
+            await this.qaChecksService.runQAChecks(
+              qaAnalysis.id,
+              rulesProgressCallback,
+            );
             console.log(`QA checks completed for analysis ${qaAnalysis.id}`);
           } catch (checksError) {
-            console.error(`QA checks failed for analysis ${qaAnalysis.id}:`, checksError);
+            console.error(
+              `QA checks failed for analysis ${qaAnalysis.id}:`,
+              checksError,
+            );
             // Don't throw - checks failure shouldn't fail the main analysis
           }
         } else {
-          console.log(`Skipping automatic QA checks for analysis ${qaAnalysis.id} (auto-run disabled in settings)`);
+          console.log(
+            `Skipping automatic QA checks for analysis ${qaAnalysis.id} (auto-run disabled in settings)`,
+          );
         }
       } catch (analysisError) {
         console.error(`QA analysis failed for job ${jobId}:`, analysisError);
         throw analysisError; // Re-throw to be caught by outer catch block
       }
 
-      console.log(`QA analysis completed for job ${jobId}, updating status to completed`);
+      console.log(
+        `QA analysis completed for job ${jobId}, updating status to completed`,
+      );
 
       // Mark job as completed - use a separate try-catch to ensure this always happens
       try {
@@ -1449,7 +1526,9 @@ export class QAAnalysisService {
             completedAt: new Date(),
           },
         });
-        console.log(`Successfully marked job ${jobId} as completed. Status: ${updatedJob.status}, Progress: ${updatedJob.progress}`);
+        console.log(
+          `Successfully marked job ${jobId} as completed. Status: ${updatedJob.status}, Progress: ${updatedJob.progress}`,
+        );
       } catch (updateError) {
         console.error(`Failed to mark job ${jobId} as completed:`, updateError);
         // Even if the status update fails, log it but don't throw since the analysis itself succeeded
@@ -1460,25 +1539,39 @@ export class QAAnalysisService {
       if (isEmbeddedMode) {
         if (wasEligibleForFree) {
           try {
-            console.log(`Decrementing free analysis counter for user ${userId} after successful completion`);
+            console.log(
+              `Decrementing free analysis counter for user ${userId} after successful completion`,
+            );
             await this.creditsService.decrementFreeAnalysisCounter(userId);
-            console.log(`Free analysis counter decremented successfully for user ${userId}`);
+            console.log(
+              `Free analysis counter decremented successfully for user ${userId}`,
+            );
           } catch (counterError) {
-            console.error(`Failed to decrement free analysis counter for user ${userId}:`, counterError);
+            console.error(
+              `Failed to decrement free analysis counter for user ${userId}:`,
+              counterError,
+            );
             // Don't throw - counter error shouldn't fail the job since analysis succeeded
           }
         } else {
           // User needs to pay with credits - deduct NOW after successful completion
           try {
-            console.log(`Deducting 3 credits for user ${userId} after successful completion of analysis ${qaAnalysisId}`);
+            console.log(
+              `Deducting 3 credits for user ${userId} after successful completion of analysis ${qaAnalysisId}`,
+            );
             await this.creditsService.deductCreditsForAnalysis(
               userId,
               qaAnalysisId,
               3, // 3 credits per analysis
             );
-            console.log(`3 credits deducted successfully for analysis ${qaAnalysisId}`);
+            console.log(
+              `3 credits deducted successfully for analysis ${qaAnalysisId}`,
+            );
           } catch (creditError) {
-            console.error(`Failed to deduct credits for user ${userId}:`, creditError);
+            console.error(
+              `Failed to deduct credits for user ${userId}:`,
+              creditError,
+            );
             // Don't throw - credit deduction error shouldn't fail the job since analysis succeeded
             // The analysis is still valid, we just need to handle the credit error separately
           }
@@ -1491,14 +1584,18 @@ export class QAAnalysisService {
           where: { id: projectId },
           data: { status: 'completed' },
         });
-        console.log(`Successfully updated project ${projectId} status to completed`);
+        console.log(
+          `Successfully updated project ${projectId} status to completed`,
+        );
       } catch (projectUpdateError) {
-        console.error(`Failed to update project ${projectId} status to completed:`, projectUpdateError);
+        console.error(
+          `Failed to update project ${projectId} status to completed:`,
+          projectUpdateError,
+        );
         // Log error but don't throw since the analysis itself succeeded
       }
 
       console.log(`QA analysis job ${jobId} completed successfully`);
-
     } catch (error) {
       console.error(`QA analysis job ${jobId} failed:`, error);
 
@@ -1513,7 +1610,10 @@ export class QAAnalysisService {
         });
         console.log(`Marked job ${jobId} as failed`);
       } catch (updateError) {
-        console.error(`Failed to update job ${jobId} status to failed:`, updateError);
+        console.error(
+          `Failed to update job ${jobId} status to failed:`,
+          updateError,
+        );
       }
 
       // Reset project status to draft when QA analysis fails
@@ -1522,15 +1622,24 @@ export class QAAnalysisService {
           where: { id: projectId },
           data: { status: 'draft' },
         });
-        console.log(`Reset project ${projectId} status to draft due to analysis failure`);
+        console.log(
+          `Reset project ${projectId} status to draft due to analysis failure`,
+        );
       } catch (projectUpdateError) {
-        console.error(`Failed to reset project ${projectId} status to draft:`, projectUpdateError);
+        console.error(
+          `Failed to reset project ${projectId} status to draft:`,
+          projectUpdateError,
+        );
       }
     }
   }
 
   // Get aggregated tokens and cost for all QA analyses in a project
-  async getProjectQAAnalysesAggregatedStats(projectId: string, userId: string, userRole: string = 'user') {
+  async getProjectQAAnalysesAggregatedStats(
+    projectId: string,
+    userId: string,
+    userRole: string = 'user',
+  ) {
     // Everyone can access all projects
     const projectWhereClause = { id: projectId };
 
@@ -1559,8 +1668,12 @@ export class QAAnalysisService {
     });
 
     // Calculate totals with null-safe handling
-    const totalClaudeTokens = (aggregatedStats._sum.claudeInputTokens || 0) + (aggregatedStats._sum.claudeOutputTokens || 0);
-    const totalGeminiTokens = (aggregatedStats._sum.geminiInputTokens || 0) + (aggregatedStats._sum.geminiOutputTokens || 0);
+    const totalClaudeTokens =
+      (aggregatedStats._sum.claudeInputTokens || 0) +
+      (aggregatedStats._sum.claudeOutputTokens || 0);
+    const totalGeminiTokens =
+      (aggregatedStats._sum.geminiInputTokens || 0) +
+      (aggregatedStats._sum.geminiOutputTokens || 0);
     const totalTokens = totalClaudeTokens + totalGeminiTokens;
 
     return {
@@ -1585,9 +1698,7 @@ export class QAAnalysisService {
   }
 
   // Export consolidated report combining AI issues and QA checks
-  async exportConsolidatedReport(
-    qaAnalysisId: string,
-  ): Promise<Buffer> {
+  async exportConsolidatedReport(qaAnalysisId: string): Promise<Buffer> {
     // Verify QA analysis exists
     const qaAnalysis = await this.prisma.qAAnalysis.findFirst({
       where: { id: qaAnalysisId },
@@ -1697,7 +1808,7 @@ export class QAAnalysisService {
         Translation: segment.targetText,
         'AI Issues': qaIssues,
         'Suggested Fix': suggestions || 'No suggestions',
-        'Comments': segmentComments,
+        Comments: segmentComments,
       };
     });
 
@@ -1780,6 +1891,339 @@ export class QAAnalysisService {
     return Buffer.from(excelBuffer);
   }
 
+  /**
+   * Export comprehensive consolidated report for entire project
+   * Includes: All AI QA issues + Rules-based checks + Cross-file consistency checks
+   */
+  async exportConsolidatedProjectReport(
+    projectId: string,
+    userId: string,
+    userRole: string,
+  ): Promise<Buffer> {
+    // Verify project exists and user has access
+    const project = await this.prisma.project.findFirst({
+      where: { id: projectId },
+    });
+
+    if (!project) {
+      throw new NotFoundException('Project not found');
+    }
+
+    // Get all QA analyses for this project
+    const qaAnalyses = await this.prisma.qAAnalysis.findMany({
+      where: { projectId },
+      include: {
+        sourceFile: {
+          select: { id: true, fileName: true, type: true },
+        },
+        termListFile: {
+          select: { id: true, fileName: true, type: true },
+        },
+      },
+      orderBy: { createdAt: 'asc' },
+    });
+
+    // Get all cross-file consistency analyses for this project
+    const consistencyAnalyses =
+      await this.prisma.crossFileConsistencyAnalysis.findMany({
+        where: { projectId },
+        orderBy: { createdAt: 'asc' },
+      });
+
+    // Collect all issues from all analyses
+    const allIssues: Array<{
+      affectedFileAndSegment: string;
+      type: string;
+      sourceText: string;
+      targetText: string;
+      issueDescription: string;
+    }> = [];
+
+    // Track unique files and glossaries
+    const filesSet = new Set<string>();
+    const glossariesSet = new Set<string>();
+
+    // Process each QA analysis
+    for (const qaAnalysis of qaAnalyses) {
+      // Add file to set
+      if (qaAnalysis.sourceFile) {
+        filesSet.add(qaAnalysis.sourceFile.fileName);
+      }
+
+      // Add glossary to set
+      if (qaAnalysis.termListFile) {
+        glossariesSet.add(qaAnalysis.termListFile.fileName);
+      }
+
+      // Get unconfirmed AI QA issues
+      const aiIssues = await this.prisma.segmentResult.findMany({
+        where: {
+          qaAnalysisId: qaAnalysis.id,
+          OR: [{ result: 'NO', isConfirmed: false }, { result: 'NOT_SURE' }],
+        },
+        orderBy: { segmentOrder: 'asc' },
+      });
+
+      // Add AI issues to the list
+      for (const issue of aiIssues) {
+        let issueDescription = '';
+
+        const claudeResult = issue.claudeResult as any;
+        const geminiResult = issue.geminiResult as any;
+
+        // Determine which AI provider was used
+        const hasBothResults = claudeResult && geminiResult;
+        const isClaudeProvider = qaAnalysis.aiProvider?.startsWith('claude');
+        const isGeminiProvider = qaAnalysis.aiProvider?.startsWith('gemini');
+
+        if (hasBothResults) {
+          const claudeIssues =
+            claudeResult?.details || claudeResult?.reasons || '';
+          const geminiIssues =
+            geminiResult?.details || geminiResult?.reasons || '';
+
+          const issuesParts: string[] = [];
+          if (claudeIssues && claudeResult?.result === 'NO') {
+            issuesParts.push(`Claude: ${claudeIssues}`);
+          }
+          if (geminiIssues && geminiResult?.result === 'NO') {
+            issuesParts.push(`Gemini: ${geminiIssues}`);
+          }
+
+          issueDescription =
+            issuesParts.length > 0
+              ? issuesParts.join(' | ')
+              : issue.reasons || 'Review needed';
+        } else if (isClaudeProvider && claudeResult) {
+          issueDescription =
+            claudeResult?.details ||
+            claudeResult?.reasons ||
+            issue.reasons ||
+            'Issues found';
+        } else if (isGeminiProvider && geminiResult) {
+          issueDescription =
+            geminiResult?.details ||
+            geminiResult?.reasons ||
+            issue.reasons ||
+            'Issues found';
+        } else {
+          issueDescription = issue.reasons || 'Issues found';
+        }
+
+        allIssues.push({
+          affectedFileAndSegment: `${qaAnalysis.sourceFile?.fileName || 'Unknown'} - Segment ${issue.segmentOrder}`,
+          type: 'AI QA Issue',
+          sourceText: issue.sourceText,
+          targetText: issue.targetText,
+          issueDescription,
+        });
+      }
+
+      // Get unconfirmed rules-based checks
+      const qaChecks = await this.prisma.qACheck.findMany({
+        where: {
+          qaAnalysisId: qaAnalysis.id,
+          isConfirmed: false,
+        },
+        orderBy: { segmentOrder: 'asc' },
+      });
+
+      // Add QA checks to the list
+      for (const check of qaChecks) {
+        const categoryLabels: Record<string, string> = {
+          TAGS: 'Tags Check',
+          DATES_NUMBERS: 'Dates & Numbers Check',
+          PUNCTUATION: 'Punctuation Check',
+          SPELLING: 'Spelling Check',
+          CONSISTENCY: 'Consistency Check',
+          FORMATTING: 'Formatting Check',
+          TERMINOLOGY: 'Terminology Check',
+          TRANSLATION_MEMORY: 'Translation Memory Check',
+          OTHER: 'Other Check',
+        };
+
+        allIssues.push({
+          affectedFileAndSegment: `${qaAnalysis.sourceFile?.fileName || 'Unknown'} - Segment ${check.segmentOrder}`,
+          type: categoryLabels[check.checkCategory] || check.checkCategory,
+          sourceText: check.sourceText,
+          targetText: check.targetText,
+          issueDescription: check.description,
+        });
+      }
+    }
+
+    // Process cross-file consistency analyses
+    for (const consistencyAnalysis of consistencyAnalyses) {
+      // Get files from selectedFileIds
+      if (
+        consistencyAnalysis.selectedFileIds &&
+        Array.isArray(consistencyAnalysis.selectedFileIds)
+      ) {
+        const selectedFiles = await this.prisma.file.findMany({
+          where: {
+            id: { in: consistencyAnalysis.selectedFileIds as string[] },
+          },
+          select: { fileName: true },
+        });
+        selectedFiles.forEach((file) => filesSet.add(file.fileName));
+      }
+
+      // Get term list file
+      if (consistencyAnalysis.termListFileId) {
+        const termListFile = await this.prisma.file.findUnique({
+          where: { id: consistencyAnalysis.termListFileId },
+          select: { fileName: true },
+        });
+        if (termListFile) {
+          glossariesSet.add(termListFile.fileName);
+        }
+      }
+
+      // Get unconfirmed consistency checks
+      const consistencyChecks =
+        await this.prisma.crossFileConsistencyCheck.findMany({
+          where: {
+            consistencyAnalysisId: consistencyAnalysis.id,
+            isConfirmed: false,
+          },
+          orderBy: { createdAt: 'asc' },
+        });
+
+      // Add consistency checks to the list
+      for (const check of consistencyChecks) {
+        const checkTypeLabels: Record<string, string> = {
+          cross_file_target_inconsistency: 'Cross-File Target Inconsistency',
+          terms_list_violation: 'Terms List Violation',
+          cross_file_source_inconsistency: 'Cross-File Source Inconsistency',
+        };
+
+        // Handle affected files (can be multiple)
+        const affectedFiles = Array.isArray(check.affectedFiles)
+          ? check.affectedFiles
+          : [];
+
+        if (affectedFiles.length === 0) {
+          // No specific files, add single row
+          allIssues.push({
+            affectedFileAndSegment: 'Multiple files',
+            type: checkTypeLabels[check.checkType] || 'Consistency Check',
+            sourceText: check.sourceText,
+            targetText: check.targetText || '',
+            issueDescription: check.description,
+          });
+        } else {
+          // Create one row per affected file
+          for (const file of affectedFiles as any[]) {
+            allIssues.push({
+              affectedFileAndSegment: `${file.fileName || 'Unknown'} - Segment ${file.segmentOrder || ''}`,
+              type: checkTypeLabels[check.checkType] || 'Consistency Check',
+              sourceText: check.sourceText,
+              targetText: check.targetText || '',
+              issueDescription: check.description,
+            });
+          }
+        }
+      }
+    }
+
+    // Generate Excel file
+    const workbook = XLSX.utils.book_new();
+
+    // Prepare header rows
+    const headerData: any[][] = [];
+
+    // Row 1: Title
+    const languagePair = `${project.sourceLanguage || 'Unknown'} to ${project.targetLanguage || 'Unknown'}`;
+    headerData.push([
+      `QA report for ${project.title} (${languagePair})`,
+      '',
+      '',
+      '',
+      '',
+    ]);
+
+    // Row 2: Generated date
+    const generatedDate = new Date().toLocaleDateString('en-US', {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    });
+    headerData.push([`Generated on ${generatedDate}`, '', '', '', '']);
+
+    // Row 3: Generated by
+    headerData.push(['Generated by Cavya.ai', '', '', '', '']);
+
+    // Row 4: Empty
+    headerData.push(['', '', '', '', '']);
+
+    // Row 5: Files
+    const filesList = Array.from(filesSet).join(', ') || 'No files';
+    headerData.push(['Files:', filesList, '', '', '']);
+
+    // Row 6: Glossaries
+    const glossariesList =
+      Array.from(glossariesSet).join(', ') || 'No glossaries';
+    headerData.push(['Glossaries:', glossariesList, '', '', '']);
+
+    // Row 7: Empty
+    headerData.push(['', '', '', '', '']);
+
+    // Row 8: Column headers
+    headerData.push([
+      'Affected files and segments',
+      'Type',
+      'Source Text',
+      'Target Text',
+      'Issue Description',
+    ]);
+
+    // Add data rows
+    const dataRows = allIssues.map((issue) => [
+      issue.affectedFileAndSegment,
+      issue.type,
+      issue.sourceText,
+      issue.targetText,
+      issue.issueDescription,
+    ]);
+
+    // Combine header and data
+    const allRows = [...headerData, ...dataRows];
+
+    // Create worksheet from array of arrays
+    const worksheet = XLSX.utils.aoa_to_sheet(allRows);
+
+    // Set column widths
+    worksheet['!cols'] = [
+      { wch: 40 }, // Affected files and segments
+      { wch: 25 }, // Type
+      { wch: 35 }, // Source Text
+      { wch: 35 }, // Target Text
+      { wch: 60 }, // Issue Description
+    ];
+
+    // Merge cells for header rows
+    if (!worksheet['!merges']) worksheet['!merges'] = [];
+    worksheet['!merges'].push(
+      { s: { r: 0, c: 0 }, e: { r: 0, c: 4 } }, // Row 1: Title
+      { s: { r: 1, c: 0 }, e: { r: 1, c: 4 } }, // Row 2: Date
+      { s: { r: 2, c: 0 }, e: { r: 2, c: 4 } }, // Row 3: Generated by
+      { s: { r: 4, c: 1 }, e: { r: 4, c: 4 } }, // Row 5: Files list
+      { s: { r: 5, c: 1 }, e: { r: 5, c: 4 } }, // Row 6: Glossaries list
+    );
+
+    // Add worksheet to workbook
+    XLSX.utils.book_append_sheet(workbook, worksheet, 'QA Report');
+
+    // Generate Excel buffer
+    const excelBuffer = XLSX.write(workbook, {
+      type: 'buffer',
+      bookType: 'xlsx',
+      compression: true,
+    });
+
+    return Buffer.from(excelBuffer);
+  }
+
   // Delete a QA analysis and all its segment results
   async deleteQAAnalysis(qaAnalysisId: string, userId: string) {
     // Verify the QA analysis belongs to the user
@@ -1804,7 +2248,8 @@ export class QAAnalysisService {
    * Supabase user IDs are valid UUIDs
    */
   private isSupabaseUser(userId: string): boolean {
-    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const uuidRegex =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     return uuidRegex.test(userId);
   }
 
@@ -1842,7 +2287,7 @@ export class QAAnalysisService {
       where: {
         id: sourceFileId,
         projectId,
-        type: FileType.xliff
+        type: FileType.xliff,
       },
     });
 
@@ -1869,25 +2314,36 @@ export class QAAnalysisService {
     if (progressCallback) await progressCallback(10);
 
     // Download and parse XLIFF file
-    const xliffContent = await this.supabaseService.downloadFileAsString(sourceFile.fileUrl);
-    const xliffData = this.fileValidationService.parseXLIFFContent(xliffContent);
+    const xliffContent = await this.supabaseService.downloadFileAsString(
+      sourceFile.fileUrl,
+    );
+    const xliffData =
+      this.fileValidationService.parseXLIFFContent(xliffContent);
 
     // Download and parse term list file if provided
     let glossaryPairs: any[] = [];
     if (termListFile && termListFile.fileUrl) {
       // Download as Buffer for Excel files
-      const termListBuffer = await this.supabaseService.downloadFileAsBuffer(termListFile.fileUrl);
+      const termListBuffer = await this.supabaseService.downloadFileAsBuffer(
+        termListFile.fileUrl,
+      );
 
       // Convert XLSX to CSV
-      const xlsxValidation = this.fileValidationService.validateXLSXContent(termListBuffer);
+      const xlsxValidation =
+        this.fileValidationService.validateXLSXContent(termListBuffer);
 
       if (!xlsxValidation.isValid || !xlsxValidation.csvContent) {
-        console.error('Failed to parse term list XLSX file:', xlsxValidation.errors);
+        console.error(
+          'Failed to parse term list XLSX file:',
+          xlsxValidation.errors,
+        );
         throw new Error('Invalid term list XLSX file');
       }
 
       // Parse CSV content to get term pairs
-      glossaryPairs = this.fileValidationService.parseTermListToJSON(xlsxValidation.csvContent);
+      glossaryPairs = this.fileValidationService.parseTermListToJSON(
+        xlsxValidation.csvContent,
+      );
       console.log(`Loaded ${glossaryPairs.length} terms from term list file`);
     }
 
@@ -1897,10 +2353,12 @@ export class QAAnalysisService {
     const effectiveAiMode = await this.authService.getEffectiveAIMode(userId);
 
     // Process with AI (reserve space for rules-based checks)
-    const aiProgressCallback = progressCallback ? async (aiProgress: number) => {
-      const overallProgress = 20 + (aiProgress * 50) / 100; // Map 0-100% to 20-70%
-      await progressCallback(Math.round(overallProgress));
-    } : undefined;
+    const aiProgressCallback = progressCallback
+      ? async (aiProgress: number) => {
+          const overallProgress = 20 + (aiProgress * 50) / 100; // Map 0-100% to 20-70%
+          await progressCallback(Math.round(overallProgress));
+        }
+      : undefined;
 
     const analysisResult = await this.aiService.processQAAnalysis(
       xliffData,
@@ -1923,7 +2381,8 @@ export class QAAnalysisService {
         userId,
         sourceFileId,
         termListFileId,
-        analysisName: analysisName || `QA Analysis ${new Date().toLocaleString()}`,
+        analysisName:
+          analysisName || `QA Analysis ${new Date().toLocaleString()}`,
         aiProvider: effectiveAiMode, // Store the actual AI mode used (user preference or global)
         projectInstructions: projectInstructions
           ? JSON.stringify(projectInstructions)
@@ -1946,29 +2405,33 @@ export class QAAnalysisService {
     });
 
     // Create segment results
-    const segmentResultsData = analysisResult.segments.map((segment, index) => ({
-      qaAnalysisId: qaAnalysis.id,
-      segmentId: segment.segmentId,
-      segmentOrder: index + 1, // Store the order starting from 1
-      sourceText:
-        xliffData.segments.find((s) => s.segmentId === segment.segmentId)
-          ?.sourceText || '',
-      targetText:
-        xliffData.segments.find((s) => s.segmentId === segment.segmentId)
-          ?.targetText || '',
-      result: segment.result as any,
-      reasons: segment.reasons,
-      suggestedFix: segment.suggestedFix,
-      claudeResult: segment.claudeResult as any,
-      geminiResult: segment.geminiResult as any,
-      isConfirmed: segment.result === 'YES',
-    }));
+    const segmentResultsData = analysisResult.segments.map(
+      (segment, index) => ({
+        qaAnalysisId: qaAnalysis.id,
+        segmentId: segment.segmentId,
+        segmentOrder: index + 1, // Store the order starting from 1
+        sourceText:
+          xliffData.segments.find((s) => s.segmentId === segment.segmentId)
+            ?.sourceText || '',
+        targetText:
+          xliffData.segments.find((s) => s.segmentId === segment.segmentId)
+            ?.targetText || '',
+        result: segment.result as any,
+        reasons: segment.reasons,
+        suggestedFix: segment.suggestedFix,
+        claudeResult: segment.claudeResult as any,
+        geminiResult: segment.geminiResult as any,
+        isConfirmed: segment.result === 'YES',
+      }),
+    );
 
     await this.prisma.segmentResult.createMany({
       data: segmentResultsData,
     });
 
-    console.log(`Created ${segmentResultsData.length} segment results for QA analysis ${qaAnalysis.id}`);
+    console.log(
+      `Created ${segmentResultsData.length} segment results for QA analysis ${qaAnalysis.id}`,
+    );
 
     return qaAnalysis;
   }

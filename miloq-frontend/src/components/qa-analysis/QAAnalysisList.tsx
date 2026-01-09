@@ -8,6 +8,8 @@ import {
   FileText,
   Database,
   BarChart3,
+  Download,
+  Loader2,
 } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
 import { qaAnalysisApi, QAAnalysisWithFiles } from "@/lib/api";
@@ -29,6 +31,8 @@ export function QAAnalysisList({
   const [analyses, setAnalyses] = useState<QAAnalysisWithFiles[]>([]);
   const [loading, setLoading] = useState(true);
   const [showStartModal, setShowStartModal] = useState(false);
+  const [isDownloadingProjectReport, setIsDownloadingProjectReport] =
+    useState(false);
 
   const loadAnalyses = async () => {
     try {
@@ -55,6 +59,40 @@ export function QAAnalysisList({
     loadAnalyses();
   };
 
+  const handleDownloadProjectReport = async () => {
+    if (!projectId) return;
+
+    setIsDownloadingProjectReport(true);
+    try {
+      const blob =
+        await qaAnalysisApi.exportConsolidatedProjectReport(projectId);
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `qa-project-report-${projectId}-${
+        new Date().toISOString().split("T")[0]
+      }.xlsx`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.URL.revokeObjectURL(url);
+
+      toast({
+        title: "Download successful",
+        description: "Project QA report has been downloaded.",
+      });
+    } catch (error) {
+      console.error("Failed to download project report:", error);
+      toast({
+        title: "Download failed",
+        description: "Failed to download project report. Please try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsDownloadingProjectReport(false);
+    }
+  };
+
   const getStatusBadgeVariant = (status: string) => {
     switch (status) {
       case "completed":
@@ -71,26 +109,42 @@ export function QAAnalysisList({
   if (loading) {
     return (
       <div className="space-y-4">
-        <div className="h-4 bg-[#F8F8F1] rounded animate-pulse" />
-        <div className="h-32 bg-[#F8F8F1] rounded animate-pulse" />
-        <div className="h-32 bg-[#F8F8F1] rounded animate-pulse" />
+        <div className="h-4 bg-gray-200 rounded animate-pulse" />
+        <div className="h-32 bg-gray-200 rounded animate-pulse" />
+        <div className="h-32 bg-gray-200 rounded animate-pulse" />
       </div>
     );
   }
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 sm:gap-0">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <h3 className="text-lg font-semibold">QA Analyses</h3>
-        <Button
-          onClick={() => setShowStartModal(true)}
-          size="sm"
-          className="w-full sm:w-auto"
-        >
-          <Plus className="h-4 w-4 mr-2" />
-          <span className="hidden sm:inline">Start New Analysis</span>
-          <span className="sm:hidden">New Analysis</span>
-        </Button>
+
+        <div className="flex flex-col gap-2">
+          {analyses.length > 0 && (
+            <Button
+              onClick={handleDownloadProjectReport}
+              disabled={isDownloadingProjectReport}
+              size="sm"
+              variant="outline"
+            >
+              {isDownloadingProjectReport ? (
+                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+              ) : (
+                <Download className="h-4 w-4 mr-2" />
+              )}
+              <span className="hidden sm:inline">Download Project Report</span>
+              <span className="sm:hidden">Project Report</span>
+            </Button>
+          )}
+
+          <Button onClick={() => setShowStartModal(true)} size="sm">
+            <Plus className="h-4 w-4 mr-2" />
+            <span className="hidden sm:inline">Start New Analysis</span>
+            <span className="sm:hidden">New Analysis</span>
+          </Button>
+        </div>
       </div>
 
       {analyses.length === 0 ? (

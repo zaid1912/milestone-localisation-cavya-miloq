@@ -38,9 +38,7 @@ import {
 @UseGuards(JwtAuthGuard)
 @Controller('qa-analysis')
 export class QAAnalysisController {
-  constructor(
-    private readonly qaAnalysisService: QAAnalysisService,
-  ) {}
+  constructor(private readonly qaAnalysisService: QAAnalysisService) {}
 
   @Get('project/:projectId/list')
   @ApiOperation({
@@ -65,13 +63,18 @@ export class QAAnalysisController {
     @Param('projectId') projectId: string,
     @Request() req,
   ) {
-    return this.qaAnalysisService.getQAAnalysesByProjectId(projectId, req.user.id, req.user.role);
+    return this.qaAnalysisService.getQAAnalysesByProjectId(
+      projectId,
+      req.user.id,
+      req.user.role,
+    );
   }
 
   @Get('project/:projectId')
   @ApiOperation({
     summary: 'Get latest QA analysis for a project',
-    description: 'Retrieve the latest QA analysis result for a specific project (for backward compatibility)',
+    description:
+      'Retrieve the latest QA analysis result for a specific project (for backward compatibility)',
   })
   @ApiParam({
     name: 'projectId',
@@ -92,7 +95,11 @@ export class QAAnalysisController {
     @GetUser('id') userId: string,
     @Request() req,
   ) {
-    return this.qaAnalysisService.getQAAnalysisByProjectId(projectId, userId, req.user.role);
+    return this.qaAnalysisService.getQAAnalysisByProjectId(
+      projectId,
+      userId,
+      req.user.role,
+    );
   }
 
   @Get('project/:projectId/stats')
@@ -120,7 +127,8 @@ export class QAAnalysisController {
   @Get('project/:projectId/aggregated-stats')
   @ApiOperation({
     summary: 'Get aggregated tokens and cost for all QA analyses in a project',
-    description: 'Retrieve combined token usage and total cost for all QA analyses in a project',
+    description:
+      'Retrieve combined token usage and total cost for all QA analyses in a project',
   })
   @ApiParam({
     name: 'projectId',
@@ -161,7 +169,7 @@ export class QAAnalysisController {
             },
           },
         },
-        totalCostUSD: { type: 'number', example: 0.125400 },
+        totalCostUSD: { type: 'number', example: 0.1254 },
       },
     },
   })
@@ -204,7 +212,11 @@ export class QAAnalysisController {
     @GetUser('id') userId: string,
     @Request() req,
   ) {
-    return this.qaAnalysisService.getSegmentsByProjectId(projectId, userId, req.user.role);
+    return this.qaAnalysisService.getSegmentsByProjectId(
+      projectId,
+      userId,
+      req.user.role,
+    );
   }
 
   @Get(':qaAnalysisId/segments')
@@ -406,6 +418,49 @@ export class QAAnalysisController {
     res.end(buffer);
   }
 
+  @Get('project/:projectId/export/consolidated-project-report')
+  @ApiOperation({
+    summary: 'Export consolidated project-level report',
+    description:
+      'Export a comprehensive consolidated report for the entire project including all AI QA issues, rules-based checks, and cross-file consistency checks across all analyses',
+  })
+  @ApiParam({
+    name: 'projectId',
+    description: 'Project ID',
+    example: '123e4567-e89b-12d3-a456-426614174000',
+  })
+  @ApiResponse({
+    status: 200,
+    description:
+      'Excel file with consolidated project report generated successfully',
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Project not found',
+  })
+  async exportConsolidatedProjectReport(
+    @Param('projectId') projectId: string,
+    @Res() res: Response,
+    @Request() req,
+  ) {
+    const buffer = await this.qaAnalysisService.exportConsolidatedProjectReport(
+      projectId,
+      req.user.id,
+      req.user.role,
+    );
+
+    const filename = `qa-project-report-${projectId}-${Date.now()}.xlsx`;
+
+    res.set({
+      'Content-Type':
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Content-Disposition': `attachment; filename="${filename}"`,
+      'Content-Length': buffer.length,
+    });
+
+    res.end(buffer);
+  }
+
   @Get(':qaAnalysisId/export/consolidated-report')
   @ApiOperation({
     summary: 'Export consolidated report with AI issues and QA checks',
@@ -469,7 +524,11 @@ export class QAAnalysisController {
     @GetUser('id') userId: string,
     @Request() req,
   ) {
-    return this.qaAnalysisService.getSegmentComments(segmentId, userId, req.user.role);
+    return this.qaAnalysisService.getSegmentComments(
+      segmentId,
+      userId,
+      req.user.role,
+    );
   }
 
   @Post('segments/:segmentId/comments')
@@ -575,13 +634,18 @@ export class QAAnalysisController {
     @GetUser('id') userId: string,
     @Request() req,
   ) {
-    return this.qaAnalysisService.deleteSegmentComment(commentId, userId, req.user.role);
+    return this.qaAnalysisService.deleteSegmentComment(
+      commentId,
+      userId,
+      req.user.role,
+    );
   }
 
   @Post('project/:projectId/start')
   @ApiOperation({
     summary: 'Start a new QA analysis',
-    description: 'Manually trigger a new QA analysis for selected files in a project',
+    description:
+      'Manually trigger a new QA analysis for selected files in a project',
   })
   @ApiParam({
     name: 'projectId',
@@ -595,7 +659,10 @@ export class QAAnalysisController {
       type: 'object',
       properties: {
         jobId: { type: 'string', example: 'clxyz123456789' },
-        message: { type: 'string', example: 'QA analysis job started successfully' },
+        message: {
+          type: 'string',
+          example: 'QA analysis job started successfully',
+        },
       },
     },
   })
@@ -605,7 +672,8 @@ export class QAAnalysisController {
   })
   async startQAAnalysis(
     @Param('projectId') projectId: string,
-    @Body() startQADto: {
+    @Body()
+    startQADto: {
       sourceFileId: string;
       termListFileId?: string;
       analysisName?: string;
@@ -651,7 +719,10 @@ export class QAAnalysisController {
     schema: {
       type: 'object',
       properties: {
-        message: { type: 'string', example: 'QA analysis deleted successfully' },
+        message: {
+          type: 'string',
+          example: 'QA analysis deleted successfully',
+        },
       },
     },
   })

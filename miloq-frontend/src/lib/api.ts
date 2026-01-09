@@ -722,6 +722,16 @@ export const qaAnalysisApi = {
     return response.data;
   },
 
+  exportConsolidatedProjectReport: async (projectId: string): Promise<Blob> => {
+    const response = await api.get(
+      `/qa-analysis/project/${projectId}/export/consolidated-project-report`,
+      {
+        responseType: "blob",
+      }
+    );
+    return response.data;
+  },
+
   // Segment Comments API
   getSegmentComments: async (segmentId: string): Promise<SegmentComment[]> => {
     const response = await api.get<SegmentComment[]>(
