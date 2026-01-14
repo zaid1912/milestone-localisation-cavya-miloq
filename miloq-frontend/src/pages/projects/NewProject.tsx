@@ -201,17 +201,17 @@ export default function NewProject() {
         <form onSubmit={form.handleSubmit(onSubmit)} className="">
           <div className="w-full space-y-8">
             {/* Information Box */}
-            <Alert className="bg-blue-50 border-blue-200 dark:bg-blue-950 dark:border-blue-800">
-              <Info className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-              <AlertDescription className="text-sm text-blue-900 dark:text-blue-100">
+            <Alert className="bg-accent/10 border-accent/30 dark:bg-accent/20 dark:border-accent/40">
+              <Info className="h-4 w-4 text-accent dark:text-accent" />
+              <AlertDescription className="text-sm text-foreground dark:text-foreground">
                 <ul className="list-disc list-inside space-y-2">
                   <li>
                     <strong>Each project can only be run for a single language pair.</strong>
                     {" "}Add your project ID and the language pair will be added to the end once you upload the XLIFF files.
                   </li>
                   <li>
-                    <strong>Example:</strong> <code className="bg-blue-100 dark:bg-blue-900 px-1.5 py-0.5 rounded">BK_145666</code> will become{" "}
-                    <code className="bg-blue-100 dark:bg-blue-900 px-1.5 py-0.5 rounded">BK_145666_en_to_no</code>
+                    <strong>Example:</strong> <code className="bg-accent/20 dark:bg-accent/30 px-1.5 py-0.5 rounded">BK_145666</code> will become{" "}
+                    <code className="bg-accent/20 dark:bg-accent/30 px-1.5 py-0.5 rounded">BK_145666_en_to_no</code>
                   </li>
                   <li>
                     <strong>For each new language pair</strong> (even for the same client), create a new project.

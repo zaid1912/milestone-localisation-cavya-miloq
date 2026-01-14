@@ -16,12 +16,14 @@ import {
   Users2Icon,
   Activity,
   Menu as MenuIcon,
+  ArrowLeft,
   X as CloseIcon,
   LucideMail,
   MessageSquare,
   FileSearch,
   Languages,
   Home,
+  ArrowRight,
 } from "lucide-react";
 import Image from "next/image";
 import { useUser } from "@/contexts/UserContext";
@@ -269,7 +271,7 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
 
   // Main Cavya navigation items
   const navItems = [
-    { title: "Kavia QA", href: "/miloq", icon: Languages },
+    { title: "CavyaQA", href: "/miloq", icon: Languages },
     { title: "Style Guide Generator", href: "/style-guide", icon: FileText },
     { title: "Glossary Generator", href: "/glossary", icon: Book },
     { title: "Smart Document Analyser", href: "/analyser", icon: FileSearch },
@@ -500,7 +502,11 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
                 isSidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"
               }
             >
-              <MenuIcon className="w-5 h-5" />
+              {isSidebarCollapsed ? (
+                <ArrowRight className="w-5 h-5" />
+              ) : (
+                <ArrowLeft className="w-5 h-5" />
+              )}
             </button>
           </div>
 

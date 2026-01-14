@@ -289,7 +289,7 @@ export const ProjectQAAnalysesTab: React.FC<ProjectQAAnalysesTabProps> = ({
                           onClick={() =>
                             onActiveTabChange("segments", selectedQAAnalysis.id)
                           }
-                          className="text-xs sm:text-sm"
+                          className="text-xs sm:text-sm bg-[#E7746C] text-white"
                         >
                           <span className="hidden sm:inline">
                             View AI QA report
@@ -625,7 +625,7 @@ export const ProjectQAAnalysesTab: React.FC<ProjectQAAnalysesTabProps> = ({
                                   </div>
                                 )}
 
-                                {parsedInstructions?.projectContext ? (
+                                {/* {parsedInstructions?.projectContext ? (
                                   <div className="group hover:bg-muted/30 p-3 rounded-lg transition-colors">
                                     <Label className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
                                       Project Context
@@ -643,7 +643,7 @@ export const ProjectQAAnalysesTab: React.FC<ProjectQAAnalysesTabProps> = ({
                                       --
                                     </p>
                                   </div>
-                                )}
+                                )} */}
 
                                 {parsedInstructions?.genderHandling ? (
                                   <div className="group hover:bg-muted/30 p-3 rounded-lg transition-colors">
@@ -797,6 +797,7 @@ export const ProjectQAAnalysesTab: React.FC<ProjectQAAnalysesTabProps> = ({
                                 selectedQAAnalysis.id
                               )
                             }
+                            className="text-xs sm:text-sm bg-[#E7746C] text-white"
                           >
                             View AI QA report
                           </Button>
@@ -1120,7 +1121,7 @@ export const ProjectQAAnalysesTab: React.FC<ProjectQAAnalysesTabProps> = ({
                                     </div>
                                   )}
 
-                                  {parsedInstructions?.projectContext ? (
+                                  {/* {parsedInstructions?.projectContext ? (
                                     <div className="group hover:bg-muted/30 p-3 rounded-lg transition-colors">
                                       <Label className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
                                         Project Context
@@ -1138,7 +1139,7 @@ export const ProjectQAAnalysesTab: React.FC<ProjectQAAnalysesTabProps> = ({
                                         --
                                       </p>
                                     </div>
-                                  )}
+                                  )} */}
 
                                   {parsedInstructions?.genderHandling ? (
                                     <div className="group hover:bg-muted/30 p-3 rounded-lg transition-colors">

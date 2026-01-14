@@ -252,6 +252,7 @@ export default function SegmentDetailPanel({
                           </div>
                         )}
                       {(qaAnalysisStats?.aiProvider === "gemini" ||
+                        qaAnalysisStats?.aiProvider === "gemini-flash" ||
                         qaAnalysisStats?.aiProvider ===
                           "gemini-3-flash-preview" ||
                         qaAnalysisStats?.aiProvider === "dual") &&
@@ -308,6 +309,8 @@ export default function SegmentDetailPanel({
                 (qaAnalysisStats?.aiProvider === "gemini" &&
                   selectedSegment.geminiResult) ||
                 (qaAnalysisStats?.aiProvider === "gemini-3-flash-preview" &&
+                  selectedSegment.geminiResult) ||
+                (qaAnalysisStats?.aiProvider === "gemini-flash" &&
                   selectedSegment.geminiResult) ||
                 (qaAnalysisStats?.aiProvider === "dual" &&
                   (selectedSegment.claudeResult ||
@@ -384,6 +387,9 @@ export default function SegmentDetailPanel({
                       )}
 
                     {(qaAnalysisStats?.aiProvider === "gemini" ||
+                      qaAnalysisStats?.aiProvider === "gemini-flash" ||
+                      qaAnalysisStats?.aiProvider ===
+                        "gemini-3-flash-preview" ||
                       qaAnalysisStats?.aiProvider === "dual") &&
                       selectedSegment.geminiResult && (
                         <Card>
