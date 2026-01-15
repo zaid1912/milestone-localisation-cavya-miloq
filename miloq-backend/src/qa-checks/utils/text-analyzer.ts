@@ -562,16 +562,33 @@ export class TextAnalyzer {
   }
 
   /**
-   * Find spaces before punctuation
+   * Find spaces before punctuation (language-aware for French and other languages)
    */
   static findSpacesBeforePunctuation(
     text: string,
+    targetLanguage?: string,
   ): Array<{ punctuation: string; position: number }> {
     const issues: Array<{ punctuation: string; position: number }> = [];
+
+    // French and some other languages require a space before certain punctuation
+    const isFrench = targetLanguage?.toLowerCase().startsWith('fr');
+
+    // In French, space is REQUIRED before: ? ! : ;
+    // Space is NOT allowed before: . ,
+    const frenchRequiredSpacePunct = ['?', '!', ':', ';'];
+
+    // Pattern to find spaces before punctuation
     const pattern = /\s+([.,!?;:])/g;
-    let match;
+    let match: RegExpExecArray | null;
 
     while ((match = pattern.exec(text)) !== null) {
+      const punctuation = match[1];
+
+      // Skip if French and this punctuation requires a space
+      if (isFrench && frenchRequiredSpacePunct.includes(punctuation)) {
+        continue;
+      }
+
       issues.push({
         punctuation: match[1],
         position: match.index,

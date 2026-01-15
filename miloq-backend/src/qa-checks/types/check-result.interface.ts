@@ -5,6 +5,7 @@ export interface SegmentData {
   segmentOrder: number;
   sourceText: string;
   targetText: string;
+  targetLanguage?: string;
 }
 
 export interface CheckResult {

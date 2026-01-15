@@ -87,7 +87,7 @@ export const CHECK_METADATA: CheckMetadata[] = [
   {
     checkType: 'number_value_mismatch',
     category: 'DATES_NUMBERS',
-    displayName: 'Number Value Mismatch',
+    displayName: 'Number Values Inconsistent',
     description: 'Numeric values in source and target do not match',
     tags: [CheckTag.CRITICAL, CheckTag.TECHNICAL],
     severity: 'warning',
@@ -105,7 +105,7 @@ export const CHECK_METADATA: CheckMetadata[] = [
   {
     checkType: 'alphanumeric_mismatch',
     category: 'DATES_NUMBERS',
-    displayName: 'Alphanumeric Code Count Mismatch',
+    displayName: 'Alphanumeric Count Mismatch',
     description:
       'Number of alphanumeric codes differs between source and target',
     tags: [CheckTag.RECOMMENDED, CheckTag.TECHNICAL],
@@ -115,7 +115,7 @@ export const CHECK_METADATA: CheckMetadata[] = [
   {
     checkType: 'alphanumeric_value_mismatch',
     category: 'DATES_NUMBERS',
-    displayName: 'Alphanumeric Code Value Mismatch',
+    displayName: 'Alphanumeric Values Inconsistent',
     description: 'Alphanumeric codes in source and target do not match',
     tags: [CheckTag.RECOMMENDED, CheckTag.TECHNICAL],
     severity: 'warning',
@@ -126,7 +126,7 @@ export const CHECK_METADATA: CheckMetadata[] = [
   {
     checkType: 'unmatched_brackets_quotes',
     category: 'PUNCTUATION',
-    displayName: 'Unmatched Brackets/Quotes',
+    displayName: 'Bracket Mismatch',
     description: 'Brackets or quotes are not properly matched in target',
     tags: [CheckTag.CRITICAL],
     severity: 'warning',
@@ -154,27 +154,10 @@ export const CHECK_METADATA: CheckMetadata[] = [
     checkType: 'space_before_punctuation',
     category: 'PUNCTUATION',
     displayName: 'Space Before Punctuation',
-    description: 'Extra space found before punctuation mark',
+    description:
+      'Extra space found before punctuation mark (French-aware: allows space before ?, !, :, ;)',
     tags: [CheckTag.FORMATTING],
     severity: 'warning',
-    defaultEnabled: true,
-  },
-  {
-    checkType: 'trailing_space',
-    category: 'PUNCTUATION',
-    displayName: 'Trailing Space',
-    description: 'Extra space at the end of segment',
-    tags: [CheckTag.FORMATTING, CheckTag.OPTIONAL],
-    severity: 'info',
-    defaultEnabled: true,
-  },
-  {
-    checkType: 'leading_space',
-    category: 'PUNCTUATION',
-    displayName: 'Leading Space',
-    description: 'Extra space at the beginning of segment',
-    tags: [CheckTag.FORMATTING, CheckTag.OPTIONAL],
-    severity: 'info',
     defaultEnabled: true,
   },
   {
@@ -195,21 +178,12 @@ export const CHECK_METADATA: CheckMetadata[] = [
     severity: 'warning',
     defaultEnabled: true,
   },
-  {
-    checkType: 'multiple_spaces',
-    category: 'PUNCTUATION',
-    displayName: 'Multiple Consecutive Spaces',
-    description: 'Multiple spaces found in a row',
-    tags: [CheckTag.FORMATTING, CheckTag.OPTIONAL],
-    severity: 'info',
-    defaultEnabled: true,
-  },
 
   // ========== CONSISTENCY CATEGORY ==========
   {
     checkType: 'inconsistency_in_target',
     category: 'CONSISTENCY',
-    displayName: 'Inconsistent Target Translation',
+    displayName: 'Target Inconsistency',
     description: 'Same source text has different translations',
     tags: [CheckTag.CONSISTENCY, CheckTag.RECOMMENDED],
     severity: 'warning',
@@ -218,7 +192,7 @@ export const CHECK_METADATA: CheckMetadata[] = [
   {
     checkType: 'inconsistency_in_source',
     category: 'CONSISTENCY',
-    displayName: 'Inconsistent Source for Target',
+    displayName: 'Source Inconsistency',
     description: 'Same target text used for different source texts',
     tags: [CheckTag.CONSISTENCY, CheckTag.OPTIONAL],
     severity: 'info',
@@ -227,7 +201,7 @@ export const CHECK_METADATA: CheckMetadata[] = [
   {
     checkType: 'source_equals_target',
     category: 'CONSISTENCY',
-    displayName: 'Source Equals Target',
+    displayName: 'Identical Source and Target',
     description: 'Source and target text are identical',
     tags: [CheckTag.OPTIONAL],
     severity: 'info',
@@ -296,6 +270,24 @@ export const CHECK_METADATA: CheckMetadata[] = [
     category: 'FORMATTING',
     displayName: 'Double Space',
     description: 'Multiple consecutive spaces found',
+    tags: [CheckTag.FORMATTING],
+    severity: 'warning',
+    defaultEnabled: true,
+  },
+  {
+    checkType: 'leading_space',
+    category: 'FORMATTING',
+    displayName: 'Leading Space',
+    description: 'Text starts with a space',
+    tags: [CheckTag.FORMATTING],
+    severity: 'warning',
+    defaultEnabled: true,
+  },
+  {
+    checkType: 'trailing_space',
+    category: 'FORMATTING',
+    displayName: 'Trailing Space',
+    description: 'Text ends with a space',
     tags: [CheckTag.FORMATTING],
     severity: 'warning',
     defaultEnabled: true,

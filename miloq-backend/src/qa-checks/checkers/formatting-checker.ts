@@ -104,7 +104,7 @@ export class FormattingChecker extends BaseChecker {
             segment,
             'leading_space',
             'Target text starts with a space',
-            'info',
+            'warning',
             {
               position: 0,
               actualValue: 'Leading space',
@@ -119,7 +119,7 @@ export class FormattingChecker extends BaseChecker {
             segment,
             'trailing_space',
             'Target text ends with a space',
-            'info',
+            'warning',
             {
               position: targetText.length - 1,
               actualValue: 'Trailing space',

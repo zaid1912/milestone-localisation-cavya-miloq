@@ -50,7 +50,7 @@ interface BatchRunState {
 const categoryLabels: Record<CheckCategory, string> = {
   TAGS: "Tags",
   DATES_NUMBERS: "Dates & Numbers",
-  PUNCTUATION: "Punctuation",
+  PUNCTUATION: "Punctuation & Formatting",
   SPELLING: "Spelling",
   CONSISTENCY: "Consistency",
   FORMATTING: "Formatting",
@@ -982,7 +982,9 @@ export function QAChecksTab({
                         <div className="flex items-start gap-2">
                           <CheckCircle className="h-5 w-5 text-green-500 mt-0.5" />
                           <div>
-                            <p className="font-medium">Punctuation</p>
+                            <p className="font-medium">
+                              Punctuation & Formatting
+                            </p>
                             <p className="text-sm text-muted-foreground">
                               Punctuation marks and quotation consistency
                             </p>

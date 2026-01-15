@@ -83,6 +83,12 @@ export class QAChecksService {
       },
     });
 
+    // Add targetLanguage to each segment for language-aware checks
+    const segmentsWithLanguage = segments.map((segment) => ({
+      ...segment,
+      targetLanguage: qaAnalysis.targetLanguage,
+    }));
+
     if (segments.length === 0) {
       console.log(`No segments found for QA analysis ${qaAnalysisId}`);
       return;
@@ -265,7 +271,9 @@ export class QAChecksService {
       console.log(
         `Running checker: ${checker.constructor.name} (${completedCheckers + 1}/${totalCheckers})`,
       );
-      const checkerResults = await checker.check(segments as SegmentData[]);
+      const checkerResults = await checker.check(
+        segmentsWithLanguage as SegmentData[],
+      );
 
       // Filter results by checkTypesToRun if specified
       const filteredResults = checkTypesToRun
