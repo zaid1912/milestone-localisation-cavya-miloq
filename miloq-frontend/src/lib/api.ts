@@ -1123,6 +1123,221 @@ export const qaChecksApi = {
   },
 };
 
+// File-Based QA Checks Types
+export type FileBasedCheckRunStatus =
+  | "pending"
+  | "processing"
+  | "completed"
+  | "failed";
+
+export interface FileBasedCheckRun {
+  id: string;
+  projectId: string;
+  userId: string;
+  runName: string;
+  selectedFileIds: string[];
+  termListFileId?: string;
+  selectedCategories: string[];
+  selectedCheckTypes: string[];
+  status: FileBasedCheckRunStatus;
+  totalChecksFound: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FileBasedQACheck {
+  id: string;
+  checkRunId: string;
+  fileId: string;
+  fileName?: string;
+  segmentId: string;
+  segmentOrder: number;
+  checkCategory: CheckCategory;
+  checkType: string;
+  severity: Severity;
+  description: string;
+  sourceText: string;
+  targetText: string;
+  expectedValue?: string;
+  actualValue?: string;
+  position?: number;
+  context?: any;
+  status: QACheckStatus;
+  isConfirmed: boolean;
+  reviewedBy?: string;
+  reviewedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+  file_based_check_comments?: FileBasedCheckComment[];
+  files?: {
+    id: string;
+    fileName: string;
+  };
+}
+
+export interface FileBasedCheckComment {
+  id: string;
+  checkId: string;
+  userId: string;
+  content: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FileBasedCheckStats {
+  total: number;
+  byCategory: Record<string, number>;
+  bySeverity: Record<string, number>;
+  byStatus: Record<string, number>;
+  byFile: Array<{ fileId: string; fileName: string; count: number }>;
+}
+
+export interface CreateFileBasedCheckRunDto {
+  runName: string;
+  selectedFileIds: string[];
+  termListFileId?: string;
+  selectedCategories?: string[];
+  selectedCheckTypes?: string[];
+}
+
+// File-Based QA Checks API
+export const fileBasedChecksApi = {
+  // Create a new file-based check run
+  createCheckRun: async (
+    projectId: string,
+    data: CreateFileBasedCheckRunDto
+  ): Promise<FileBasedCheckRun> => {
+    const response = await api.post<FileBasedCheckRun>(
+      `/file-based-checks/projects/${projectId}/runs`,
+      data
+    );
+    return response.data;
+  },
+
+  // Get all check runs for a project
+  getCheckRunsByProject: async (
+    projectId: string
+  ): Promise<FileBasedCheckRun[]> => {
+    const response = await api.get<FileBasedCheckRun[]>(
+      `/file-based-checks/projects/${projectId}/runs`
+    );
+    return response.data;
+  },
+
+  // Get a specific check run by ID
+  getCheckRunById: async (checkRunId: string): Promise<FileBasedCheckRun> => {
+    const response = await api.get<FileBasedCheckRun>(
+      `/file-based-checks/runs/${checkRunId}`
+    );
+    return response.data;
+  },
+
+  // Get all checks for a check run
+  getChecksByRunId: async (
+    checkRunId: string,
+    filters?: {
+      category?: CheckCategory;
+      severity?: Severity;
+      status?: QACheckStatus;
+      fileId?: string;
+    }
+  ): Promise<FileBasedQACheck[]> => {
+    const params = new URLSearchParams();
+    if (filters?.category) params.append("category", filters.category);
+    if (filters?.severity) params.append("severity", filters.severity);
+    if (filters?.status) params.append("status", filters.status);
+    if (filters?.fileId) params.append("fileId", filters.fileId);
+
+    const url = `/file-based-checks/runs/${checkRunId}/checks${params.toString() ? `?${params.toString()}` : ""}`;
+    const response = await api.get<FileBasedQACheck[]>(url);
+    return response.data;
+  },
+
+  // Get check statistics for a run
+  getCheckStats: async (checkRunId: string): Promise<FileBasedCheckStats> => {
+    const response = await api.get<FileBasedCheckStats>(
+      `/file-based-checks/runs/${checkRunId}/stats`
+    );
+    return response.data;
+  },
+
+  // Get a single check by ID
+  getCheckById: async (checkId: string): Promise<FileBasedQACheck> => {
+    const response = await api.get<FileBasedQACheck>(
+      `/file-based-checks/checks/${checkId}`
+    );
+    return response.data;
+  },
+
+  // Update check confirmation status
+  updateCheckConfirmation: async (
+    checkId: string,
+    isConfirmed: boolean
+  ): Promise<FileBasedQACheck> => {
+    const response = await api.patch<FileBasedQACheck>(
+      `/file-based-checks/checks/${checkId}/confirm`,
+      { isConfirmed }
+    );
+    return response.data;
+  },
+
+  // Bulk update check confirmation status
+  bulkUpdateCheckConfirmation: async (
+    checkIds: string[],
+    isConfirmed: boolean
+  ): Promise<{ count: number }> => {
+    const response = await api.patch<{ count: number }>(
+      `/file-based-checks/checks/bulk/confirm`,
+      { checkIds, isConfirmed }
+    );
+    return response.data;
+  },
+
+  // Update check status
+  updateCheckStatus: async (
+    checkId: string,
+    status: QACheckStatus
+  ): Promise<FileBasedQACheck> => {
+    const response = await api.patch<FileBasedQACheck>(
+      `/file-based-checks/checks/${checkId}/status`,
+      { status }
+    );
+    return response.data;
+  },
+
+  // Get comments for a check
+  getCheckComments: async (
+    checkId: string
+  ): Promise<FileBasedCheckComment[]> => {
+    const response = await api.get<FileBasedCheckComment[]>(
+      `/file-based-checks/checks/${checkId}/comments`
+    );
+    return response.data;
+  },
+
+  // Add a comment to a check
+  addCheckComment: async (
+    checkId: string,
+    content: string
+  ): Promise<FileBasedCheckComment> => {
+    const response = await api.post<FileBasedCheckComment>(
+      `/file-based-checks/checks/${checkId}/comments`,
+      { content }
+    );
+    return response.data;
+  },
+
+  // Delete a check comment
+  deleteCheckComment: async (commentId: string): Promise<void> => {
+    await api.delete(`/file-based-checks/comments/${commentId}`);
+  },
+
+  // Delete a check run
+  deleteCheckRun: async (checkRunId: string): Promise<void> => {
+    await api.delete(`/file-based-checks/runs/${checkRunId}`);
+  },
+};
+
 // Cross-File Consistency Types
 export type CrossFileCheckType =
   | "cross_file_target_inconsistency"

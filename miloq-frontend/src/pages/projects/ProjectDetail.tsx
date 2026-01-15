@@ -41,7 +41,8 @@ import {
 import { toast } from "@/hooks/use-toast";
 import { ProjectAssetsTab } from "@/components/ProjectAssetsTab";
 import { ProjectQAAnalysesTab } from "@/components/ProjectQAAnalysesTab";
-import { QAChecksTab } from "@/components/QAChecksTab";
+// import { QAChecksTab } from "@/components/QAChecksTab";
+import { UnifiedChecksTab } from "@/components/unifiedChecksTab";
 import { CrossFileConsistencyTab } from "@/components/CrossFileConsistencyTab";
 import { jobTracker } from "@/lib/jobTracker";
 import SegmentDetailPanel from "@/components/projects/SegmentDetailPanel";
@@ -1972,7 +1973,9 @@ export default function ProjectDetail() {
             </TabsContent>
 
             <TabsContent value="qa-checks" className="py-4 sm:py-6">
-              <QAChecksTab
+              {/* <QAChecksTab */}
+              <UnifiedChecksTab
+                projectId={id!}
                 availableQAAnalyses={availableQAAnalyses}
                 selectedQAAnalysisId={selectedQAAnalysisForSegments}
                 onQAAnalysisChange={setSelectedQAAnalysisForSegments}

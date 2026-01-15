@@ -1,0 +1,673 @@
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { PrismaService } from '../database/prisma.service';
+import { SupabaseService } from '../supabase/supabase.service';
+import { FileValidationService } from '../files/file-validation.service';
+import { v4 as uuidv4 } from 'uuid';
+import {
+  CheckResult,
+  SegmentData,
+} from '../qa-checks/types/check-result.interface';
+import { BaseChecker } from '../qa-checks/checkers/base-checker';
+import { TagChecker } from '../qa-checks/checkers/tag-checker';
+import { NumberChecker } from '../qa-checks/checkers/number-checker';
+import { PunctuationChecker } from '../qa-checks/checkers/punctuation-checker';
+import { ConsistencyChecker } from '../qa-checks/checkers/consistency-checker';
+import { OtherChecker } from '../qa-checks/checkers/other-checker';
+import { FormattingChecker } from '../qa-checks/checkers/formatting-checker';
+import { TerminologyChecker } from '../qa-checks/checkers/terminology-checker';
+import { TranslationMemoryChecker } from '../qa-checks/checkers/translation-memory-checker';
+import {
+  CreateFileBasedCheckRunDto,
+  FileBasedCheckStatsDto,
+} from './dto/file-based-check.dto';
+
+@Injectable()
+export class FileBasedChecksService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly supabaseService: SupabaseService,
+    private readonly fileValidationService: FileValidationService,
+  ) {}
+
+  /**
+   * Create and run a new file-based check run
+   */
+  async createCheckRun(
+    projectId: string,
+    userId: string,
+    dto: CreateFileBasedCheckRunDto,
+  ) {
+    console.log(`[FileBasedChecks] Starting check run: ${dto.runName}`);
+
+    // Verify all selected files exist and are XLIFF files
+    const files = await this.prisma.file.findMany({
+      where: {
+        id: { in: dto.selectedFileIds },
+        projectId,
+        type: 'xliff',
+      },
+    });
+
+    if (files.length !== dto.selectedFileIds.length) {
+      throw new NotFoundException(
+        'One or more selected files not found or are not XLIFF files',
+      );
+    }
+
+    // Create check run record
+    const checkRun = await this.prisma.file_based_check_runs.create({
+      data: {
+        id: uuidv4(),
+        project_id: projectId,
+        user_id: userId,
+        run_name: dto.runName,
+        selected_file_ids: dto.selectedFileIds,
+        term_list_file_id: dto.termListFileId || null,
+        selected_categories: dto.selectedCategories || [],
+        selected_check_types: dto.selectedCheckTypes || [],
+        status: 'processing',
+      },
+    });
+
+    // Run checks asynchronously
+    this.runChecksAsync(
+      checkRun.id,
+      files,
+      dto.termListFileId,
+      dto.selectedCategories,
+      dto.selectedCheckTypes,
+    ).catch((error) => {
+      console.error(
+        `[FileBasedChecks] Error running checks for ${checkRun.id}:`,
+        error,
+      );
+      this.prisma.file_based_check_runs.update({
+        where: { id: checkRun.id },
+        data: { status: 'failed' },
+      });
+    });
+
+    return checkRun;
+  }
+
+  /**
+   * Run checks on files asynchronously
+   */
+  private async runChecksAsync(
+    checkRunId: string,
+    files: any[],
+    termListFileId?: string,
+    selectedCategories?: string[],
+    selectedCheckTypes?: string[],
+  ) {
+    console.log(
+      `[FileBasedChecks] Running checks for run ${checkRunId} on ${files.length} files`,
+    );
+
+    try {
+      let termList: Array<{ source: string; target: string }> | null = null;
+
+      // Load term list if provided
+      if (termListFileId) {
+        const termListFile = await this.prisma.file.findUnique({
+          where: { id: termListFileId },
+        });
+
+        if (termListFile) {
+          try {
+            console.log(
+              `[FileBasedChecks] Loading term list: ${termListFile.fileName}`,
+            );
+            const termListBuffer =
+              await this.supabaseService.downloadFileAsBuffer(
+                termListFile.fileUrl,
+              );
+            const xlsxValidation =
+              this.fileValidationService.validateXLSXContent(termListBuffer);
+
+            if (xlsxValidation.isValid && xlsxValidation.csvContent) {
+              termList = this.fileValidationService.parseTermListToJSON(
+                xlsxValidation.csvContent,
+              );
+              console.log(
+                `[FileBasedChecks] Loaded ${termList.length} terms from term list`,
+              );
+            }
+          } catch (error) {
+            console.error('[FileBasedChecks] Error loading term list:', error);
+          }
+        }
+      }
+
+      const allCheckResults: Array<CheckResult & { fileId: string }> = [];
+
+      // Process each file
+      for (const file of files) {
+        console.log(`[FileBasedChecks] Processing file: ${file.fileName}`);
+
+        // Download and parse XLIFF file
+        const xliffContent = await this.supabaseService.downloadFileAsString(
+          file.fileUrl,
+        );
+        const parsedData =
+          this.fileValidationService.parseXLIFFContent(xliffContent);
+
+        if (!parsedData.segments || parsedData.segments.length === 0) {
+          console.warn(
+            `[FileBasedChecks] No segments found in file: ${file.fileName}`,
+          );
+          continue;
+        }
+
+        console.log(
+          `[FileBasedChecks] Found ${parsedData.segments.length} segments in ${file.fileName}`,
+        );
+
+        // Convert to SegmentData format with sequential order
+        const segments: SegmentData[] = parsedData.segments.map(
+          (seg, index) => ({
+            segmentId: seg.segmentId,
+            segmentOrder: index + 1,
+            sourceText: seg.sourceText,
+            targetText: seg.targetText,
+            targetLanguage: parsedData.targetLanguage || undefined,
+          }),
+        );
+
+        // Build checkers based on selected categories
+        const checkers = this.buildCheckers(selectedCategories, termList);
+
+        // Run all checkers
+        for (const checker of checkers) {
+          console.log(
+            `[FileBasedChecks] Running ${checker.constructor.name} on ${file.fileName}`,
+          );
+          const results = await checker.check(segments);
+
+          // Filter by checkTypes if specified
+          const filteredResults =
+            selectedCheckTypes && selectedCheckTypes.length > 0
+              ? results.filter((r) => selectedCheckTypes.includes(r.checkType))
+              : results;
+
+          // Add fileId to each result
+          filteredResults.forEach((result) => {
+            allCheckResults.push({
+              ...result,
+              fileId: file.id,
+            });
+          });
+
+          console.log(
+            `[FileBasedChecks] ${checker.constructor.name} found ${filteredResults.length} issues in ${file.fileName}`,
+          );
+        }
+      }
+
+      console.log(
+        `[FileBasedChecks] Total checks found: ${allCheckResults.length}`,
+      );
+
+      // Save all checks to database
+      if (allCheckResults.length > 0) {
+        await this.prisma.file_based_qa_checks.createMany({
+          data: allCheckResults.map((result) => ({
+            id: uuidv4(),
+            check_run_id: checkRunId,
+            file_id: result.fileId,
+            segment_id: result.segmentId,
+            segment_order: result.segmentOrder,
+            check_category: result.checkCategory,
+            check_type: result.checkType,
+            severity: result.severity,
+            description: result.description,
+            source_text: result.sourceText,
+            target_text: result.targetText,
+            expected_value: result.expectedValue,
+            actual_value: result.actualValue,
+            position: result.position,
+            context: result.context as any,
+            status: 'pending',
+          })),
+        });
+      }
+
+      // Update check run status
+      await this.prisma.file_based_check_runs.update({
+        where: { id: checkRunId },
+        data: {
+          status: 'completed',
+          total_checks_found: allCheckResults.length,
+        },
+      });
+
+      console.log(
+        `[FileBasedChecks] Check run ${checkRunId} completed successfully`,
+      );
+    } catch (error) {
+      console.error(`[FileBasedChecks] Error in runChecksAsync:`, error);
+      throw error;
+    }
+  }
+
+  /**
+   * Build checkers based on selected categories
+   */
+  private buildCheckers(
+    selectedCategories: string[] | undefined,
+    termList: Array<{ source: string; target: string }> | null,
+  ): BaseChecker[] {
+    const checkers: BaseChecker[] = [];
+
+    const shouldRunCategory = (category: string): boolean => {
+      return (
+        !selectedCategories ||
+        selectedCategories.length === 0 ||
+        selectedCategories.includes(category)
+      );
+    };
+
+    if (shouldRunCategory('TAGS')) {
+      checkers.push(new TagChecker());
+    }
+
+    if (shouldRunCategory('DATES_NUMBERS')) {
+      checkers.push(new NumberChecker());
+    }
+
+    if (shouldRunCategory('PUNCTUATION')) {
+      checkers.push(new PunctuationChecker());
+    }
+
+    if (shouldRunCategory('CONSISTENCY')) {
+      checkers.push(new ConsistencyChecker());
+    }
+
+    if (shouldRunCategory('TRANSLATION_MEMORY')) {
+      checkers.push(new TranslationMemoryChecker());
+    }
+
+    if (shouldRunCategory('OTHER')) {
+      checkers.push(new OtherChecker());
+    }
+
+    if (shouldRunCategory('FORMATTING')) {
+      checkers.push(new FormattingChecker());
+    }
+
+    if (shouldRunCategory('TERMINOLOGY') && termList && termList.length > 0) {
+      checkers.push(new TerminologyChecker(termList));
+    }
+
+    return checkers;
+  }
+
+  /**
+   * Transform snake_case to camelCase for check runs
+   */
+  private transformCheckRun(run: any) {
+    return {
+      id: run.id,
+      projectId: run.project_id,
+      userId: run.user_id,
+      runName: run.run_name,
+      selectedFileIds: run.selected_file_ids,
+      termListFileId: run.term_list_file_id,
+      selectedCategories: run.selected_categories,
+      selectedCheckTypes: run.selected_check_types,
+      status: run.status,
+      totalChecksFound: run.total_checks_found,
+      createdAt: run.created_at,
+      updatedAt: run.updated_at,
+    };
+  }
+
+  /**
+   * Transform snake_case to camelCase for checks
+   */
+  private transformCheck(check: any) {
+    return {
+      id: check.id,
+      checkRunId: check.check_run_id,
+      fileId: check.file_id,
+      segmentId: check.segment_id,
+      segmentOrder: check.segment_order,
+      checkCategory: check.check_category,
+      checkType: check.check_type,
+      severity: check.severity,
+      description: check.description,
+      sourceText: check.source_text,
+      targetText: check.target_text,
+      expectedValue: check.expected_value,
+      actualValue: check.actual_value,
+      position: check.position,
+      context: check.context,
+      status: check.status,
+      isConfirmed: check.is_confirmed,
+      reviewedBy: check.reviewed_by,
+      reviewedAt: check.reviewed_at,
+      createdAt: check.created_at,
+      updatedAt: check.updated_at,
+      file_based_check_comments: check.file_based_check_comments,
+      files: check.files,
+    };
+  }
+
+  /**
+   * Get all check runs for a project
+   */
+  async getCheckRunsByProject(projectId: string) {
+    const runs = await this.prisma.file_based_check_runs.findMany({
+      where: { project_id: projectId },
+      orderBy: { created_at: 'desc' },
+    });
+    return runs.map((run) => this.transformCheckRun(run));
+  }
+
+  /**
+   * Get a specific check run by ID
+   */
+  async getCheckRunById(checkRunId: string) {
+    const checkRun = await this.prisma.file_based_check_runs.findUnique({
+      where: { id: checkRunId },
+    });
+
+    if (!checkRun) {
+      throw new NotFoundException('Check run not found');
+    }
+
+    return this.transformCheckRun(checkRun);
+  }
+
+  /**
+   * Get all checks for a check run
+   */
+  async getChecksByRunId(
+    checkRunId: string,
+    filters?: {
+      category?: string;
+      severity?: string;
+      status?: string;
+      fileId?: string;
+    },
+  ) {
+    const where: any = { check_run_id: checkRunId };
+
+    if (filters?.category) {
+      where.check_category = filters.category;
+    }
+    if (filters?.severity) {
+      where.severity = filters.severity;
+    }
+    if (filters?.status) {
+      where.status = filters.status;
+    }
+    if (filters?.fileId) {
+      where.file_id = filters.fileId;
+    }
+
+    const checks = await this.prisma.file_based_qa_checks.findMany({
+      where,
+      include: {
+        file_based_check_comments: {
+          orderBy: { created_at: 'desc' },
+        },
+        files: {
+          select: {
+            id: true,
+            fileName: true,
+          },
+        },
+      },
+      orderBy: [{ severity: 'desc' }, { segment_order: 'asc' }],
+    });
+    return checks.map((check) => this.transformCheck(check));
+  }
+
+  /**
+   * Get check statistics for a check run
+   */
+  async getCheckStats(checkRunId: string): Promise<FileBasedCheckStatsDto> {
+    const checks = await this.prisma.file_based_qa_checks.findMany({
+      where: { check_run_id: checkRunId },
+      include: {
+        files: {
+          select: {
+            id: true,
+            fileName: true,
+          },
+        },
+      },
+    });
+
+    const byCategory: Record<string, number> = {};
+    const bySeverity: Record<string, number> = {
+      error: 0,
+      warning: 0,
+      info: 0,
+    };
+    const byStatus: Record<string, number> = {
+      pending: 0,
+      reviewed: 0,
+      ignored: 0,
+      false_positive: 0,
+    };
+    const byFileMap: Map<string, { fileName: string; count: number }> =
+      new Map();
+
+    for (const check of checks) {
+      // By category
+      byCategory[check.check_category] =
+        (byCategory[check.check_category] || 0) + 1;
+
+      // By severity
+      bySeverity[check.severity] = (bySeverity[check.severity] || 0) + 1;
+
+      // By status
+      byStatus[check.status] = (byStatus[check.status] || 0) + 1;
+
+      // By file
+      const fileId = check.file_id;
+      if (byFileMap.has(fileId)) {
+        byFileMap.get(fileId)!.count++;
+      } else {
+        byFileMap.set(fileId, {
+          fileName: check.files?.fileName || 'Unknown',
+          count: 1,
+        });
+      }
+    }
+
+    const byFile = Array.from(byFileMap.entries()).map(([fileId, data]) => ({
+      fileId,
+      fileName: data.fileName,
+      count: data.count,
+    }));
+
+    return {
+      total: checks.length,
+      byCategory,
+      bySeverity,
+      byStatus,
+      byFile,
+    };
+  }
+
+  /**
+   * Get a single check by ID
+   */
+  async getCheckById(checkId: string) {
+    const check = await this.prisma.file_based_qa_checks.findUnique({
+      where: { id: checkId },
+      include: {
+        file_based_check_comments: {
+          orderBy: { created_at: 'desc' },
+        },
+        files: {
+          select: {
+            id: true,
+            fileName: true,
+          },
+        },
+      },
+    });
+
+    if (!check) {
+      throw new NotFoundException('Check not found');
+    }
+
+    return this.transformCheck(check);
+  }
+
+  /**
+   * Update check confirmation status
+   */
+  async updateCheckConfirmation(
+    checkId: string,
+    isConfirmed: boolean,
+    userId: string,
+  ) {
+    const check = await this.prisma.file_based_qa_checks.findUnique({
+      where: { id: checkId },
+    });
+
+    if (!check) {
+      throw new NotFoundException('Check not found');
+    }
+
+    const updated = await this.prisma.file_based_qa_checks.update({
+      where: { id: checkId },
+      data: {
+        is_confirmed: isConfirmed,
+        status: isConfirmed ? 'reviewed' : check.status,
+        reviewed_by: isConfirmed ? userId : null,
+        reviewed_at: isConfirmed ? new Date() : null,
+      },
+    });
+    return this.transformCheck(updated);
+  }
+
+  /**
+   * Bulk update check confirmation status
+   */
+  async bulkUpdateCheckConfirmation(
+    checkIds: string[],
+    isConfirmed: boolean,
+    userId: string,
+  ) {
+    return this.prisma.file_based_qa_checks.updateMany({
+      where: {
+        id: { in: checkIds },
+      },
+      data: {
+        is_confirmed: isConfirmed,
+        status: isConfirmed ? 'reviewed' : 'pending',
+        reviewed_by: isConfirmed ? userId : null,
+        reviewed_at: isConfirmed ? new Date() : null,
+      },
+    });
+  }
+
+  /**
+   * Update check status
+   */
+  async updateCheckStatus(checkId: string, status: string) {
+    const check = await this.prisma.file_based_qa_checks.findUnique({
+      where: { id: checkId },
+    });
+
+    if (!check) {
+      throw new NotFoundException('Check not found');
+    }
+
+    const updated = await this.prisma.file_based_qa_checks.update({
+      where: { id: checkId },
+      data: { status },
+    });
+    return this.transformCheck(updated);
+  }
+
+  /**
+   * Add a comment to a check
+   */
+  async addCheckComment(checkId: string, userId: string, content: string) {
+    const check = await this.prisma.file_based_qa_checks.findUnique({
+      where: { id: checkId },
+    });
+
+    if (!check) {
+      throw new NotFoundException('Check not found');
+    }
+
+    return this.prisma.file_based_check_comments.create({
+      data: {
+        id: uuidv4(),
+        check_id: checkId,
+        user_id: userId,
+        content,
+      },
+    });
+  }
+
+  /**
+   * Get comments for a check
+   */
+  async getCheckComments(checkId: string) {
+    const check = await this.prisma.file_based_qa_checks.findUnique({
+      where: { id: checkId },
+    });
+
+    if (!check) {
+      throw new NotFoundException('Check not found');
+    }
+
+    return this.prisma.file_based_check_comments.findMany({
+      where: { check_id: checkId },
+      orderBy: { created_at: 'desc' },
+    });
+  }
+
+  /**
+   * Delete a check comment
+   */
+  async deleteCheckComment(commentId: string, userId: string) {
+    const comment = await this.prisma.file_based_check_comments.findUnique({
+      where: { id: commentId },
+    });
+
+    if (!comment) {
+      throw new NotFoundException('Comment not found');
+    }
+
+    // Only the comment author can delete their comment
+    if (comment.user_id !== userId) {
+      throw new Error('Unauthorized: You can only delete your own comments');
+    }
+
+    return this.prisma.file_based_check_comments.delete({
+      where: { id: commentId },
+    });
+  }
+
+  /**
+   * Delete a check run and all its checks
+   */
+  async deleteCheckRun(checkRunId: string, userId: string) {
+    const checkRun = await this.prisma.file_based_check_runs.findUnique({
+      where: { id: checkRunId },
+    });
+
+    if (!checkRun) {
+      throw new NotFoundException('Check run not found');
+    }
+
+    // Only the creator can delete the check run
+    if (checkRun.user_id !== userId) {
+      throw new Error('Unauthorized: You can only delete your own check runs');
+    }
+
+    return this.prisma.file_based_check_runs.delete({
+      where: { id: checkRunId },
+    });
+  }
+}

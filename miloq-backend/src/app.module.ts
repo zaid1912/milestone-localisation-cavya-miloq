@@ -11,6 +11,7 @@ import { AIProvidersModule } from './ai-providers/ai-providers.module';
 import { PromptsModule } from './prompts/prompts.module';
 import { QAChecksModule } from './qa-checks/qa-checks.module';
 import { CrossFileConsistencyModule } from './cross-file-consistency/cross-file-consistency.module';
+import { FileBasedChecksModule } from './file-based-checks/file-based-checks.module';
 
 @Module({
   imports: [
@@ -27,6 +28,7 @@ import { CrossFileConsistencyModule } from './cross-file-consistency/cross-file-
     QAAnalysisModule,
     QAChecksModule,
     CrossFileConsistencyModule,
+    FileBasedChecksModule,
     ClientsModule,
     AIProvidersModule,
     PromptsModule,
