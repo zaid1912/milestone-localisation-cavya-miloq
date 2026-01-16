@@ -13,9 +13,9 @@ export default function GlossaryPage() {
         </p>
 
         {/* Info Banner */}
-        <div className="mt-6 mx-auto max-w-4xl rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-blue-900">
+        <div className="mt-6 mx-auto max-w-4xl rounded-lg border border-[f2f2d5] bg-[#F8F8F1] px-4 py-3 text-primary">
           <div className="flex items-start gap-3">
-            <Info className="h-5 w-5 mt-0.5 text-blue-600" />
+            <Info className="h-5 w-5 mt-0.5 text-primary" />
             <p className="text-sm leading-relaxed">
               <span className="font-semibold">Important:</span> This tool works
               with <span className="font-semibold">single-language files</span>{" "}
