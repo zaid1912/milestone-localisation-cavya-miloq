@@ -346,8 +346,8 @@ export function FileBasedCheckModal({
 
                     return (
                       <AccordionItem key={category} value={category}>
-                        <AccordionTrigger className="text-sm hover:no-underline">
-                          <div className="flex items-center space-x-2">
+                        <AccordionTrigger className="text-sm hover:no-underline py-3">
+                          <label className="flex items-center gap-2 cursor-pointer">
                             <Checkbox
                               checked={isCategorySelected(category)}
                               ref={(el) => {
@@ -365,35 +365,33 @@ export function FileBasedCheckModal({
                             <span className="text-xs text-muted-foreground">
                               ({checks.length})
                             </span>
-                          </div>
+                          </label>
                         </AccordionTrigger>
                         <AccordionContent>
-                          <div className="space-y-2 pl-6 pt-2">
+                          <div className="space-y-4 pl-6 pt-2">
                             {checks.map((check) => (
-                              <div
-                                key={check.checkType}
-                                className="flex items-start space-x-2"
-                              >
-                                <Checkbox
-                                  id={`check-${check.checkType}`}
-                                  checked={selectedCheckTypes.includes(
-                                    check.checkType
-                                  )}
-                                  onCheckedChange={() =>
-                                    handleCheckTypeToggle(check.checkType)
-                                  }
-                                />
-                                <div className="flex-1">
-                                  <label
-                                    htmlFor={`check-${check.checkType}`}
-                                    className="text-sm font-medium cursor-pointer hover:text-primary"
-                                  >
+                              <div key={check.checkType}>
+                                <label
+                                  htmlFor={`check-${check.checkType}`}
+                                  className="flex items-center gap-2 cursor-pointer"
+                                >
+                                  <Checkbox
+                                    id={`check-${check.checkType}`}
+                                    checked={selectedCheckTypes.includes(
+                                      check.checkType
+                                    )}
+                                    onCheckedChange={() =>
+                                      handleCheckTypeToggle(check.checkType)
+                                    }
+                                    className="mt-1"
+                                  />
+                                  <span className="text-sm font-medium hover:text-primary">
                                     {check.displayName}
-                                  </label>
-                                  <p className="text-xs text-muted-foreground mt-0.5">
-                                    {check.description}
-                                  </p>
-                                </div>
+                                  </span>
+                                </label>
+                                <p className="text-xs text-muted-foreground ml-6 mt-0.5">
+                                  {check.description}
+                                </p>
                               </div>
                             ))}
                           </div>
