@@ -9,10 +9,12 @@ import { AIService } from '../ai-processing/ai.service';
 import { PrismaService } from '../database/prisma.service';
 import { AIProvidersService } from '../ai-providers/ai-providers.service';
 import { PromptsService } from '../prompts/prompts.service';
+import { AuthModule } from '../auth/auth.module';
 
 @Module({
   imports: [
     SupabaseModule,
+    AuthModule,
     JwtModule.registerAsync({
       imports: [ConfigModule],
       useFactory: async (configService: ConfigService) => ({
@@ -25,7 +27,14 @@ import { PromptsService } from '../prompts/prompts.service';
     }),
   ],
   controllers: [FilesController],
-  providers: [FilesService, FileValidationService, AIService, PrismaService, AIProvidersService, PromptsService],
+  providers: [
+    FilesService,
+    FileValidationService,
+    AIService,
+    PrismaService,
+    AIProvidersService,
+    PromptsService,
+  ],
   exports: [FilesService, FileValidationService],
 })
 export class FilesModule {}

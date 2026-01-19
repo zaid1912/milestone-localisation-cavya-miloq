@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Dialog,
@@ -78,6 +78,14 @@ export function FileBasedCheckModal({
   const termListFiles =
     allFiles?.filter((file: any) => file.type === "termList") || [];
 
+  // Initialize with all checks selected when modal opens
+  useEffect(() => {
+    if (open && checkMetadata) {
+      const allCheckTypes = checkMetadata.checks.map((c) => c.checkType);
+      setSelectedCheckTypes(allCheckTypes);
+    }
+  }, [open, checkMetadata]);
+
   // Create check run mutation
   const createCheckRunMutation = useMutation({
     mutationFn: async () => {
@@ -87,13 +95,15 @@ export function FileBasedCheckModal({
       if (selectedFileIds.length === 0) {
         throw new Error("Please select at least one XLIFF file");
       }
+      if (selectedCheckTypes.length === 0) {
+        throw new Error("Please select at least one quality check");
+      }
 
       return fileBasedChecksApi.createCheckRun(projectId, {
         runName: runName.trim(),
         selectedFileIds,
         termListFileId: selectedTermListId || undefined,
-        selectedCheckTypes:
-          selectedCheckTypes.length > 0 ? selectedCheckTypes : undefined,
+        selectedCheckTypes,
       });
     },
     onSuccess: () => {
@@ -402,12 +412,15 @@ export function FileBasedCheckModal({
                 </Accordion>
               </ScrollArea>
             )}
-
-            <p className="text-xs text-muted-foreground">
-              Leave empty to run all available checks
-            </p>
           </div>
         </div>
+
+        {/* Validation error */}
+        {selectedCheckTypes.length === 0 && (
+          <p className="text-sm text-destructive mt-2">
+            Please select at least one quality check to run
+          </p>
+        )}
 
         <DialogFooter className="mt-4">
           <Button
@@ -422,13 +435,16 @@ export function FileBasedCheckModal({
             disabled={
               createCheckRunMutation.isPending ||
               filesLoading ||
-              metadataLoading
+              metadataLoading ||
+              selectedCheckTypes.length === 0
             }
           >
             {createCheckRunMutation.isPending && (
               <Loader2 className="mr-2 h-4 w-4 animate-spin" />
             )}
-            Start Checks
+            {selectedCheckTypes.length > 0
+              ? `Run ${selectedCheckTypes.length} Check${selectedCheckTypes.length !== 1 ? "s" : ""}`
+              : "Start Checks"}
           </Button>
         </DialogFooter>
       </DialogContent>

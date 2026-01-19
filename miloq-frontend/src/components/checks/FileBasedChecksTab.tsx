@@ -225,14 +225,20 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
       return;
     }
 
-    const exportData = unconfirmedChecks.map((check, index) => ({
+    // Sort by file name
+    const sortedChecks = [...unconfirmedChecks].sort((a, b) => {
+      const fileA = a.files?.fileName || "";
+      const fileB = b.files?.fileName || "";
+      return fileA.localeCompare(fileB);
+    });
+
+    const exportData = sortedChecks.map((check, index) => ({
       "#": index + 1,
       "Segment #": check.segmentOrder,
       Category:
         categoryLabels[check.checkCategory as CheckCategory] ||
         check.checkCategory,
       "Check Type": check.checkType,
-      Severity: check.severity,
       "Source Text": check.sourceText,
       "Target Text": check.targetText,
       Description: check.description,

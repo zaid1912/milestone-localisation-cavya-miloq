@@ -28,7 +28,6 @@ import {
 } from "lucide-react";
 import {
   CrossFileConsistencyCheck,
-  QACheckStatus,
   Severity,
   consistencyAnalysisApi,
   AffectedFileInfo,
@@ -50,7 +49,6 @@ export function ConsistencyCheckDetailPanel({
 }: ConsistencyCheckDetailPanelProps) {
   const { toast } = useToast();
   const [isUpdating, setIsUpdating] = useState(false);
-  const [status, setStatus] = useState<QACheckStatus>(check.status);
   const [isConfirmed, setIsConfirmed] = useState(check.isConfirmed);
   const [comment, setComment] = useState("");
   const [isAddingComment, setIsAddingComment] = useState(false);
@@ -70,7 +68,6 @@ export function ConsistencyCheckDetailPanel({
     setIsUpdating(true);
     try {
       await consistencyAnalysisApi.updateCheckStatus(check.id, {
-        status,
         isConfirmed,
       });
 
@@ -151,14 +148,16 @@ export function ConsistencyCheckDetailPanel({
           {/* Check Metadata */}
           <div className="space-y-2">
             <div className="flex items-center gap-2 flex-wrap">
-              <Badge variant="outline">{getCheckTypeLabel(check.checkType)}</Badge>
+              <Badge variant="outline">
+                {getCheckTypeLabel(check.checkType)}
+              </Badge>
               <Badge
                 variant={
                   check.severity === "error"
                     ? "destructive"
                     : check.severity === "warning"
-                    ? "secondary"
-                    : "outline"
+                      ? "secondary"
+                      : "outline"
                 }
               >
                 {check.severity}
@@ -166,7 +165,6 @@ export function ConsistencyCheckDetailPanel({
               <Badge variant={check.isConfirmed ? "default" : "secondary"}>
                 {check.isConfirmed ? "Confirmed" : "Pending"}
               </Badge>
-              <Badge variant="outline">{check.status}</Badge>
             </div>
           </div>
 
@@ -214,13 +212,17 @@ export function ConsistencyCheckDetailPanel({
               </CardHeader>
               <CardContent className="space-y-2">
                 <div>
-                  <Label className="text-xs text-muted-foreground">Expected</Label>
+                  <Label className="text-xs text-muted-foreground">
+                    Expected
+                  </Label>
                   <p className="text-sm font-mono bg-green-50 dark:bg-green-950 p-2 rounded-md">
                     {check.expectedValue}
                   </p>
                 </div>
                 <div>
-                  <Label className="text-xs text-muted-foreground">Actual</Label>
+                  <Label className="text-xs text-muted-foreground">
+                    Actual
+                  </Label>
                   <p className="text-sm font-mono bg-red-50 dark:bg-red-950 p-2 rounded-md">
                     {check.actualValue}
                   </p>
@@ -238,25 +240,27 @@ export function ConsistencyCheckDetailPanel({
             </CardHeader>
             <CardContent>
               <div className="space-y-2">
-                {check.affectedFiles.map((file: AffectedFileInfo, index: number) => (
-                  <div
-                    key={index}
-                    className="flex items-start gap-2 p-2 border rounded-md"
-                  >
-                    <FileText className="h-4 w-4 mt-0.5 text-muted-foreground" />
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium">{file.fileName}</p>
-                      <p className="text-xs text-muted-foreground">
-                        Segment {file.segmentOrder} ({file.segmentId})
-                      </p>
-                      {file.targetText && (
-                        <p className="text-xs font-mono mt-1 text-muted-foreground truncate">
-                          {file.targetText}
+                {check.affectedFiles.map(
+                  (file: AffectedFileInfo, index: number) => (
+                    <div
+                      key={index}
+                      className="flex items-start gap-2 p-2 border rounded-md"
+                    >
+                      <FileText className="h-4 w-4 mt-0.5 text-muted-foreground" />
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-medium">{file.fileName}</p>
+                        <p className="text-xs text-muted-foreground">
+                          Segment {file.segmentOrder} ({file.segmentId})
                         </p>
-                      )}
+                        {file.targetText && (
+                          <p className="text-xs font-mono mt-1 text-muted-foreground truncate">
+                            {file.targetText}
+                          </p>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  )
+                )}
               </div>
             </CardContent>
           </Card>
@@ -271,13 +275,21 @@ export function ConsistencyCheckDetailPanel({
                 <div className="space-y-1 text-sm">
                   {check.context.allVariants && (
                     <div>
-                      <Label className="text-xs text-muted-foreground">All Variants</Label>
+                      <Label className="text-xs text-muted-foreground">
+                        All Variants
+                      </Label>
                       <div className="flex flex-wrap gap-1 mt-1">
-                        {(check.context.allVariants as string[]).map((variant, idx) => (
-                          <Badge key={idx} variant="outline" className="text-xs">
-                            {variant}
-                          </Badge>
-                        ))}
+                        {(check.context.allVariants as string[]).map(
+                          (variant, idx) => (
+                            <Badge
+                              key={idx}
+                              variant="outline"
+                              className="text-xs"
+                            >
+                              {variant}
+                            </Badge>
+                          )
+                        )}
                       </div>
                     </div>
                   )}
@@ -301,30 +313,19 @@ export function ConsistencyCheckDetailPanel({
               <div className="space-y-2">
                 <Label htmlFor="status">Status</Label>
                 <Select
-                  value={status}
-                  onValueChange={(value) => setStatus(value as QACheckStatus)}
+                  value={isConfirmed ? "confirmed" : "pending"}
+                  onValueChange={(value) =>
+                    setIsConfirmed(value === "confirmed")
+                  }
                 >
                   <SelectTrigger id="status">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="pending">Pending</SelectItem>
-                    <SelectItem value="reviewed">Reviewed</SelectItem>
-                    <SelectItem value="ignored">Ignored</SelectItem>
-                    <SelectItem value="false_positive">False Positive</SelectItem>
+                    <SelectItem value="confirmed">Confirmed</SelectItem>
                   </SelectContent>
                 </Select>
-              </div>
-
-              <div className="flex items-center space-x-2">
-                <input
-                  type="checkbox"
-                  id="confirmed"
-                  checked={isConfirmed}
-                  onChange={(e) => setIsConfirmed(e.target.checked)}
-                  className="rounded"
-                />
-                <Label htmlFor="confirmed">Mark as confirmed</Label>
               </div>
 
               <Button
@@ -356,7 +357,10 @@ export function ConsistencyCheckDetailPanel({
               {check.comments && check.comments.length > 0 && (
                 <div className="space-y-2">
                   {check.comments.map((c, idx) => (
-                    <div key={idx} className="border-l-2 border-primary pl-3 py-2">
+                    <div
+                      key={idx}
+                      className="border-l-2 border-primary pl-3 py-2"
+                    >
                       <p className="text-sm">{c.content}</p>
                       <p className="text-xs text-muted-foreground mt-1">
                         {new Date(c.createdAt).toLocaleString()}

@@ -17,13 +17,7 @@ import {
   UnauthorizedException,
   Request,
 } from '@nestjs/common';
-import {
-  Observable,
-  interval,
-  map,
-  takeWhile,
-  switchMap,
-} from 'rxjs';
+import { Observable, interval, map, takeWhile, switchMap } from 'rxjs';
 import { FileFieldsInterceptor } from '@nestjs/platform-express';
 import {
   ApiTags,
@@ -46,27 +40,25 @@ import { GetUser } from '../auth/decorators/get-user.decorator';
 @UseGuards(JwtAuthGuard)
 @Controller('files')
 export class FilesController {
-  constructor(
-    private readonly filesService: FilesService,
-  ) {}
+  constructor(private readonly filesService: FilesService) {}
 
   @Post('upload-only')
   @ApiOperation({
     summary: 'Upload files without starting QA analysis',
     description:
-      'Uploads XLIFF and term list files to the project without triggering QA analysis. For manual QA triggering later.',
+      'Uploads XLIFF and/or term list files to the project without triggering QA analysis. For manual QA triggering later. XLIFF file is only required for the first upload to a project.',
   })
   @ApiConsumes('multipart/form-data')
   @ApiBody({
     schema: {
       type: 'object',
-      required: ['xliffFile', 'projectId'],
+      required: ['projectId'],
       properties: {
         xliffFile: {
           type: 'string',
           format: 'binary',
           description:
-            'XLIFF file (.xliff or .xml) for translation quality assurance',
+            'XLIFF file (.xliff or .xml) for translation quality assurance. Required only if project has no XLIFF files yet.',
         },
         termListFile: {
           type: 'string',
@@ -115,12 +107,35 @@ export class FilesController {
     @GetUser('id') userId: string,
   ) {
     try {
-      // Validate that at least one XLIFF file is provided
-      if (!files.xliffFile || files.xliffFile.length === 0) {
-        throw new BadRequestException('XLIFF file is required');
+      // Validate that at least one file is provided
+      const hasXliffFile = files.xliffFile && files.xliffFile.length > 0;
+      const hasTermListFile =
+        files.termListFile && files.termListFile.length > 0;
+
+      if (!hasXliffFile && !hasTermListFile) {
+        throw new BadRequestException(
+          'At least one file (XLIFF or Term List) is required',
+        );
       }
 
-      const xliffFiles = files.xliffFile;
+      // Check if project already has XLIFF files
+      const existingFiles = await this.filesService.getFilesByProject(
+        uploadDto.projectId,
+        userId,
+        'user', // role doesn't matter for this check
+      );
+      const hasExistingXliffFiles = existingFiles.some(
+        (file) => file.type === 'xliff',
+      );
+
+      // Validate that XLIFF file is provided (only if no XLIFF files exist in project)
+      if (!hasXliffFile && !hasExistingXliffFiles) {
+        throw new BadRequestException(
+          'XLIFF file is required for the first upload to this project',
+        );
+      }
+
+      const xliffFiles = files.xliffFile || [];
       const termListFile = files.termListFile?.[0] || null;
 
       // Upload all files at once
@@ -163,9 +178,22 @@ export class FilesController {
         allUploadedFiles.push(...result.files);
       }
 
+      const xliffCount = xliffFiles.length;
+      const termListCount = termListFile ? 1 : 0;
+      const totalCount = xliffCount + termListCount;
+
+      let message = `Successfully uploaded ${totalCount} file(s)`;
+      if (xliffCount > 0 && termListCount > 0) {
+        message = `Successfully uploaded ${xliffCount} XLIFF file(s) and 1 term list file`;
+      } else if (xliffCount > 0) {
+        message = `Successfully uploaded ${xliffCount} XLIFF file(s)`;
+      } else if (termListCount > 0) {
+        message = `Successfully uploaded 1 term list file`;
+      }
+
       return {
         success: true,
-        message: `Successfully uploaded ${xliffFiles.length} XLIFF file(s)${termListFile ? ' and 1 term list file' : ''}`,
+        message,
         files: allUploadedFiles,
       };
     } catch (error) {
@@ -300,11 +328,15 @@ export class FilesController {
     return interval(1000).pipe(
       switchMap(() => this.filesService.getJobStatus(jobId)),
       map((job) => {
-        console.log(`Job ${jobId} status: ${job.status}, job.userId: ${job.userId}, authenticated userId: ${userId}`);
+        console.log(
+          `Job ${jobId} status: ${job.status}, job.userId: ${job.userId}, authenticated userId: ${userId}`,
+        );
 
         // Verify the job belongs to the authenticated user
         if (job.userId !== userId) {
-          console.error(`Access denied: job.userId (${job.userId}) !== authenticated userId (${userId})`);
+          console.error(
+            `Access denied: job.userId (${job.userId}) !== authenticated userId (${userId})`,
+          );
           throw new UnauthorizedException('Access denied to this job');
         }
 
@@ -568,7 +600,11 @@ export class FilesController {
     @Param('projectId') projectId: string,
     @Request() req,
   ) {
-    return this.filesService.getFilesByProject(projectId, req.user.id, req.user.role);
+    return this.filesService.getFilesByProject(
+      projectId,
+      req.user.id,
+      req.user.role,
+    );
   }
 
   @Get('type/:type')
@@ -767,6 +803,10 @@ export class FilesController {
     @Param('projectId') projectId: string,
     @Request() req,
   ) {
-    return this.filesService.checkProjectUploadStatus(projectId, req.user.id, req.user.role);
+    return this.filesService.checkProjectUploadStatus(
+      projectId,
+      req.user.id,
+      req.user.role,
+    );
   }
 }

@@ -18,7 +18,7 @@ export function UnifiedChecksTab({
   selectedQAAnalysisId,
   onQAAnalysisChange,
 }: UnifiedChecksTabProps) {
-  const [activeTab, setActiveTab] = useState<"analysis" | "files">("analysis");
+  const [activeTab, setActiveTab] = useState<"analysis" | "files">("files");
 
   return (
     <div className="space-y-6">
@@ -33,11 +33,12 @@ export function UnifiedChecksTab({
         value={activeTab}
         onValueChange={(v) => setActiveTab(v as "analysis" | "files")}
       >
-        <TabsList className="grid w-full max-w-md grid-cols-2">
-          <TabsTrigger value="analysis" className="flex items-center gap-2">
+        {/* <TabsList className="grid w-full max-w-md grid-cols-2"> */}
+        <TabsList className="">
+          {/* <TabsTrigger value="analysis" className="flex items-center gap-2">
             <BarChart3 className="h-4 w-4" />
             <span>Analysis-Based Checks</span>
-          </TabsTrigger>
+          </TabsTrigger> */}
           <TabsTrigger value="files" className="flex items-center gap-2">
             <FileText className="h-4 w-4" />
             <span>File-Based Checks</span>
@@ -67,14 +68,14 @@ export function UnifiedChecksTab({
 
         <TabsContent value="files" className="mt-6">
           <div className="space-y-4">
-            <div className="rounded-lg border bg-card p-4">
+            {/* <div className="rounded-lg border bg-card p-4">
               <h3 className="font-semibold mb-2">About File-Based Checks</h3>
               <p className="text-sm text-muted-foreground">
                 Run quality checks directly on your uploaded XLIFF files without
                 requiring AI analysis. Perfect for quick validation of
                 terminology, formatting, and consistency across your files.
               </p>
-            </div>
+            </div> */}
 
             <FileBasedChecksTab projectId={projectId} />
           </div>

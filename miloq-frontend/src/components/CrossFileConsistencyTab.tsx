@@ -54,7 +54,7 @@ export function CrossFileConsistencyTab({
 
   // State for creating new analysis
   const [selectedFileIds, setSelectedFileIds] = useState<Set<string>>(
-    new Set()
+    new Set(),
   );
   const [selectedTermListId, setSelectedTermListId] = useState<string>("");
   const [isCreating, setIsCreating] = useState(false);
@@ -81,7 +81,7 @@ export function CrossFileConsistencyTab({
 
   // Polling state for analysis status
   const [pollingAnalysisId, setPollingAnalysisId] = useState<string | null>(
-    null
+    null,
   );
 
   // Get XLIFF files and term list files
@@ -101,7 +101,7 @@ export function CrossFileConsistencyTab({
       try {
         const analysis =
           await consistencyAnalysisApi.getConsistencyAnalysis(
-            pollingAnalysisId
+            pollingAnalysisId,
           );
         if (analysis.status === "completed" || analysis.status === "failed") {
           setPollingAnalysisId(null);
@@ -204,7 +204,7 @@ export function CrossFileConsistencyTab({
           analysisName: generateAnalysisName(),
           selectedFileIds: Array.from(selectedFileIds),
           termListFileId: selectedTermListId || undefined,
-        }
+        },
       );
 
       toast({
@@ -302,7 +302,7 @@ export function CrossFileConsistencyTab({
         (check) =>
           check.sourceText.toLowerCase().includes(lowerSearch) ||
           check.targetText?.toLowerCase().includes(lowerSearch) ||
-          check.description.toLowerCase().includes(lowerSearch)
+          check.description.toLowerCase().includes(lowerSearch),
       );
     }
 
@@ -539,7 +539,7 @@ export function CrossFileConsistencyTab({
               </div>
 
               {/* Check Type Filter */}
-              <Select
+              {/* <Select
                 value={selectedCheckType}
                 onValueChange={setSelectedCheckType}
               >
@@ -558,23 +558,7 @@ export function CrossFileConsistencyTab({
                     Source Inconsistency
                   </SelectItem>
                 </SelectContent>
-              </Select>
-
-              {/* Severity Filter */}
-              <Select
-                value={selectedSeverity}
-                onValueChange={setSelectedSeverity}
-              >
-                <SelectTrigger className="w-full sm:w-[180px]">
-                  <SelectValue placeholder="Severity" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Severities</SelectItem>
-                  <SelectItem value="error">Error</SelectItem>
-                  <SelectItem value="warning">Warning</SelectItem>
-                  <SelectItem value="info">Info</SelectItem>
-                </SelectContent>
-              </Select>
+              </Select> */}
 
               {/* Status Filter */}
               <Select

@@ -151,7 +151,7 @@ export const ProjectAssetsTab: React.FC<ProjectAssetsTabProps> = ({
             <CardContent className="p-4 sm:p-6">
               <div className="space-y-4 sm:space-y-6">
                 {/* AI Model Selector - Only visible to admins */}
-                {isAdmin && (
+                {/* {isAdmin && (
                   <div className="space-y-2">
                     <Label
                       htmlFor="ai-model"
@@ -253,11 +253,17 @@ export const ProjectAssetsTab: React.FC<ProjectAssetsTabProps> = ({
                       </>
                     )}
                   </div>
-                )}
+                )} */}
 
                 <div className="space-y-2">
                   <Label htmlFor="xliff-file" className="text-sm font-medium">
-                    XLIFF File(s) <span className="text-destructive">*</span>
+                    XLIFF File(s){" "}
+                    {projectFiles.filter((f) => f.type === "xliff").length ===
+                    0 ? (
+                      <span className="text-destructive">*</span>
+                    ) : (
+                      <span className="text-muted-foreground">(Optional)</span>
+                    )}
                   </Label>
                   <FileUpload
                     onFileSelect={onXliffFileSelect}

@@ -1,5 +1,11 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsArray, IsBoolean, IsOptional, IsString } from 'class-validator';
+import {
+  IsArray,
+  IsBoolean,
+  IsOptional,
+  IsString,
+  ArrayMinSize,
+} from 'class-validator';
 
 export class CreateFileBasedCheckRunDto {
   @ApiProperty({ description: 'Name for this check run' })
@@ -23,13 +29,13 @@ export class CreateFileBasedCheckRunDto {
   selectedCategories?: string[];
 
   @ApiProperty({
-    description: 'Selected specific check types',
-    required: false,
+    description: 'Selected specific check types (at least one required)',
+    example: ['inconsistency_in_target', 'email_mismatch'],
   })
-  @IsOptional()
   @IsArray()
+  @ArrayMinSize(1, { message: 'At least one check type must be selected' })
   @IsString({ each: true })
-  selectedCheckTypes?: string[];
+  selectedCheckTypes: string[];
 }
 
 export class FileBasedCheckRunDto {

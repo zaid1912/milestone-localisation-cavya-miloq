@@ -10,6 +10,7 @@ import { FileValidationService } from './file-validation.service';
 import { UploadFileDto, XLIFFUploadResponseDto } from './dto/upload-file.dto';
 import { FileType } from '@prisma/client';
 import { AIProvidersService } from '../ai-providers/ai-providers.service';
+import { AuthService } from '../auth/auth.service';
 
 @Injectable()
 export class FilesService {
@@ -19,6 +20,7 @@ export class FilesService {
     private readonly aiService: AIService,
     private readonly fileValidationService: FileValidationService,
     private readonly aiProvidersService: AIProvidersService,
+    private readonly authService: AuthService,
   ) {}
 
   // New method: Upload files only without triggering QA analysis
@@ -402,6 +404,9 @@ export class FilesService {
         await progressCallback(Math.round(overallProgress));
       };
 
+      // Get user's effective AI mode (their preference or global default)
+      const effectiveAIMode = await this.authService.getEffectiveAIMode(userId);
+
       // Process with AI with progress tracking
       const analysisResult = await this.aiService.processQAAnalysis(
         xliffData,
@@ -410,6 +415,8 @@ export class FilesService {
         parsedProjectInstructions,
         uploadDto.audience,
         aiProgressCallback,
+        undefined, // tagParams
+        effectiveAIMode, // User's preferred AI mode
       );
 
       await progressCallback(90);
@@ -710,13 +717,19 @@ export class FilesService {
         }
       }
 
-      // Process with AI (mode determined by AI service)
+      // Get user's effective AI mode (their preference or global default)
+      const effectiveAIMode = await this.authService.getEffectiveAIMode(userId);
+
+      // Process with AI using user's preferred mode
       const analysisResult = await this.aiService.processQAAnalysis(
         xliffData,
         glossaryPairs,
         project,
         parsedProjectInstructions,
         uploadDto.audience,
+        undefined, // progressCallback
+        undefined, // tagParams
+        effectiveAIMode, // User's preferred AI mode
       );
 
       // Get the current AI configuration to log correctly

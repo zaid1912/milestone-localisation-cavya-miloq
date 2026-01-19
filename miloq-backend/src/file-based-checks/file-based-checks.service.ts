@@ -64,7 +64,7 @@ export class FileBasedChecksService {
         selected_file_ids: dto.selectedFileIds,
         term_list_file_id: dto.termListFileId || null,
         selected_categories: dto.selectedCategories || [],
-        selected_check_types: dto.selectedCheckTypes || [],
+        selected_check_types: dto.selectedCheckTypes,
         status: 'processing',
       },
     });
@@ -73,9 +73,9 @@ export class FileBasedChecksService {
     this.runChecksAsync(
       checkRun.id,
       files,
+      dto.selectedCheckTypes,
       dto.termListFileId,
       dto.selectedCategories,
-      dto.selectedCheckTypes,
     ).catch((error) => {
       console.error(
         `[FileBasedChecks] Error running checks for ${checkRun.id}:`,
@@ -96,9 +96,9 @@ export class FileBasedChecksService {
   private async runChecksAsync(
     checkRunId: string,
     files: any[],
+    selectedCheckTypes: string[],
     termListFileId?: string,
     selectedCategories?: string[],
-    selectedCheckTypes?: string[],
   ) {
     console.log(
       `[FileBasedChecks] Running checks for run ${checkRunId} on ${files.length} files`,
@@ -184,11 +184,10 @@ export class FileBasedChecksService {
           );
           const results = await checker.check(segments);
 
-          // Filter by checkTypes if specified
-          const filteredResults =
-            selectedCheckTypes && selectedCheckTypes.length > 0
-              ? results.filter((r) => selectedCheckTypes.includes(r.checkType))
-              : results;
+          // Filter by selected check types (now required, at least one must be selected)
+          const filteredResults = results.filter((r) =>
+            selectedCheckTypes.includes(r.checkType),
+          );
 
           // Add fileId to each result
           filteredResults.forEach((result) => {
