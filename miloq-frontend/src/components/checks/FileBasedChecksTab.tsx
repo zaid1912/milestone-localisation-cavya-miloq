@@ -260,7 +260,7 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
     },
   });
 
-  // Filter checks
+  // Filter and sort checks
   const filteredChecks = useMemo(() => {
     let result = checks;
 
@@ -273,6 +273,15 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
           check.targetText.toLowerCase().includes(term),
       );
     }
+
+    // Sort by file name, then by segment order
+    result = [...result].sort((a, b) => {
+      const fileA = a.files?.fileName || "";
+      const fileB = b.files?.fileName || "";
+      const fileCompare = fileA.localeCompare(fileB);
+      if (fileCompare !== 0) return fileCompare;
+      return (a.segmentOrder || 0) - (b.segmentOrder || 0);
+    });
 
     return result;
   }, [checks, searchTerm]);
@@ -688,16 +697,19 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
                         <th className="w-16 p-3 text-left text-sm font-medium">
                           #
                         </th>
-                        <th className="w-32 p-3 text-left text-sm font-medium">
+                        <th className="w-[15%] p-3 text-left text-sm font-medium">
+                          File
+                        </th>
+                        <th className="w-36 p-3 text-left text-sm font-medium">
                           Category
                         </th>
-                        <th className="w-[25%] p-3 text-left text-sm font-medium">
+                        <th className="w-[20%] p-3 text-left text-sm font-medium">
                           Source
                         </th>
-                        <th className="w-[25%] p-3 text-left text-sm font-medium">
+                        <th className="w-[20%] p-3 text-left text-sm font-medium">
                           Target
                         </th>
-                        <th className="w-[30%] p-3 text-left text-sm font-medium">
+                        <th className="w-[25%] p-3 text-left text-sm font-medium">
                           Description
                         </th>
                         <th className="w-20 p-3 text-left text-sm font-medium">
@@ -739,6 +751,9 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
                             </td>
                             <td className="p-3 text-sm text-muted-foreground">
                               {check.segmentOrder}
+                            </td>
+                            <td className="p-3 text-sm break-words">
+                              {check.files?.fileName || "-"}
                             </td>
                             <td className="p-3">
                               <Badge
