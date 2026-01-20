@@ -1240,6 +1240,7 @@ export const fileBasedChecksApi = {
       severity?: Severity;
       status?: QACheckStatus;
       fileId?: string;
+      checkType?: string;
     }
   ): Promise<FileBasedQACheck[]> => {
     const params = new URLSearchParams();
@@ -1247,6 +1248,7 @@ export const fileBasedChecksApi = {
     if (filters?.severity) params.append("severity", filters.severity);
     if (filters?.status) params.append("status", filters.status);
     if (filters?.fileId) params.append("fileId", filters.fileId);
+    if (filters?.checkType) params.append("checkType", filters.checkType);
 
     const url = `/file-based-checks/runs/${checkRunId}/checks${params.toString() ? `?${params.toString()}` : ""}`;
     const response = await api.get<FileBasedQACheck[]>(url);

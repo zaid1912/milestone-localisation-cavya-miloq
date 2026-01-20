@@ -57,6 +57,86 @@ const categoryLabels: Record<string, string> = {
   OTHER: "Other",
 };
 
+const checkTypeLabels: Record<string, string> = {
+  // TAGS category
+  tag_count_mismatch: "Tag Count Mismatch",
+  tag_type_mismatch: "Tag Type Mismatch",
+  tag_order_mismatch: "Tag Order Mismatch",
+  // DATES_NUMBERS category
+  number_count_mismatch: "Number Count Mismatch",
+  // number_values_inconsistent: "Number Values Inconsistent",
+  number_value_mismatch: "Number Values Inconsistent",
+  date_count_mismatch: "Date Count Mismatch",
+  alphanumeric_count_mismatch: "Alphanumeric Count Mismatch",
+  alphanumeric_values_inconsistent: "Alphanumeric Values Inconsistent",
+  // PUNCTUATION & FORMATTING category
+  bracket_mismatch: "Bracket Mismatch",
+  different_ending_punctuations: "Different Ending Punctuations",
+  space_before_punctuation: "Space Before Punctuation",
+  trailing_space: "Trailing Space",
+  leading_space: "Leading Space",
+  capitalization_mismatch: "Capitalization Mismatch",
+  duplicate_punctuation: "Duplicate Punctuation",
+  extra_spaces: "Extra Spaces",
+  // CONSISTENCY category
+  target_inconsistency: "Target Inconsistency",
+  source_inconsistency: "Source Inconsistency",
+  identical_source_target: "Identical Source and Target",
+  inconsistent_translation: "Inconsistent Translation",
+  // EMAIL category
+  email_count_mismatch: "Email Count Mismatch",
+  email_value_mismatch: "Email Value Mismatch",
+  // TERMINOLOGY category
+  term_list_mismatch: "Term List Mismatch",
+  terminology_mismatch: "Term List Mismatch",
+  // URL category
+  url_count_mismatch: "URL Count Mismatch",
+  url_value_mismatch: "URL Value Mismatch",
+  // PHONE category
+  phone_number_count_mismatch: "Phone Number Count Mismatch",
+  phone_number_value_mismatch: "Phone Number Value Mismatch",
+};
+
+// Map categories to their check types
+const categoryCheckTypes: Record<string, string[]> = {
+  TAGS: ["tag_count_mismatch", "tag_type_mismatch", "tag_order_mismatch"],
+  DATES_NUMBERS: [
+    "number_count_mismatch",
+    "number_values_inconsistent",
+    "number_value_mismatch",
+    "date_count_mismatch",
+    "alphanumeric_count_mismatch",
+    "alphanumeric_values_inconsistent",
+  ],
+  PUNCTUATION: [
+    "bracket_mismatch",
+    "different_ending_punctuations",
+    "space_before_punctuation",
+    "duplicate_punctuation",
+  ],
+  FORMATTING: [
+    "trailing_space",
+    "leading_space",
+    "capitalization_mismatch",
+    "extra_spaces",
+  ],
+  CONSISTENCY: [
+    "target_inconsistency",
+    "source_inconsistency",
+    "identical_source_target",
+    "inconsistent_translation",
+  ],
+  TERMINOLOGY: ["term_list_mismatch", "terminology_mismatch"],
+  OTHER: [
+    "email_count_mismatch",
+    "email_value_mismatch",
+    "url_count_mismatch",
+    "url_value_mismatch",
+    "phone_number_count_mismatch",
+    "phone_number_value_mismatch",
+  ],
+};
+
 const statusIcons: Record<FileBasedCheckRun["status"], React.ReactNode> = {
   pending: <Loader2 className="h-4 w-4 animate-spin text-yellow-600" />,
   processing: <Loader2 className="h-4 w-4 animate-spin text-blue-600" />,
@@ -69,13 +149,14 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
   const [modalOpen, setModalOpen] = useState(false);
   const [selectedRunId, setSelectedRunId] = useState<string>("");
   const [selectedCategory, setSelectedCategory] = useState<CheckCategory | "">(
-    ""
+    "",
   );
+  const [selectedCheckType, setSelectedCheckType] = useState<string>("");
   const [selectedFileId, setSelectedFileId] = useState<string>("");
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedCheckIds, setSelectedCheckIds] = useState<string[]>([]);
   const [selectedCheck, setSelectedCheck] = useState<FileBasedQACheck | null>(
-    null
+    null,
   );
   const [isDetailPanelOpen, setIsDetailPanelOpen] = useState(false);
 
@@ -86,7 +167,7 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
     refetchInterval: (query) => {
       const runs = query.state.data as FileBasedCheckRun[] | undefined;
       const hasProcessing = runs?.some(
-        (r) => r.status === "processing" || r.status === "pending"
+        (r) => r.status === "processing" || r.status === "pending",
       );
       return hasProcessing ? 3000 : false;
     },
@@ -98,11 +179,13 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
       "file-based-checks",
       selectedRunId,
       selectedCategory,
+      selectedCheckType,
       selectedFileId,
     ],
     queryFn: () =>
       fileBasedChecksApi.getChecksByRunId(selectedRunId, {
         category: selectedCategory || undefined,
+        checkType: selectedCheckType || undefined,
         fileId: selectedFileId || undefined,
       }),
     enabled: !!selectedRunId,
@@ -160,7 +243,7 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
     mutationFn: (isConfirmed: boolean) =>
       fileBasedChecksApi.bulkUpdateCheckConfirmation(
         selectedCheckIds,
-        isConfirmed
+        isConfirmed,
       ),
     onSuccess: () => {
       toast.success("Checks updated successfully");
@@ -187,14 +270,37 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
         (check) =>
           check.description.toLowerCase().includes(term) ||
           check.sourceText.toLowerCase().includes(term) ||
-          check.targetText.toLowerCase().includes(term)
+          check.targetText.toLowerCase().includes(term),
       );
     }
 
     return result;
   }, [checks, searchTerm]);
 
+  // Get available check types based on selected category
+  const availableCheckTypes = useMemo(() => {
+    if (selectedCategory) {
+      // If category is selected, show only check types for that category
+      return categoryCheckTypes[selectedCategory] || [];
+    }
+    // If no category selected, show all check types
+    return Object.keys(checkTypeLabels);
+  }, [selectedCategory]);
+
   const selectedRun = checkRuns.find((r) => r.id === selectedRunId);
+
+  // Reset check type when category changes
+  const handleCategoryChange = (value: string) => {
+    const newCategory = value === "all" ? "" : (value as CheckCategory);
+    setSelectedCategory(newCategory);
+    // Reset check type if it's not valid for the new category
+    if (newCategory && selectedCheckType) {
+      const validCheckTypes = categoryCheckTypes[newCategory] || [];
+      if (!validCheckTypes.includes(selectedCheckType)) {
+        setSelectedCheckType("");
+      }
+    }
+  };
 
   const handleSelectAll = () => {
     if (selectedCheckIds.length === filteredChecks.length) {
@@ -208,7 +314,7 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
     setSelectedCheckIds((prev) =>
       prev.includes(checkId)
         ? prev.filter((id) => id !== checkId)
-        : [...prev, checkId]
+        : [...prev, checkId],
     );
   };
 
@@ -254,7 +360,7 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
 
     XLSX.writeFile(
       workbook,
-      `file-based-checks-${selectedRun?.runName || "export"}-${new Date().toISOString().split("T")[0]}.xlsx`
+      `file-based-checks-${selectedRun?.runName || "export"}-${new Date().toISOString().split("T")[0]}.xlsx`,
     );
 
     toast.success(`Exported ${unconfirmedChecks.length} unconfirmed checks`);
@@ -417,8 +523,8 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
           )}
 
           {/* Filters */}
-          <div className="flex flex-col sm:flex-row gap-3">
-            <div className="relative flex-1">
+          <div className="flex flex-col sm:flex-row gap-3 flex-wrap">
+            <div className="relative flex-1 min-w-[200px]">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input
                 placeholder="Search checks..."
@@ -429,9 +535,7 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
             </div>
             <Select
               value={selectedCategory || "all"}
-              onValueChange={(v) =>
-                setSelectedCategory(v === "all" ? "" : (v as CheckCategory))
-              }
+              onValueChange={handleCategoryChange}
             >
               <SelectTrigger className="w-full sm:w-[200px]">
                 <SelectValue placeholder="All Categories" />
@@ -441,6 +545,30 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
                 {Object.entries(categoryLabels).map(([key, label]) => (
                   <SelectItem key={key} value={key}>
                     {label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            <Select
+              value={selectedCheckType || "all"}
+              onValueChange={(v) => setSelectedCheckType(v === "all" ? "" : v)}
+              disabled={!selectedCategory}
+            >
+              <SelectTrigger className="w-full sm:w-[200px]">
+                <SelectValue
+                  placeholder={
+                    selectedCategory
+                      ? "All Check Types"
+                      : "Select category first"
+                  }
+                />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Check Types</SelectItem>
+                {availableCheckTypes.map((checkType) => (
+                  <SelectItem key={checkType} value={checkType}>
+                    {checkTypeLabels[checkType] || checkType}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -591,7 +719,7 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
                               if (
                                 !(e.target as HTMLElement).closest("button") &&
                                 !(e.target as HTMLElement).closest(
-                                  '[role="checkbox"]'
+                                  '[role="checkbox"]',
                                 )
                               ) {
                                 handleRowClick(check);

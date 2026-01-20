@@ -30,7 +30,7 @@ const ToolOption = ({
         <div
           className={clsx(
             "flex h-14 w-14 flex-shrink-0 items-center justify-center rounded-full text-2xl text-white",
-            iconBg
+            iconBg,
           )}
         >
           {icon === "Languages" ? <Languages size={32} /> : icon}
@@ -97,7 +97,7 @@ export default function Welcome() {
         <div className="space-y-3">
           <ToolOption
             icon="Languages"
-            title="CavyaQA"
+            title="CavyaQA (beta)"
             summary="Rule based + AI quality assurance to catch linguists + stylistic errors. Get the best of both worlds: all the traditional checks + linguistic checks by AI."
             iconBg="bg-gradient-to-br from-[#E9766C] to-[#E9766C]"
             onClick={() => router.push("/miloq")}

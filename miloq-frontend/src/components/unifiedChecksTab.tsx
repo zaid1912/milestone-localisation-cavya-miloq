@@ -41,7 +41,7 @@ export function UnifiedChecksTab({
           </TabsTrigger> */}
           <TabsTrigger value="files" className="flex items-center gap-2">
             <FileText className="h-4 w-4" />
-            <span>File-Based Checks</span>
+            <span>Rule-Based Checks</span>
           </TabsTrigger>
         </TabsList>
 
@@ -68,14 +68,13 @@ export function UnifiedChecksTab({
 
         <TabsContent value="files" className="mt-6">
           <div className="space-y-4">
-            {/* <div className="rounded-lg border bg-card p-4">
-              <h3 className="font-semibold mb-2">About File-Based Checks</h3>
+            <div className="rounded-lg border bg-card p-4">
+              <h3 className="font-semibold mb-2">About Rule-Based Checks</h3>
               <p className="text-sm text-muted-foreground">
-                Run quality checks directly on your uploaded XLIFF files without
-                requiring AI analysis. Perfect for quick validation of
-                terminology, formatting, and consistency across your files.
+                Run traditional rule based checks here. Choose the parameters
+                you want to check.
               </p>
-            </div> */}
+            </div>
 
             <FileBasedChecksTab projectId={projectId} />
           </div>

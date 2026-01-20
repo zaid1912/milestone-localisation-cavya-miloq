@@ -87,8 +87,8 @@ const NavItem = ({
               item.isProminent
                 ? prominentStyles + " text-white "
                 : pathname === item.href
-                ? "bg-border text-popover-foreground font-bold"
-                : "text-secondary hover:text-popover hover:bg-accent-foreground"
+                  ? "bg-border text-popover-foreground font-bold"
+                  : "text-secondary hover:text-popover hover:bg-accent-foreground"
             }`}
           >
             <item.icon className="w-5 h-5 flex-shrink-0" />
@@ -271,7 +271,7 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
 
   // Main Cavya navigation items
   const navItems = [
-    { title: "CavyaQA", href: "/miloq", icon: Languages },
+    { title: "CavyaQA (beta)", href: "/miloq", icon: Languages },
     { title: "Style Guide Generator", href: "/style-guide", icon: FileText },
     { title: "Glossary Generator", href: "/glossary", icon: Book },
     { title: "Smart Document Analyser", href: "/analyser", icon: FileSearch },
@@ -333,8 +333,8 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
         },
       ]
     : isMarketing
-    ? marketingItems
-    : [];
+      ? marketingItems
+      : [];
 
   // Use Miloq navigation if on Miloq route, otherwise use Cavya navigation
   const currentNavItems = isMiloqRoute ? miloqNavItems : navItems;

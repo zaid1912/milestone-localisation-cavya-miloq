@@ -2126,6 +2126,80 @@ export class QAAnalysisService {
       }
     }
 
+    // Process file-based check runs
+    const fileBasedCheckRuns = await this.prisma.file_based_check_runs.findMany(
+      {
+        where: { project_id: projectId },
+        orderBy: { created_at: 'asc' },
+      },
+    );
+
+    for (const checkRun of fileBasedCheckRuns) {
+      // Get files from selectedFileIds
+      if (
+        checkRun.selected_file_ids &&
+        Array.isArray(checkRun.selected_file_ids)
+      ) {
+        const selectedFiles = await this.prisma.file.findMany({
+          where: {
+            id: { in: checkRun.selected_file_ids },
+          },
+          select: { fileName: true },
+        });
+        selectedFiles.forEach((file) => filesSet.add(file.fileName));
+      }
+
+      // Get term list file
+      if (checkRun.term_list_file_id) {
+        const termListFile = await this.prisma.file.findUnique({
+          where: { id: checkRun.term_list_file_id },
+          select: { fileName: true },
+        });
+        if (termListFile) {
+          glossariesSet.add(termListFile.fileName);
+        }
+      }
+
+      // Get unconfirmed file-based QA checks
+      const fileBasedChecks = await this.prisma.file_based_qa_checks.findMany({
+        where: {
+          check_run_id: checkRun.id,
+          is_confirmed: false,
+        },
+        include: {
+          files: {
+            select: { fileName: true },
+          },
+        },
+        orderBy: { segment_order: 'asc' },
+      });
+
+      // Add file-based checks to the list
+      const fileBasedCategoryLabels: Record<string, string> = {
+        TAGS: 'Tags Check',
+        DATES_NUMBERS: 'Dates & Numbers Check',
+        PUNCTUATION: 'Punctuation Check',
+        SPELLING: 'Spelling Check',
+        CONSISTENCY: 'Consistency Check',
+        FORMATTING: 'Formatting Check',
+        TERMINOLOGY: 'Terminology Check',
+        TRANSLATION_MEMORY: 'Translation Memory Check',
+        OTHER: 'Other Check',
+      };
+
+      for (const check of fileBasedChecks) {
+        allIssues.push({
+          affectedFileAndSegment: `${check.files?.fileName || 'Unknown'} - Segment ${check.segment_order}`,
+          type:
+            fileBasedCategoryLabels[check.check_category] ||
+            check.check_category,
+          sourceText: check.source_text,
+          targetText: check.target_text,
+          issueDescription: check.description,
+        });
+      }
+    }
+
     // Generate Excel file
     const workbook = XLSX.utils.book_new();
 
@@ -2133,7 +2207,7 @@ export class QAAnalysisService {
     const headerData: any[][] = [];
 
     // Row 1: Title
-    const languagePair = `${project.sourceLanguage || 'Unknown'} to ${project.targetLanguage || 'Unknown'}`;
+    const languagePair = `${project.sourceLanguage}`;
     headerData.push([
       `QA report for ${project.title} (${languagePair})`,
       '',
