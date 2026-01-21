@@ -49,13 +49,12 @@ type UpdateDocumentOption = DocumentOption & {
 
 export const glossaryService = {
   generateOrRevise: async (payload: GlossaryPayload) => {
+    console.log("payload", payload);
     // Determine the endpoint based on provider_id
     const endpoint =
       // payload.provider_id === 1
       //   ? "/api/glossary/openai":
-        payload.provider_id === 3
-        ? "/api/glossary/gemini"
-        : "/api/glossary";
+      payload.provider_id === 3 ? "/api/glossary/gemini" : "/api/glossary";
 
     return apiRequest<any>({
       method: "POST",
@@ -65,13 +64,13 @@ export const glossaryService = {
   },
 
   generateOrReviseMultipleFiles: async (
-    payload: GlossaryMultipleFilesPayload
+    payload: GlossaryMultipleFilesPayload,
   ) => {
     // Determine the endpoint based on provider_id
     const endpoint =
       // payload.provider_id === 1
       //   ? "/api/glossary/multiple-files-openai":
-        payload.provider_id === 3
+      payload.provider_id === 3
         ? "/api/glossary/multiple-files-gemini"
         : "/api/glossary/multiple-files";
 

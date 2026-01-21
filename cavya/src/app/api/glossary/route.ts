@@ -19,6 +19,9 @@ import {
   mergeGlossaries,
 } from "@/utils/pdfChunking";
 
+// Increase timeout for glossary generation (5 minutes)
+export const maxDuration = 300;
+
 export async function POST(request: NextRequest) {
   try {
     const MODEL = await getActiveModel();
@@ -53,33 +56,35 @@ export async function POST(request: NextRequest) {
     if (!user_id) {
       return NextResponse.json(
         { error: "User not authenticated" },
-        { status: 401 }
+        { status: 401 },
       );
     }
 
     // STEP 1: DEDUCT CREDITS FIRST (for new glossary creation only)
     let glossaryId = glossary_id;
     let remainingCredits;
-    
+
     if (!isRevision) {
       // For new glossary creation, create a placeholder entry and deduct credits immediately
       const { data: placeholderData, error: placeholderError } = await supabase
         .from("glossaries")
-        .insert([{
-          user_id,
-          fileUrl: fileUrl || "",
-          file_name: file_name || "placeholder",
-          file_type: file_type || "text/plain",
-          source_language: source_language || "",
-          target_languages: target_languages || [],
-          document_type: documentType || "",
-          generated_glossary: "", // Will be updated after generation
-          revision_count: 0,
-          input_tokens: 0,
-          output_tokens: 0,
-          ai_provider: MODEL?.keyname || "",
-          total_file_size: totalFileSize || 0,
-        }])
+        .insert([
+          {
+            user_id,
+            fileUrl: fileUrl || "",
+            file_name: file_name || "placeholder",
+            file_type: file_type || "text/plain",
+            source_language: source_language || "",
+            target_languages: target_languages || [],
+            document_type: documentType || "",
+            generated_glossary: "", // Will be updated after generation
+            revision_count: 0,
+            input_tokens: 0,
+            output_tokens: 0,
+            ai_provider: MODEL?.keyname || "",
+            total_file_size: totalFileSize || 0,
+          },
+        ])
         .select()
         .single();
 
@@ -87,7 +92,7 @@ export async function POST(request: NextRequest) {
         console.error("Error creating placeholder glossary:", placeholderError);
         return NextResponse.json(
           { error: "Failed to initialize glossary creation" },
-          { status: 500 }
+          { status: 500 },
         );
       }
 
@@ -101,24 +106,27 @@ export async function POST(request: NextRequest) {
           p_user_id: user_id,
           p_glossary_id: glossaryId,
           p_credits_to_deduct: 1,
-        }
+        },
       );
 
       if (creditError) {
         console.error("Credit deduction error:", creditError);
         // Delete the placeholder glossary since credit deduction failed
         await supabase.from("glossaries").delete().eq("id", glossaryId);
-        
+
         if (creditError.message.includes("insufficient credits")) {
           return NextResponse.json(
-            { error: "You don't have enough credits to generate a glossary. Please purchase more credits." },
-            { status: 400 }
+            {
+              error:
+                "You don't have enough credits to generate a glossary. Please purchase more credits.",
+            },
+            { status: 400 },
           );
         }
-        
+
         return NextResponse.json(
           { error: "Failed to process credits. Please try again later." },
-          { status: 500 }
+          { status: 500 },
         );
       }
 
@@ -128,7 +136,7 @@ export async function POST(request: NextRequest) {
         .select("credits")
         .eq("id", user_id)
         .single();
-      
+
       remainingCredits = userData?.credits;
     } else {
       // For revisions, check the revision count
@@ -142,14 +150,14 @@ export async function POST(request: NextRequest) {
         console.error("Error fetching revision count:", glossaryError);
         return NextResponse.json(
           { error: glossaryError.message },
-          { status: 500 }
+          { status: 500 },
         );
       }
 
       if (glossaryData.revision_count + 1 > MAX_NUMBER_OF_REVISIONS) {
         return NextResponse.json(
           { error: "Maximum number of revisions reached" },
-          { status: 400 }
+          { status: 400 },
         );
       }
     }
@@ -162,7 +170,7 @@ export async function POST(request: NextRequest) {
     if (file_type === "application/pdf") {
       const promptTemplate = await fetchPromptFromDB(
         supabase,
-        isRevision ? "revised_glossary_pdf_prompt" : "glossary_pdf_prompt"
+        isRevision ? "revised_glossary_pdf_prompt" : "glossary_pdf_prompt",
       );
 
       const payload = isRevision
@@ -186,25 +194,25 @@ export async function POST(request: NextRequest) {
           };
 
       const sanitizedPayload = Object.fromEntries(
-        Object.entries(payload).map(([key, value]) => [key, value ?? ""])
+        Object.entries(payload).map(([key, value]) => [key, value ?? ""]),
       );
 
       const processedPrompt = isRevision
         ? processPromptTemplate(
             promptTemplate.preprompt_text,
             promptTemplate.prompt_text,
-            sanitizedPayload
+            sanitizedPayload,
           )
         : processPromptTemplate(
             promptTemplate.preprompt_text,
             promptTemplate.prompt_text,
             sanitizedPayload,
-            docTypeDescription
+            docTypeDescription,
           );
 
       completion = await generateCompletion(
         MODEL?.keyname,
-        8192,
+        16000,
         [
           {
             content: [
@@ -221,7 +229,7 @@ export async function POST(request: NextRequest) {
           },
         ],
         MODEL.temperature_glossary,
-        systemPrompt()
+        systemPrompt(),
       );
 
       input_tokens = completion?.usage?.input_tokens;
@@ -236,7 +244,7 @@ export async function POST(request: NextRequest) {
         // Encrypt the revision text before saving
         const encryptedRevisionText = encryptGlossaryOrStyleguide(
           resultText,
-          user_id
+          user_id,
         );
 
         const { data: revisionData, error: revisionError } = await supabase
@@ -257,7 +265,7 @@ export async function POST(request: NextRequest) {
           console.error("Error inserting revision:", revisionError);
           return NextResponse.json(
             { error: revisionError.message },
-            { status: 500 }
+            { status: 500 },
           );
         }
 
@@ -276,7 +284,7 @@ export async function POST(request: NextRequest) {
         // Encrypt the glossary text before saving
         const encryptedGlossary = encryptGlossaryOrStyleguide(
           resultText,
-          user_id
+          user_id,
         );
 
         // Update the placeholder glossary with actual generated content
@@ -293,7 +301,7 @@ export async function POST(request: NextRequest) {
           console.error("Error updating glossary:", updateError);
           return NextResponse.json(
             { error: "Failed to save generated glossary" },
-            { status: 500 }
+            { status: 500 },
           );
         }
 
@@ -317,19 +325,19 @@ export async function POST(request: NextRequest) {
       const chunkCheck = shouldChunkTextContent(textContent, source_language);
 
       console.log(
-        `Text content analysis: ${chunkCheck.estimatedTokens} tokens, shouldChunk: ${chunkCheck.shouldChunk}, chunks needed: ${chunkCheck.totalChunks}`
+        `Text content analysis: ${chunkCheck.estimatedTokens} tokens, shouldChunk: ${chunkCheck.shouldChunk}, chunks needed: ${chunkCheck.totalChunks}`,
       );
 
       if (chunkCheck.shouldChunk && !isRevision) {
         // Process large text files in chunks
         console.log(
-          `Processing large text file in ${chunkCheck.totalChunks} chunks to avoid token limit...`
+          `Processing large text file in ${chunkCheck.totalChunks} chunks to avoid token limit...`,
         );
 
         const textChunks = splitTextIntoChunks(
           textContent,
           source_language,
-          chunkCheck.totalChunks
+          chunkCheck.totalChunks,
         );
 
         const glossaryResults: string[] = [];
@@ -339,12 +347,14 @@ export async function POST(request: NextRequest) {
         // Process each chunk
         for (let i = 0; i < textChunks.length; i++) {
           console.log(
-            `Processing chunk ${i + 1}/${textChunks.length} (${textChunks[i].length} characters)...`
+            `Processing chunk ${i + 1}/${textChunks.length} (${
+              textChunks[i].length
+            } characters)...`,
           );
 
           const promptTemplate = await fetchPromptFromDB(
             supabase,
-            "glossary_prompt"
+            "glossary_prompt",
           );
 
           const chunkPayload = {
@@ -360,14 +370,14 @@ export async function POST(request: NextRequest) {
             Object.entries(chunkPayload).map(([key, value]) => [
               key,
               value ?? "",
-            ])
+            ]),
           );
 
           const chunkPrompt = processPromptTemplate(
             promptTemplate.preprompt_text,
             promptTemplate.prompt_text,
             sanitizedPayload,
-            docTypeDescription
+            docTypeDescription,
           );
 
           // Add chunking context to the prompt
@@ -380,10 +390,10 @@ export async function POST(request: NextRequest) {
 
           const chunkCompletion = await generateCompletion(
             MODEL?.keyname,
-            4000,
+            8192,
             [{ role: "user", content: chunkPrompt + chunkNote }],
             MODEL.temperature_glossary,
-            systemPrompt()
+            systemPrompt(),
           );
 
           const chunkResult = chunkCompletion?.content
@@ -397,7 +407,9 @@ export async function POST(request: NextRequest) {
           console.log(
             `Chunk ${i + 1} completed: ${
               chunkCompletion?.usage?.input_tokens
-            } input tokens, ${chunkCompletion?.usage?.output_tokens} output tokens`
+            } input tokens, ${
+              chunkCompletion?.usage?.output_tokens
+            } output tokens`,
           );
         }
 
@@ -406,23 +418,21 @@ export async function POST(request: NextRequest) {
         const resultText = mergeGlossaries(
           glossaryResults,
           source_language,
-          target_languages
+          target_languages,
         );
 
         input_tokens = totalInputTokens;
         output_tokens = totalOutputTokens;
 
+        console.log(`Merged glossary length: ${resultText.length} characters`);
         console.log(
-          `Merged glossary length: ${resultText.length} characters`
-        );
-        console.log(
-          `Total tokens used: ${totalInputTokens} input, ${totalOutputTokens} output`
+          `Total tokens used: ${totalInputTokens} input, ${totalOutputTokens} output`,
         );
 
         // Update the placeholder glossary with actual generated content
         const encryptedGlossary = encryptGlossaryOrStyleguide(
           resultText,
-          user_id
+          user_id,
         );
 
         const { error: updateError } = await supabase
@@ -438,7 +448,7 @@ export async function POST(request: NextRequest) {
           console.error("Error updating glossary:", updateError);
           return NextResponse.json(
             { error: "Failed to save generated glossary" },
-            { status: 500 }
+            { status: 500 },
           );
         }
 
@@ -464,7 +474,7 @@ export async function POST(request: NextRequest) {
         // Normal processing for small files or revisions
         const promptTemplate = await fetchPromptFromDB(
           supabase,
-          isRevision ? "revised_glossary_prompt" : "glossary_prompt"
+          isRevision ? "revised_glossary_prompt" : "glossary_prompt",
         );
 
         const payload = isRevision
@@ -488,28 +498,28 @@ export async function POST(request: NextRequest) {
             };
 
         const sanitizedPayload = Object.fromEntries(
-          Object.entries(payload).map(([key, value]) => [key, value ?? ""])
+          Object.entries(payload).map(([key, value]) => [key, value ?? ""]),
         );
 
         const processedPrompt = isRevision
           ? processPromptTemplate(
               promptTemplate.preprompt_text,
               promptTemplate.prompt_text,
-              sanitizedPayload
+              sanitizedPayload,
             )
           : processPromptTemplate(
               promptTemplate.preprompt_text,
               promptTemplate.prompt_text,
               sanitizedPayload,
-              docTypeDescription
+              docTypeDescription,
             );
 
         completion = await generateCompletion(
           MODEL?.keyname,
-          4000,
+          8192,
           [{ role: "user", content: processedPrompt }],
           MODEL.temperature_glossary,
-          systemPrompt()
+          systemPrompt(),
         );
 
         input_tokens = completion?.usage?.input_tokens;
@@ -525,7 +535,7 @@ export async function POST(request: NextRequest) {
           // Encrypt the revision text before saving
           const encryptedRevisionText = encryptGlossaryOrStyleguide(
             resultText,
-            user_id
+            user_id,
           );
 
           const { data: revisionData, error: revisionError } = await supabase
@@ -546,7 +556,7 @@ export async function POST(request: NextRequest) {
             console.error("Error inserting revision:", revisionError);
             return NextResponse.json(
               { error: revisionError.message },
-              { status: 500 }
+              { status: 500 },
             );
           }
 
@@ -565,7 +575,7 @@ export async function POST(request: NextRequest) {
           // Encrypt the glossary text before saving
           const encryptedGlossary = encryptGlossaryOrStyleguide(
             resultText,
-            user_id
+            user_id,
           );
 
           // Update the placeholder glossary with actual generated content
@@ -582,7 +592,7 @@ export async function POST(request: NextRequest) {
             console.error("Error updating glossary:", updateError);
             return NextResponse.json(
               { error: "Failed to save generated glossary" },
-              { status: 500 }
+              { status: 500 },
             );
           }
 
@@ -602,7 +612,6 @@ export async function POST(request: NextRequest) {
         }
       }
     }
-
   } catch (error) {
     console.error("Error:", error);
     return NextResponse.json(
@@ -612,7 +621,7 @@ export async function POST(request: NextRequest) {
             ? error.message
             : "Failed to generate glossary",
       },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }

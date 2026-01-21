@@ -34,6 +34,9 @@ interface StyleGuideMultipleFilesRequest {
   totalFileSize?: number;
 }
 
+// Increase timeout for style guide generation (5 minutes)
+export const maxDuration = 300;
+
 export async function POST(request: NextRequest) {
   try {
     const MODEL = await getActiveModel();
@@ -58,7 +61,7 @@ export async function POST(request: NextRequest) {
 
     console.log(
       "request received multiple files endpoint using sonnet: ",
-      body
+      body,
     );
 
     let input_tokens;
@@ -72,7 +75,7 @@ export async function POST(request: NextRequest) {
     ) {
       return NextResponse.json(
         { error: "File content is required and must be an array" },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
@@ -83,7 +86,7 @@ export async function POST(request: NextRequest) {
     // STEP 1: DEDUCT CREDITS FIRST (for new style guide creation only)
     let styleGuideId = style_guide_id;
     let remainingCredits;
-    
+
     if (!isRevision) {
       // Pick the primary file to represent the style guide
       const primaryFileName =
@@ -94,37 +97,43 @@ export async function POST(request: NextRequest) {
         Array.isArray(file_types) && file_types.length > 0
           ? file_types[0]
           : "text/plain";
-      const primaryFileUrl = file_urls && file_urls.length > 0 ? file_urls[0] : "";
+      const primaryFileUrl =
+        file_urls && file_urls.length > 0 ? file_urls[0] : "";
 
       // For new style guide creation, create a placeholder entry and deduct credits immediately
       const { data: placeholderData, error: placeholderError } = await supabase
         .from("style_guides")
-        .insert([{
-          user_id,
-          fileUrl: primaryFileUrl,
-          file_name: primaryFileName,
-          file_type: primaryFileType,
-          target_languages: target_languages || [],
-          source_language: source_language || "",
-          document_type: documentType || "",
-          client: client || "",
-          target_audience: audience || "",
-          generated_text: "", // Will be updated after generation
-          input_tokens: 0,
-          output_tokens: 0,
-          is_multiple_files: file_content.length > 1,
-          file_count: file_content.length,
-          ai_provider: MODEL?.keyname || "",
-          total_file_size: totalFileSize || 0,
-        }])
+        .insert([
+          {
+            user_id,
+            fileUrl: primaryFileUrl,
+            file_name: primaryFileName,
+            file_type: primaryFileType,
+            target_languages: target_languages || [],
+            source_language: source_language || "",
+            document_type: documentType || "",
+            client: client || "",
+            target_audience: audience || "",
+            generated_text: "", // Will be updated after generation
+            input_tokens: 0,
+            output_tokens: 0,
+            is_multiple_files: file_content.length > 1,
+            file_count: file_content.length,
+            ai_provider: MODEL?.keyname || "",
+            total_file_size: totalFileSize || 0,
+          },
+        ])
         .select()
         .single();
 
       if (placeholderError || !placeholderData) {
-        console.error("Error creating placeholder style guide:", placeholderError);
+        console.error(
+          "Error creating placeholder style guide:",
+          placeholderError,
+        );
         return NextResponse.json(
           { error: "Failed to initialize style guide creation" },
-          { status: 500 }
+          { status: 500 },
         );
       }
 
@@ -138,24 +147,30 @@ export async function POST(request: NextRequest) {
           p_user_id: user_id,
           p_style_guide_id: styleGuideId,
           p_credits_to_deduct: 2,
-        }
+        },
       );
 
       if (creditError) {
         console.error("Credit deduction error:", creditError);
         // Delete the placeholder style guide since credit deduction failed
-        await supabase.from("style_guides").delete().eq("style_guide_id", styleGuideId);
-        
+        await supabase
+          .from("style_guides")
+          .delete()
+          .eq("style_guide_id", styleGuideId);
+
         if (creditError.message.includes("insufficient credits")) {
           return NextResponse.json(
-            { error: "You don't have enough credits to generate a style guide. Please purchase more credits." },
-            { status: 400 }
+            {
+              error:
+                "You don't have enough credits to generate a style guide. Please purchase more credits.",
+            },
+            { status: 400 },
           );
         }
-        
+
         return NextResponse.json(
           { error: "Failed to process credits. Please try again later." },
-          { status: 500 }
+          { status: 500 },
         );
       }
 
@@ -165,7 +180,7 @@ export async function POST(request: NextRequest) {
         .select("credits")
         .eq("id", user_id)
         .single();
-      
+
       remainingCredits = userData?.credits;
     } else {
       // For revisions, check the revision count
@@ -179,14 +194,14 @@ export async function POST(request: NextRequest) {
         console.error("Error fetching revision count:", styleGuideError);
         return NextResponse.json(
           { error: styleGuideError.message },
-          { status: 500 }
+          { status: 500 },
         );
       }
 
       if (styleGuideData.revision_count + 1 > MAX_NUMBER_OF_REVISIONS) {
         return NextResponse.json(
           { error: "Maximum number of revisions reached" },
-          { status: 400 }
+          { status: 400 },
         );
       }
     }
@@ -205,12 +220,12 @@ export async function POST(request: NextRequest) {
 
     // If we have multiple PDF files, process each one separately and merge
     const pdfCount = file_types.filter(
-      (type: string) => type === "application/pdf"
+      (type: string) => type === "application/pdf",
     ).length;
 
     if (pdfCount > 1 && chunkPlan.requiresChunking) {
       console.log(
-        `Processing ${pdfCount} PDF files separately to avoid token limits...`
+        `Processing ${pdfCount} PDF files separately to avoid token limits...`,
       );
       return await processMultiplePDFsSeparately({
         file_content,
@@ -270,7 +285,7 @@ export async function POST(request: NextRequest) {
     let completion;
     const styleGuideTemplate = await fetchPromptFromDB(
       supabase,
-      "style_guide_template"
+      "style_guide_template",
     );
     // const styleGuideDefinition = await fetchPromptFromDB(
     //   supabase,
@@ -283,7 +298,7 @@ export async function POST(request: NextRequest) {
         supabase,
         isRevision
           ? "style_guide_revision_pdf_prompt"
-          : "style_guide_pdf_prompt"
+          : "style_guide_pdf_prompt",
       );
 
       if (!promptTemplate) {
@@ -292,7 +307,7 @@ export async function POST(request: NextRequest) {
             isRevision
               ? "style_guide_revision_pdf_prompt"
               : "style_guide_pdf_prompt"
-          }`
+          }`,
         );
       }
 
@@ -322,13 +337,13 @@ export async function POST(request: NextRequest) {
 
       // Ensure all properties are strings
       const sanitizedPayload = Object.fromEntries(
-        Object.entries(payload).map(([key, value]) => [key, value ?? ""])
+        Object.entries(payload).map(([key, value]) => [key, value ?? ""]),
       );
 
       const processedPrompt = processPromptTemplate(
         promptTemplate.preprompt_text,
         promptTemplate.prompt_text,
-        sanitizedPayload
+        sanitizedPayload,
       );
 
       // Create message content with documents for PDFs
@@ -370,7 +385,7 @@ export async function POST(request: NextRequest) {
         8192,
         [{ role: "user", content: messageContent }],
         MODEL.temperature,
-        systemPrompt()
+        systemPrompt(),
       );
       input_tokens = completion?.usage?.input_tokens;
       output_tokens = completion?.usage?.output_tokens;
@@ -378,14 +393,14 @@ export async function POST(request: NextRequest) {
       // For regular text files only
       const promptTemplate = await fetchPromptFromDB(
         supabase,
-        isRevision ? "style_guide_revision_prompt" : "style_guide_prompt"
+        isRevision ? "style_guide_revision_prompt" : "style_guide_prompt",
       );
 
       if (!promptTemplate) {
         throw new Error(
           `Prompt not found for key: ${
             isRevision ? "style_guide_revision_prompt" : "style_guide_prompt"
-          }`
+          }`,
         );
       }
 
@@ -414,13 +429,13 @@ export async function POST(request: NextRequest) {
           };
 
       const sanitizedPayload = Object.fromEntries(
-        Object.entries(payload).map(([key, value]) => [key, value ?? ""])
+        Object.entries(payload).map(([key, value]) => [key, value ?? ""]),
       );
 
       const processedPrompt = processPromptTemplate(
         promptTemplate.preprompt_text,
         promptTemplate.prompt_text,
-        sanitizedPayload
+        sanitizedPayload,
       );
 
       completion = await generateCompletion(
@@ -435,7 +450,7 @@ export async function POST(request: NextRequest) {
           },
         ],
         MODEL.temperature,
-        systemPrompt()
+        systemPrompt(),
       );
     }
 
@@ -446,12 +461,11 @@ export async function POST(request: NextRequest) {
     input_tokens = completion?.usage?.input_tokens;
     output_tokens = completion?.usage?.output_tokens;
 
-
     // Handle database operations
     if (isRevision) {
       const encryptedRevisionText = encryptGlossaryOrStyleguide(
         resultText,
-        user_id
+        user_id,
       );
       // Insert revision record
       const { data: revisionData, error: revisionError } = await supabase
@@ -472,7 +486,7 @@ export async function POST(request: NextRequest) {
         console.error("Error inserting revision:", revisionError);
         return NextResponse.json(
           { error: revisionError.message },
-          { status: 500 }
+          { status: 500 },
         );
       }
 
@@ -486,11 +500,11 @@ export async function POST(request: NextRequest) {
       if (updateError) {
         console.error(
           "Error updating style guide revision count:",
-          updateError
+          updateError,
         );
         return NextResponse.json(
           { error: updateError.message },
-          { status: 500 }
+          { status: 500 },
         );
       }
 
@@ -504,7 +518,7 @@ export async function POST(request: NextRequest) {
     } else {
       const encryptedStyleguide = encryptGlossaryOrStyleguide(
         resultText,
-        user_id
+        user_id,
       );
 
       // Update the placeholder style guide with actual generated content
@@ -521,7 +535,7 @@ export async function POST(request: NextRequest) {
         console.error("Error updating style guide:", updateError);
         return NextResponse.json(
           { error: "Failed to save generated style guide" },
-          { status: 500 }
+          { status: 500 },
         );
       }
 
@@ -539,7 +553,7 @@ export async function POST(request: NextRequest) {
 
         const encryptedFileContent = ecryptFileContent(
           fileContent,
-          styleGuideId
+          styleGuideId,
         );
 
         fileEntries.push({
@@ -586,7 +600,7 @@ export async function POST(request: NextRequest) {
             ? error.message
             : "Failed to generate style guide from multiple files",
       },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }
@@ -674,7 +688,7 @@ async function processMultiplePDFsSeparately(params: {
       totalOutputTokens += result.output_tokens;
 
       console.log(
-        `Completed ${fileName}: ${result.input_tokens} input tokens, ${result.output_tokens} output tokens`
+        `Completed ${fileName}: ${result.input_tokens} input tokens, ${result.output_tokens} output tokens`,
       );
     } else {
       // Process non-PDF files
@@ -714,12 +728,14 @@ async function processMultiplePDFsSeparately(params: {
     })
     .join("\n");
 
-  console.log(`Combined style guide length: ${combinedStyleGuide.length} characters`);
+  console.log(
+    `Combined style guide length: ${combinedStyleGuide.length} characters`,
+  );
 
   // Encrypt and save
   const encryptedStyleGuide = encryptGlossaryOrStyleguide(
     combinedStyleGuide,
-    user_id
+    user_id,
   );
 
   const { error: updateError } = await supabase
@@ -735,7 +751,7 @@ async function processMultiplePDFsSeparately(params: {
     console.error("Error updating style guide:", updateError);
     return NextResponse.json(
       { error: "Failed to save generated style guide" },
-      { status: 500 }
+      { status: 500 },
     );
   }
 
@@ -813,7 +829,7 @@ async function processSingleFile(params: {
   // Fetch style guide template
   const styleGuideTemplate = await fetchPromptFromDB(
     supabase,
-    "style_guide_template"
+    "style_guide_template",
   );
 
   let completion;
@@ -822,9 +838,7 @@ async function processSingleFile(params: {
     // Process PDF file
     const promptTemplate = await fetchPromptFromDB(
       supabase,
-      isRevision
-        ? "style_guide_revision_pdf_prompt"
-        : "style_guide_pdf_prompt"
+      isRevision ? "style_guide_revision_pdf_prompt" : "style_guide_pdf_prompt",
     );
 
     const payload = isRevision
@@ -852,13 +866,13 @@ async function processSingleFile(params: {
         };
 
     const sanitizedPayload = Object.fromEntries(
-      Object.entries(payload).map(([key, value]) => [key, String(value ?? "")])
+      Object.entries(payload).map(([key, value]) => [key, String(value ?? "")]),
     );
 
     const processedPrompt = processPromptTemplate(
       promptTemplate.preprompt_text,
       promptTemplate.prompt_text,
-      sanitizedPayload
+      sanitizedPayload,
     );
 
     // Create message content with PDF document
@@ -883,13 +897,13 @@ async function processSingleFile(params: {
       8192,
       [{ role: "user", content: messageContent }],
       MODEL.temperature,
-      systemPrompt()
+      systemPrompt(),
     );
   } else if (textContent) {
     // Process text file
     const promptTemplate = await fetchPromptFromDB(
       supabase,
-      isRevision ? "style_guide_revision_prompt" : "style_guide_prompt"
+      isRevision ? "style_guide_revision_prompt" : "style_guide_prompt",
     );
 
     const payload = isRevision
@@ -917,13 +931,13 @@ async function processSingleFile(params: {
         };
 
     const sanitizedPayload = Object.fromEntries(
-      Object.entries(payload).map(([key, value]) => [key, String(value ?? "")])
+      Object.entries(payload).map(([key, value]) => [key, String(value ?? "")]),
     );
 
     const processedPrompt = processPromptTemplate(
       promptTemplate.preprompt_text,
       promptTemplate.prompt_text,
-      sanitizedPayload
+      sanitizedPayload,
     );
 
     const finalPrompt = fileNote
@@ -935,7 +949,7 @@ async function processSingleFile(params: {
       8192,
       [{ role: "user", content: finalPrompt }],
       MODEL.temperature,
-      systemPrompt()
+      systemPrompt(),
     );
   } else {
     throw new Error("Either pdfUrl or textContent must be provided");

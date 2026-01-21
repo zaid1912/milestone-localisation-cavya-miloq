@@ -15,7 +15,11 @@ import {
   getAnalysers,
 } from "@/lib/actions/analyser-actions";
 import { Eye, Loader2, Text } from "lucide-react";
-import { formatDate, getGenerationCost } from "@/utils/constants";
+import {
+  formatDate,
+  getGenerationCost,
+  getAIProviderDisplayName,
+} from "@/utils/constants";
 import {
   Pagination,
   PaginationContent,
@@ -73,7 +77,7 @@ export default function AnalysersTable() {
         setLoading(true);
         const response = (await getAnalysers(
           currentPage,
-          pageSize
+          pageSize,
         )) as PaginatedResponse;
 
         setAnalysers(response.data);
@@ -206,7 +210,9 @@ export default function AnalysersTable() {
             ) : (
               analysers.map((analyser) => (
                 <TableRow key={analyser.analyser_id}>
-                  <TableCell className="font-medium">{analyser?.email}</TableCell>
+                  <TableCell className="font-medium">
+                    {analyser?.email}
+                  </TableCell>
                   <TableCell className="max-w-[250px]">
                     <GroupedFileItem
                       fileName={analyser.file_name}
@@ -214,8 +220,12 @@ export default function AnalysersTable() {
                       length={25}
                     />
                   </TableCell>
-                  <TableCell>{formatFileSize(analyser.total_file_size)}</TableCell>
-                  <TableCell>{analyser.ai_provider || "N/A"}</TableCell>
+                  <TableCell>
+                    {formatFileSize(analyser.total_file_size)}
+                  </TableCell>
+                  <TableCell>
+                    {getAIProviderDisplayName(analyser.ai_provider)}
+                  </TableCell>
                   <TableCell className="flex flex-1 justify-center">
                     {analyser.revision_count > 0 ? (
                       <Button
@@ -236,7 +246,7 @@ export default function AnalysersTable() {
                     $
                     {getGenerationCost(
                       analyser.input_tokens,
-                      analyser.output_tokens
+                      analyser.output_tokens,
                     ) || "0"}
                   </TableCell>
                   <TableCell className="flex flex-1 justify-center">

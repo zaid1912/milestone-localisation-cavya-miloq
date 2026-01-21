@@ -16,7 +16,6 @@ import {
   splitTextIntoChunks,
 } from "@/utils/pdfChunking";
 
-
 interface StyleGuideRequest {
   content: string;
   fileUrl: string;
@@ -34,6 +33,9 @@ interface StyleGuideRequest {
   totalFileSize?: number;
   // MODEL: string;
 }
+
+// Increase timeout for style guide generation (5 minutes)
+export const maxDuration = 300;
 
 export async function POST(request: NextRequest) {
   try {
@@ -70,41 +72,46 @@ export async function POST(request: NextRequest) {
     if (!user_id) {
       return NextResponse.json(
         { error: "User ID is required" },
-        { status: 400 }
+        { status: 400 },
       );
     }
     // STEP 1: DEDUCT CREDITS FIRST (for new style guide creation only)
     let styleGuideId = style_guide_id;
     let remainingCredits;
-    
+
     if (!isRevision) {
       // For new style guide creation, create a placeholder entry and deduct credits immediately
       const { data: placeholderData, error: placeholderError } = await supabase
         .from("style_guides")
-        .insert([{
-          user_id,
-          file_name: file_name || "placeholder",
-          file_type: file_type || "text/plain",
-          target_languages: target_languages || [],
-          source_language: source_language || "",
-          document_type: documentType || "",
-          client: client || "",
-          fileUrl: fileUrl || "",
-          target_audience: audience || "",
-          generated_text: "", // Will be updated after generation
-          input_tokens: 0,
-          output_tokens: 0,
-          ai_provider: MODEL?.keyname || "",
-          total_file_size: totalFileSize || 0,
-        }])
+        .insert([
+          {
+            user_id,
+            file_name: file_name || "placeholder",
+            file_type: file_type || "text/plain",
+            target_languages: target_languages || [],
+            source_language: source_language || "",
+            document_type: documentType || "",
+            client: client || "",
+            fileUrl: fileUrl || "",
+            target_audience: audience || "",
+            generated_text: "", // Will be updated after generation
+            input_tokens: 0,
+            output_tokens: 0,
+            ai_provider: MODEL?.keyname || "",
+            total_file_size: totalFileSize || 0,
+          },
+        ])
         .select()
         .single();
 
       if (placeholderError || !placeholderData) {
-        console.error("Error creating placeholder style guide:", placeholderError);
+        console.error(
+          "Error creating placeholder style guide:",
+          placeholderError,
+        );
         return NextResponse.json(
           { error: "Failed to initialize style guide creation" },
-          { status: 500 }
+          { status: 500 },
         );
       }
 
@@ -118,24 +125,30 @@ export async function POST(request: NextRequest) {
           p_user_id: user_id,
           p_style_guide_id: styleGuideId,
           p_credits_to_deduct: 2,
-        }
+        },
       );
 
       if (creditError) {
         console.error("Credit deduction error:", creditError);
         // Delete the placeholder style guide since credit deduction failed
-        await supabase.from("style_guides").delete().eq("style_guide_id", styleGuideId);
-        
+        await supabase
+          .from("style_guides")
+          .delete()
+          .eq("style_guide_id", styleGuideId);
+
         if (creditError.message.includes("insufficient credits")) {
           return NextResponse.json(
-            { error: "You don't have enough credits to generate a style guide. Please purchase more credits." },
-            { status: 400 }
+            {
+              error:
+                "You don't have enough credits to generate a style guide. Please purchase more credits.",
+            },
+            { status: 400 },
           );
         }
-        
+
         return NextResponse.json(
           { error: "Failed to process credits. Please try again later." },
-          { status: 500 }
+          { status: 500 },
         );
       }
 
@@ -145,7 +158,7 @@ export async function POST(request: NextRequest) {
         .select("credits")
         .eq("id", user_id)
         .single();
-      
+
       remainingCredits = userData?.credits;
     } else {
       // For revisions, check the revision count
@@ -159,14 +172,14 @@ export async function POST(request: NextRequest) {
         console.error("Error fetching revision count:", styleGuideError);
         return NextResponse.json(
           { error: styleGuideError.message },
-          { status: 500 }
+          { status: 500 },
         );
       }
 
       if (styleGuideData.revision_count + 1 > MAX_NUMBER_OF_REVISIONS) {
         return NextResponse.json(
           { error: "Maximum number of revisions reached" },
-          { status: 400 }
+          { status: 400 },
         );
       }
     }
@@ -174,7 +187,7 @@ export async function POST(request: NextRequest) {
     let completion;
     const styleGuideTemplate = await fetchPromptFromDB(
       supabase,
-      "style_guide_template"
+      "style_guide_template",
     );
     // const styleGuideDefinition = await fetchPromptFromDB(
     //   supabase,
@@ -186,7 +199,7 @@ export async function POST(request: NextRequest) {
         supabase,
         isRevision
           ? "style_guide_revision_pdf_prompt"
-          : "style_guide_pdf_prompt"
+          : "style_guide_pdf_prompt",
       );
       if (!promptTemplate) {
         throw new Error(
@@ -194,7 +207,7 @@ export async function POST(request: NextRequest) {
             isRevision
               ? "style_guide_revision_pdf_prompt"
               : "style_guide_pdf_prompt"
-          }`
+          }`,
         );
       }
 
@@ -219,12 +232,12 @@ export async function POST(request: NextRequest) {
               : String(target_languages),
           };
       const sanitizedPayload = Object.fromEntries(
-        Object.entries(payload).map(([key, value]) => [key, value ?? ""])
+        Object.entries(payload).map(([key, value]) => [key, value ?? ""]),
       );
       const processedPrompt = processPromptTemplate(
         promptTemplate.preprompt_text,
         promptTemplate.prompt_text,
-        sanitizedPayload
+        sanitizedPayload,
       );
       completion = await generateCompletion(
         MODEL?.keyname,
@@ -250,7 +263,7 @@ export async function POST(request: NextRequest) {
           },
         ],
         MODEL.temperature,
-        systemPrompt()
+        systemPrompt(),
       );
 
       const resultText = completion?.content
@@ -264,7 +277,7 @@ export async function POST(request: NextRequest) {
       if (isRevision) {
         const encryptedStyleguideRevision = encryptGlossaryOrStyleguide(
           resultText,
-          user_id
+          user_id,
         );
         const { data: revisionData, error: revisionError } = await supabase
           .from("style_guide_revisions")
@@ -284,7 +297,7 @@ export async function POST(request: NextRequest) {
           console.error("Error inserting revision:", revisionError);
           return NextResponse.json(
             { error: revisionError.message },
-            { status: 500 }
+            { status: 500 },
           );
         }
 
@@ -302,7 +315,7 @@ export async function POST(request: NextRequest) {
       } else {
         const encryptedStyleguide = encryptGlossaryOrStyleguide(
           resultText,
-          user_id
+          user_id,
         );
 
         const { error: updateError } = await supabase
@@ -318,7 +331,7 @@ export async function POST(request: NextRequest) {
           console.error("Error updating style guide:", updateError);
           return NextResponse.json(
             { error: "Failed to save generated style guide" },
-            { status: 500 }
+            { status: 500 },
           );
         }
 
@@ -341,19 +354,19 @@ export async function POST(request: NextRequest) {
       const chunkCheck = shouldChunkTextContent(textContent, source_language);
 
       console.log(
-        `Style Guide - Text content analysis: ${chunkCheck.estimatedTokens} tokens, shouldChunk: ${chunkCheck.shouldChunk}, chunks needed: ${chunkCheck.totalChunks}`
+        `Style Guide - Text content analysis: ${chunkCheck.estimatedTokens} tokens, shouldChunk: ${chunkCheck.shouldChunk}, chunks needed: ${chunkCheck.totalChunks}`,
       );
 
       if (chunkCheck.shouldChunk && !isRevision) {
         // Process large text files in chunks
         console.log(
-          `Processing large text file in ${chunkCheck.totalChunks} chunks to avoid token limit...`
+          `Processing large text file in ${chunkCheck.totalChunks} chunks to avoid token limit...`,
         );
 
         const textChunks = splitTextIntoChunks(
           textContent,
           source_language,
-          chunkCheck.totalChunks
+          chunkCheck.totalChunks,
         );
 
         const styleGuideResults: string[] = [];
@@ -363,12 +376,12 @@ export async function POST(request: NextRequest) {
         // Process each chunk
         for (let i = 0; i < textChunks.length; i++) {
           console.log(
-            `Processing chunk ${i + 1}/${textChunks.length} (${textChunks[i].length} characters)...`
+            `Processing chunk ${i + 1}/${textChunks.length} (${textChunks[i].length} characters)...`,
           );
 
           const promptTemplate = await fetchPromptFromDB(
             supabase,
-            "style_guide_prompt"
+            "style_guide_prompt",
           );
 
           const chunkPayload = {
@@ -386,13 +399,13 @@ export async function POST(request: NextRequest) {
             Object.entries(chunkPayload).map(([key, value]) => [
               key,
               value ?? "",
-            ])
+            ]),
           );
 
           const chunkPrompt = processPromptTemplate(
             promptTemplate.preprompt_text,
             promptTemplate.prompt_text,
-            sanitizedPayload
+            sanitizedPayload,
           );
 
           // Add chunking context to the prompt
@@ -409,11 +422,12 @@ export async function POST(request: NextRequest) {
             [
               {
                 role: "user",
-                content: chunkPrompt + styleGuideTemplate.prompt_text + chunkNote,
+                content:
+                  chunkPrompt + styleGuideTemplate.prompt_text + chunkNote,
               },
             ],
             MODEL.temperature,
-            systemPrompt()
+            systemPrompt(),
           );
 
           const chunkResult = chunkCompletion?.content
@@ -427,28 +441,30 @@ export async function POST(request: NextRequest) {
           console.log(
             `Chunk ${i + 1} completed: ${
               chunkCompletion?.usage?.input_tokens
-            } input tokens, ${chunkCompletion?.usage?.output_tokens} output tokens`
+            } input tokens, ${chunkCompletion?.usage?.output_tokens} output tokens`,
           );
         }
 
         // Merge style guide results (concatenate with section markers)
-        console.log(`Merging ${styleGuideResults.length} style guide chunks...`);
+        console.log(
+          `Merging ${styleGuideResults.length} style guide chunks...`,
+        );
         const resultText = styleGuideResults.join("\n\n---\n\n");
 
         const input_tokens = totalInputTokens;
         const output_tokens = totalOutputTokens;
 
         console.log(
-          `Merged style guide length: ${resultText.length} characters`
+          `Merged style guide length: ${resultText.length} characters`,
         );
         console.log(
-          `Total tokens used: ${totalInputTokens} input, ${totalOutputTokens} output`
+          `Total tokens used: ${totalInputTokens} input, ${totalOutputTokens} output`,
         );
 
         // Update the placeholder style guide with actual generated content
         const encryptedStyleguide = encryptGlossaryOrStyleguide(
           resultText,
-          user_id
+          user_id,
         );
 
         const { error: updateError } = await supabase
@@ -464,7 +480,7 @@ export async function POST(request: NextRequest) {
           console.error("Error updating style guide:", updateError);
           return NextResponse.json(
             { error: "Failed to save generated style guide" },
-            { status: 500 }
+            { status: 500 },
           );
         }
 
@@ -490,7 +506,7 @@ export async function POST(request: NextRequest) {
         // Normal processing for small files or revisions
         const promptTemplate = await fetchPromptFromDB(
           supabase,
-          isRevision ? "style_guide_revision_prompt" : "style_guide_prompt"
+          isRevision ? "style_guide_revision_prompt" : "style_guide_prompt",
         );
 
         const payload = isRevision
@@ -516,12 +532,12 @@ export async function POST(request: NextRequest) {
               audience,
             };
         const sanitizedPayload = Object.fromEntries(
-          Object.entries(payload).map(([key, value]) => [key, value ?? ""])
+          Object.entries(payload).map(([key, value]) => [key, value ?? ""]),
         );
         const processedPrompt = processPromptTemplate(
           promptTemplate.preprompt_text,
           promptTemplate.prompt_text,
-          sanitizedPayload
+          sanitizedPayload,
         );
 
         completion = await generateCompletion(
@@ -536,7 +552,7 @@ export async function POST(request: NextRequest) {
             },
           ],
           MODEL.temperature,
-          systemPrompt()
+          systemPrompt(),
         );
 
         const resultText = completion?.content
@@ -550,7 +566,7 @@ export async function POST(request: NextRequest) {
         if (isRevision) {
           const encryptedStyleguideRevision = encryptGlossaryOrStyleguide(
             resultText,
-            user_id
+            user_id,
           );
           const { data: revisionData, error: revisionError } = await supabase
             .from("style_guide_revisions")
@@ -570,7 +586,7 @@ export async function POST(request: NextRequest) {
             console.error("Error inserting revision:", revisionError);
             return NextResponse.json(
               { error: revisionError.message },
-              { status: 500 }
+              { status: 500 },
             );
           }
 
@@ -588,7 +604,7 @@ export async function POST(request: NextRequest) {
         } else {
           const encryptedStyleguide = encryptGlossaryOrStyleguide(
             resultText,
-            user_id
+            user_id,
           );
 
           const { error: updateError } = await supabase
@@ -604,7 +620,7 @@ export async function POST(request: NextRequest) {
             console.error("Error updating style guide:", updateError);
             return NextResponse.json(
               { error: "Failed to save generated style guide" },
-              { status: 500 }
+              { status: 500 },
             );
           }
 
@@ -623,7 +639,6 @@ export async function POST(request: NextRequest) {
         }
       }
     }
-
   } catch (error) {
     console.error("Error:", error);
     return NextResponse.json(
@@ -633,7 +648,7 @@ export async function POST(request: NextRequest) {
             ? error.message
             : "Failed to generate style guide",
       },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }

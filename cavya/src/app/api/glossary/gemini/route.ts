@@ -12,9 +12,13 @@ import { createClient } from "@/utils/supabase/server";
 import { encryptGlossaryOrStyleguide } from "@/utils/encryption";
 import { createAdminClient } from "@/utils/supabase/admin";
 
+// Increase timeout for glossary generation (5 minutes)
+export const maxDuration = 300;
+
 export async function POST(request: NextRequest) {
   try {
     let modelName = await getActiveModel();
+    console.log("modelName", modelName);
     // Extract data from request
     const {
       content,
@@ -55,7 +59,7 @@ export async function POST(request: NextRequest) {
     if (!user_id) {
       return NextResponse.json(
         { error: "User not authenticated" },
-        { status: 401 }
+        { status: 401 },
       );
     }
 
@@ -91,7 +95,7 @@ export async function POST(request: NextRequest) {
         console.error("Error creating placeholder glossary:", placeholderError);
         return NextResponse.json(
           { error: "Failed to initialize glossary creation" },
-          { status: 500 }
+          { status: 500 },
         );
       }
 
@@ -105,7 +109,7 @@ export async function POST(request: NextRequest) {
           p_user_id: user_id,
           p_glossary_id: glossaryId,
           p_credits_to_deduct: 1,
-        }
+        },
       );
 
       if (creditError) {
@@ -119,13 +123,13 @@ export async function POST(request: NextRequest) {
               error:
                 "You don't have enough credits to generate a glossary. Please purchase more credits.",
             },
-            { status: 400 }
+            { status: 400 },
           );
         }
 
         return NextResponse.json(
           { error: "Failed to process credits. Please try again later." },
-          { status: 500 }
+          { status: 500 },
         );
       }
 
@@ -149,14 +153,14 @@ export async function POST(request: NextRequest) {
         console.error("Error fetching revision count:", glossaryError);
         return NextResponse.json(
           { error: glossaryError.message },
-          { status: 500 }
+          { status: 500 },
         );
       }
 
       if (glossaryData.revision_count + 1 > MAX_NUMBER_OF_REVISIONS) {
         return NextResponse.json(
           { error: "Maximum number of revisions reached" },
-          { status: 400 }
+          { status: 400 },
         );
       }
     }
@@ -169,7 +173,7 @@ export async function POST(request: NextRequest) {
     if (file_type === "application/pdf") {
       const promptTemplate = await fetchPromptFromDB(
         supabase,
-        isRevision ? "revised_glossary_pdf_prompt" : "glossary_pdf_prompt"
+        isRevision ? "revised_glossary_pdf_prompt" : "glossary_pdf_prompt",
       );
 
       const payload = isRevision
@@ -185,7 +189,8 @@ export async function POST(request: NextRequest) {
           }
         : {
             documentType: String(documentType),
-            content: content ? String(content) : "",
+            // DO NOT include content for PDFs - it's passed separately via File API/inline data
+            // The PDF is already being sent to generateGeminiCompletion as the second parameter
             source_language: source_language ? String(source_language) : "",
             target_languages: Array.isArray(target_languages)
               ? target_languages.join(", ")
@@ -193,30 +198,33 @@ export async function POST(request: NextRequest) {
           };
 
       const sanitizedPayload = Object.fromEntries(
-        Object.entries(payload).map(([key, value]) => [key, value ?? ""])
+        Object.entries(payload).map(([key, value]) => [key, value ?? ""]),
       );
 
       const processedPrompt = isRevision
         ? processPromptTemplate(
             promptTemplate.preprompt_text,
             promptTemplate.prompt_text,
-            sanitizedPayload
+            sanitizedPayload,
           )
         : processPromptTemplate(
             promptTemplate.preprompt_text,
             promptTemplate.prompt_text,
             sanitizedPayload,
-            docTypeDescription
+            docTypeDescription,
           );
+
+      console.log("processed prompt", processedPrompt);
+      console.log("content", content);
 
       completion = await generateGeminiCompletion(
         modelName.keyname,
         content, // PDF URL - now properly handled by the shared function
         systemPrompt(),
         processedPrompt,
-        8192,
+        32768, // Increased for large PDFs - Gemini 2.5 supports up to 65536 tokens
         modelName.temperature_glossary,
-        true // isDocument flag = true for PDF
+        true, // isDocument flag = true for PDF
       );
 
       input_tokens = completion?.usage?.input_tokens;
@@ -225,7 +233,7 @@ export async function POST(request: NextRequest) {
       // Handle other file types (text-based)
       const promptTemplate = await fetchPromptFromDB(
         supabase,
-        isRevision ? "revised_glossary_prompt" : "glossary_prompt"
+        isRevision ? "revised_glossary_prompt" : "glossary_prompt",
       );
 
       const payload = isRevision
@@ -249,20 +257,20 @@ export async function POST(request: NextRequest) {
           };
 
       const sanitizedPayload = Object.fromEntries(
-        Object.entries(payload).map(([key, value]) => [key, value ?? ""])
+        Object.entries(payload).map(([key, value]) => [key, value ?? ""]),
       );
 
       const processedPrompt = isRevision
         ? processPromptTemplate(
             promptTemplate.preprompt_text,
             promptTemplate.prompt_text,
-            sanitizedPayload
+            sanitizedPayload,
           )
         : processPromptTemplate(
             promptTemplate.preprompt_text,
             promptTemplate.prompt_text,
             sanitizedPayload,
-            docTypeDescription
+            docTypeDescription,
           );
 
       completion = await generateGeminiCompletion(
@@ -270,9 +278,9 @@ export async function POST(request: NextRequest) {
         content, // Text content
         systemPrompt(),
         processedPrompt,
-        4000,
+        16384, // Increased for Gemini 2.5 which supports up to 65536 tokens
         modelName.temperature_glossary,
-        false // isDocument flag = false for text
+        false, // isDocument flag = false for text
       );
 
       input_tokens = completion?.usage?.input_tokens;
@@ -288,7 +296,7 @@ export async function POST(request: NextRequest) {
       // Encrypt the revision text before saving
       const encryptedRevisionText = encryptGlossaryOrStyleguide(
         resultText,
-        user_id
+        user_id,
       );
 
       const { data: revisionData, error: revisionError } = await supabase
@@ -309,7 +317,7 @@ export async function POST(request: NextRequest) {
         console.error("Error inserting revision:", revisionError);
         return NextResponse.json(
           { error: revisionError.message },
-          { status: 500 }
+          { status: 500 },
         );
       }
 
@@ -328,7 +336,7 @@ export async function POST(request: NextRequest) {
       // Encrypt the glossary text before saving
       const encryptedGlossary = encryptGlossaryOrStyleguide(
         resultText,
-        user_id
+        user_id,
       );
 
       // Update the placeholder glossary with actual generated content
@@ -345,7 +353,7 @@ export async function POST(request: NextRequest) {
         console.error("Error updating glossary:", updateError);
         return NextResponse.json(
           { error: "Failed to save generated glossary" },
-          { status: 500 }
+          { status: 500 },
         );
       }
 
@@ -372,7 +380,7 @@ export async function POST(request: NextRequest) {
             ? error.message
             : "Failed to generate glossary",
       },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }

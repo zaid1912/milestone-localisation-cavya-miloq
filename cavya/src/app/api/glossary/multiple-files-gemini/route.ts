@@ -58,7 +58,7 @@ export async function POST(request: NextRequest) {
     ) {
       return NextResponse.json(
         { error: "File content is required and must be an array" },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
@@ -73,7 +73,7 @@ export async function POST(request: NextRequest) {
     if (!user_id) {
       return NextResponse.json(
         { error: "User ID is required for encryption" },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
@@ -123,7 +123,7 @@ export async function POST(request: NextRequest) {
         console.error("Error creating placeholder glossary:", placeholderError);
         return NextResponse.json(
           { error: "Failed to initialize glossary creation" },
-          { status: 500 }
+          { status: 500 },
         );
       }
 
@@ -137,7 +137,7 @@ export async function POST(request: NextRequest) {
           p_user_id: user_id,
           p_glossary_id: glossaryId,
           p_credits_to_deduct: 1,
-        }
+        },
       );
 
       if (creditError) {
@@ -151,13 +151,13 @@ export async function POST(request: NextRequest) {
               error:
                 "You don't have enough credits to generate a glossary. Please purchase more credits.",
             },
-            { status: 400 }
+            { status: 400 },
           );
         }
 
         return NextResponse.json(
           { error: "Failed to process credits. Please try again later." },
-          { status: 500 }
+          { status: 500 },
         );
       }
 
@@ -181,14 +181,14 @@ export async function POST(request: NextRequest) {
         console.error("Error fetching revision count:", glossaryError);
         return NextResponse.json(
           { error: glossaryError.message },
-          { status: 500 }
+          { status: 500 },
         );
       }
 
       if (glossaryData.revision_count + 1 > MAX_NUMBER_OF_REVISIONS) {
         return NextResponse.json(
           { error: "Maximum number of revisions reached" },
-          { status: 400 }
+          { status: 400 },
         );
       }
     }
@@ -271,20 +271,20 @@ export async function POST(request: NextRequest) {
 
     // Ensure all properties are strings
     const sanitizedPayload = Object.fromEntries(
-      Object.entries(payload).map(([key, value]) => [key, value ?? ""])
+      Object.entries(payload).map(([key, value]) => [key, value ?? ""]),
     );
 
     const processedPrompt = isRevision
       ? processPromptTemplate(
           promptTemplate.preprompt_text,
           promptTemplate.prompt_text,
-          sanitizedPayload
+          sanitizedPayload,
         )
       : processPromptTemplate(
           promptTemplate.preprompt_text,
           promptTemplate.prompt_text,
           sanitizedPayload,
-          docTypeDescription
+          docTypeDescription,
         );
 
     // Generate completion using the shared function
@@ -294,8 +294,8 @@ export async function POST(request: NextRequest) {
       pdfUrls,
       systemPrompt(),
       processedPrompt,
-      8192,
-      modelName.temperature_glossary
+      16384,
+      modelName.temperature_glossary,
     );
 
     const resultText = completion?.content
@@ -310,7 +310,7 @@ export async function POST(request: NextRequest) {
     if (isRevision) {
       const encryptedRevisionText = encryptGlossaryOrStyleguide(
         resultText,
-        user_id
+        user_id,
       );
       const { data: revisionData, error: revisionError } = await supabase
         .from("glossary_revisions")
@@ -330,7 +330,7 @@ export async function POST(request: NextRequest) {
         console.error("Error inserting revision:", revisionError);
         return NextResponse.json(
           { error: revisionError.message },
-          { status: 500 }
+          { status: 500 },
         );
       }
 
@@ -345,7 +345,7 @@ export async function POST(request: NextRequest) {
         console.error("Error updating glossary revision count:", updateError);
         return NextResponse.json(
           { error: updateError.message },
-          { status: 500 }
+          { status: 500 },
         );
       }
 
@@ -359,7 +359,7 @@ export async function POST(request: NextRequest) {
     } else {
       const encryptedGlossary = encryptGlossaryOrStyleguide(
         resultText,
-        user_id
+        user_id,
       );
 
       // Update the placeholder glossary with actual generated content
@@ -376,7 +376,7 @@ export async function POST(request: NextRequest) {
         console.error("Error updating glossary:", updateError);
         return NextResponse.json(
           { error: "Failed to save generated glossary" },
-          { status: 500 }
+          { status: 500 },
         );
       }
 
@@ -437,7 +437,7 @@ export async function POST(request: NextRequest) {
             ? error.message
             : "Failed to generate glossary from multiple files using Gemini",
       },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }

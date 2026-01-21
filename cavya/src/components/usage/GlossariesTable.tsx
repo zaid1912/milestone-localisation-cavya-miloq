@@ -14,7 +14,11 @@ import {
   getFileNamesByGlossaryId,
   getGlossaries,
 } from "@/lib/actions/glossary-actions";
-import { formatDate, getGenerationCost } from "@/utils/constants";
+import {
+  formatDate,
+  getGenerationCost,
+  getAIProviderDisplayName,
+} from "@/utils/constants";
 import { Eye, Loader2, Text } from "lucide-react";
 import {
   Pagination,
@@ -71,9 +75,9 @@ export default function GlossariesTable() {
         setLoading(true);
         const response = (await getGlossaries(
           currentPage,
-          pageSize
+          pageSize,
         )) as PaginatedResponse;
-        console.log('glossaries', response.data);
+        console.log("glossaries", response.data);
         setGlossaries(response.data);
         setTotalPages(response.totalPages);
         setTotalCount(response.count);
@@ -212,8 +216,12 @@ export default function GlossariesTable() {
                       length={25}
                     />{" "}
                   </TableCell>
-                  <TableCell>{formatFileSize(glossary.total_file_size)}</TableCell>
-                  <TableCell>{glossary.ai_provider}</TableCell>
+                  <TableCell>
+                    {formatFileSize(glossary.total_file_size)}
+                  </TableCell>
+                  <TableCell>
+                    {getAIProviderDisplayName(glossary.ai_provider)}
+                  </TableCell>
                   <TableCell className="flex flex-1 justify-center">
                     {glossary.revision_count > 0 ? (
                       <Button
@@ -234,7 +242,7 @@ export default function GlossariesTable() {
                     $
                     {getGenerationCost(
                       glossary.input_tokens,
-                      glossary.output_tokens
+                      glossary.output_tokens,
                     ) || "0"}
                   </TableCell>
                   <TableCell className="flex flex-1 justify-center">

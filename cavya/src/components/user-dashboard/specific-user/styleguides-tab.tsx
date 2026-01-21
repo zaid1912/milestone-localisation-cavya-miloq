@@ -11,7 +11,11 @@ import {
 } from "@/components/ui/table";
 
 import { Eye, Text } from "lucide-react";
-import { formatDate, getGenerationCost } from "@/utils/constants";
+import {
+  formatDate,
+  getGenerationCost,
+  getAIProviderDisplayName,
+} from "@/utils/constants";
 import { Button } from "@/components/ui/button";
 import { StyleGuidesAndGlossaryTableSkeleton } from "./Skeletons";
 
@@ -83,7 +87,9 @@ export default function StyleGuidesTable({
             ) : (
               styleGuides.map((guide) => (
                 <TableRow key={guide.id}>
-                  <TableCell>{guide.aiProvider || "N/A"}</TableCell>
+                  <TableCell>
+                    {getAIProviderDisplayName(guide.aiProvider)}
+                  </TableCell>
                   <TableCell className="flex flex-1 justify-center">
                     {guide.revisionCount > 0 ? (
                       <Button

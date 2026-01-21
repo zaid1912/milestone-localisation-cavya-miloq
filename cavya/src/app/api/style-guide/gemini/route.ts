@@ -30,6 +30,9 @@ interface StyleGuideRequest {
   totalFileSize?: number;
 }
 
+// Increase timeout for style guide generation (5 minutes)
+export const maxDuration = 300;
+
 export async function POST(request: NextRequest) {
   try {
     const body: StyleGuideRequest = await request.json();
@@ -63,7 +66,7 @@ export async function POST(request: NextRequest) {
     if (!user_id) {
       return NextResponse.json(
         { error: "User ID is required" },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
@@ -111,11 +114,11 @@ export async function POST(request: NextRequest) {
       if (placeholderError || !placeholderData) {
         console.error(
           "Error creating placeholder style guide:",
-          placeholderError
+          placeholderError,
         );
         return NextResponse.json(
           { error: "Failed to initialize style guide creation" },
-          { status: 500 }
+          { status: 500 },
         );
       }
 
@@ -129,7 +132,7 @@ export async function POST(request: NextRequest) {
           p_user_id: user_id,
           p_style_guide_id: styleGuideId,
           p_credits_to_deduct: 2,
-        }
+        },
       );
 
       if (creditError) {
@@ -146,13 +149,13 @@ export async function POST(request: NextRequest) {
               error:
                 "You don't have enough credits to generate a style guide. Please purchase more credits.",
             },
-            { status: 400 }
+            { status: 400 },
           );
         }
 
         return NextResponse.json(
           { error: "Failed to process credits. Please try again later." },
-          { status: 500 }
+          { status: 500 },
         );
       }
 
@@ -176,14 +179,14 @@ export async function POST(request: NextRequest) {
         console.error("Error fetching revision count:", styleGuideError);
         return NextResponse.json(
           { error: styleGuideError.message },
-          { status: 500 }
+          { status: 500 },
         );
       }
 
       if (styleGuideData.revision_count + 1 > MAX_NUMBER_OF_REVISIONS) {
         return NextResponse.json(
           { error: "Maximum number of revisions reached" },
-          { status: 400 }
+          { status: 400 },
         );
       }
     }
@@ -191,7 +194,7 @@ export async function POST(request: NextRequest) {
     let completion;
     const styleGuideTemplate = await fetchPromptFromDB(
       supabase,
-      "style_guide_template"
+      "style_guide_template",
     );
     // const styleGuideDefinition = await fetchPromptFromDB(
     //   supabase,
@@ -203,7 +206,7 @@ export async function POST(request: NextRequest) {
         supabase,
         isRevision
           ? "style_guide_revision_pdf_prompt"
-          : "style_guide_pdf_prompt"
+          : "style_guide_pdf_prompt",
       );
       if (!promptTemplate) {
         throw new Error(
@@ -211,7 +214,7 @@ export async function POST(request: NextRequest) {
             isRevision
               ? "style_guide_revision_pdf_prompt"
               : "style_guide_pdf_prompt"
-          }`
+          }`,
         );
       }
 
@@ -237,13 +240,13 @@ export async function POST(request: NextRequest) {
           };
 
       const sanitizedPayload = Object.fromEntries(
-        Object.entries(payload).map(([key, value]) => [key, value ?? ""])
+        Object.entries(payload).map(([key, value]) => [key, value ?? ""]),
       );
 
       const processedPrompt = processPromptTemplate(
         promptTemplate.preprompt_text,
         promptTemplate.prompt_text,
-        sanitizedPayload
+        sanitizedPayload,
       );
 
       const completeUserPrompt =
@@ -255,21 +258,21 @@ export async function POST(request: NextRequest) {
         content, // This should be the PDF URL
         systemPrompt(),
         completeUserPrompt,
-        8192,
+        32768, // Increased for large PDFs - Gemini 2.5 supports up to 65536 tokens
         modelName.temperature,
-        true // isDocument = true for PDF
+        true, // isDocument = true for PDF
       );
     } else {
       const promptTemplate = await fetchPromptFromDB(
         supabase,
-        isRevision ? "style_guide_revision_prompt" : "style_guide_prompt"
+        isRevision ? "style_guide_revision_prompt" : "style_guide_prompt",
       );
 
       if (!promptTemplate) {
         throw new Error(
           `Prompt not found for key: ${
             isRevision ? "style_guide_revision_prompt" : "style_guide_prompt"
-          }`
+          }`,
         );
       }
 
@@ -297,13 +300,13 @@ export async function POST(request: NextRequest) {
           };
 
       const sanitizedPayload = Object.fromEntries(
-        Object.entries(payload).map(([key, value]) => [key, value ?? ""])
+        Object.entries(payload).map(([key, value]) => [key, value ?? ""]),
       );
 
       const processedPrompt = processPromptTemplate(
         promptTemplate.preprompt_text,
         promptTemplate.prompt_text,
-        sanitizedPayload
+        sanitizedPayload,
       );
 
       const completeUserPrompt =
@@ -315,9 +318,9 @@ export async function POST(request: NextRequest) {
         content, // Text content
         systemPrompt(),
         completeUserPrompt,
-        8192,
+        16384, // Increased for Gemini 2.5 which supports up to 65536 tokens
         modelName.temperature,
-        false // isDocument = false for text
+        false, // isDocument = false for text
       );
     }
 
@@ -333,7 +336,7 @@ export async function POST(request: NextRequest) {
       // Insert revision record
       const encryptedStyleguideRevision = encryptGlossaryOrStyleguide(
         resultText,
-        user_id
+        user_id,
       );
       const { data: revisionData, error: revisionError } = await supabase
         .from("style_guide_revisions")
@@ -353,7 +356,7 @@ export async function POST(request: NextRequest) {
         console.error("Error inserting revision:", revisionError);
         return NextResponse.json(
           { error: revisionError.message },
-          { status: 500 }
+          { status: 500 },
         );
       }
 
@@ -372,7 +375,7 @@ export async function POST(request: NextRequest) {
     } else {
       const encryptedStyleguide = encryptGlossaryOrStyleguide(
         resultText,
-        user_id
+        user_id,
       );
 
       // Update the placeholder style guide with actual generated content
@@ -389,7 +392,7 @@ export async function POST(request: NextRequest) {
         console.error("Error updating style guide:", updateError);
         return NextResponse.json(
           { error: "Failed to save generated style guide" },
-          { status: 500 }
+          { status: 500 },
         );
       }
 
@@ -416,7 +419,7 @@ export async function POST(request: NextRequest) {
             ? error.message
             : "Failed to generate style guide using Gemini",
       },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }

@@ -15,7 +15,11 @@ import {
   getStyleGuides,
 } from "@/lib/actions/style-guide-actions";
 import { Eye, Loader2, Text } from "lucide-react";
-import { formatDate, getGenerationCost } from "@/utils/constants";
+import {
+  formatDate,
+  getGenerationCost,
+  getAIProviderDisplayName,
+} from "@/utils/constants";
 import {
   Pagination,
   PaginationContent,
@@ -72,7 +76,7 @@ export default function StyleGuidesTable() {
         setLoading(true);
         const response = (await getStyleGuides(
           currentPage,
-          pageSize
+          pageSize,
         )) as PaginatedResponse;
 
         setStyleGuides(response.data);
@@ -214,7 +218,9 @@ export default function StyleGuidesTable() {
                     />
                   </TableCell>
                   <TableCell>{formatFileSize(guide.total_file_size)}</TableCell>
-                  <TableCell>{guide.ai_provider || "N/A"}</TableCell>
+                  <TableCell>
+                    {getAIProviderDisplayName(guide.ai_provider)}
+                  </TableCell>
                   <TableCell className="flex flex-1 justify-center">
                     {guide.revision_count > 0 ? (
                       <Button
@@ -235,7 +241,7 @@ export default function StyleGuidesTable() {
                     $
                     {getGenerationCost(
                       guide.input_tokens,
-                      guide.output_tokens
+                      guide.output_tokens,
                     ) || "0"}
                   </TableCell>
                   <TableCell className="flex flex-1 justify-center">
