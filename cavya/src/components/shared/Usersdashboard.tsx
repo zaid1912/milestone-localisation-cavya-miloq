@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import StyleGuidesTable from "../usage/StyleGuidesTable";
 import GlossariesTable from "../usage/GlossariesTable";
@@ -15,13 +16,21 @@ import PaymentsTableAdmin from "../usage/PaymentTable";
 import CreditsTableAdmin from "../usage/CreditsTableAdmin";
 
 export default function UsersDashboard({ adminView = true }) {
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const router = useRouter();
   const [activeTab, setActiveTab] = useState("style-guides");
+
+  const handleTabChange = (value: string) => {
+    if (value === "cavyaqa") {
+      router.push("/miloq");
+      return;
+    }
+    setActiveTab(value);
+  };
 
   return (
     <Tabs
       defaultValue="style-guides"
-      onValueChange={setActiveTab}
+      onValueChange={handleTabChange}
       className="w-full"
     >
       <div className="mb-4 w-full">
@@ -64,6 +73,12 @@ export default function UsersDashboard({ adminView = true }) {
               All Files
             </TabsTrigger>
           )}
+          <TabsTrigger
+            value="cavyaqa"
+            className="hover:text-accent-foreground text-xs sm:text-sm px-2 py-2 h-auto"
+          >
+            CavyaQA
+          </TabsTrigger>
         </TabsList>
       </div>
 
@@ -89,6 +104,9 @@ export default function UsersDashboard({ adminView = true }) {
 
       <TabsContent value="all-files" className="mt-0">
         {adminView ? <></> : <FileHistoryTable />}
+      </TabsContent>
+      <TabsContent value="cavyaqa" className="mt-0">
+        {adminView ? <></> : <></>}
       </TabsContent>
     </Tabs>
   );

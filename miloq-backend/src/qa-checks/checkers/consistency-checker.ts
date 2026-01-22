@@ -11,7 +11,10 @@ export class ConsistencyChecker extends BaseChecker {
     const results: CheckResult[] = [];
 
     // Check 1: Same source -> different targets (Inconsistency in Target)
-    const sourceToTargets = new Map<string, Array<{ target: string; segments: SegmentData[] }>>();
+    const sourceToTargets = new Map<
+      string,
+      Array<{ target: string; segments: SegmentData[] }>
+    >();
 
     for (const segment of segments) {
       const sourceKey = segment.sourceText.trim().toLowerCase();
@@ -24,11 +27,14 @@ export class ConsistencyChecker extends BaseChecker {
       const targets = sourceToTargets.get(sourceKey)!;
       const targetKey = segment.targetText.trim().toLowerCase();
 
-      const existing = targets.find(t => t.target === targetKey);
+      const existing = targets.find((t) => t.target === targetKey);
       if (existing) {
         existing.segments.push(segment);
       } else {
-        targets.push({ target: segment.targetText.trim(), segments: [segment] });
+        targets.push({
+          target: segment.targetText.trim(),
+          segments: [segment],
+        });
       }
     }
 
@@ -36,34 +42,42 @@ export class ConsistencyChecker extends BaseChecker {
     for (const [source, targets] of sourceToTargets.entries()) {
       if (targets.length > 1) {
         // Only report if there are at least 2 different translations
-        const targetVariants = targets.map(t => t.target).filter(t => t);
-        const allAffectedSegments = targets.flatMap(t => t.segments);
+        const targetVariants = targets.map((t) => t.target).filter((t) => t);
+        const allAffectedSegments = targets.flatMap((t) => t.segments);
 
         for (const targetInfo of targets) {
           for (const segment of targetInfo.segments) {
-            const otherVariants = targetVariants.filter(v => v.toLowerCase() !== targetInfo.target.toLowerCase());
+            const otherVariants = targetVariants.filter(
+              (v) => v.toLowerCase() !== targetInfo.target.toLowerCase(),
+            );
 
             if (otherVariants.length > 0) {
               // Get segment numbers for all affected segments
-              const segmentNumbers = allAffectedSegments.map(s => `#${s.segmentOrder}`).join(', ');
+              const segmentNumbers = allAffectedSegments
+                .map((s) => `#${s.segmentOrder}`)
+                .join(', ');
 
               results.push(
                 this.createCheckResult(
                   segment,
                   'inconsistency_in_target',
-                  `Source text "${segment.sourceText}" has inconsistent translations. Current: "${targetInfo.target}", Other variants: ${otherVariants.map(v => `"${v}"`).join(', ')}. Affected segments: ${segmentNumbers}`,
+                  `Source text "${segment.sourceText}" has inconsistent translations. Current: "${targetInfo.target}", Other variants: ${otherVariants.map((v) => `"${v}"`).join(', ')}. Affected segments: ${segmentNumbers}`,
                   'warning',
                   {
-                    expectedValue: 'Consistent translation',
-                    actualValue: targetInfo.target,
+                    expectedValue: targetInfo.target,
+                    actualValue: otherVariants.join(' | '),
                     context: {
                       source: segment.sourceText,
                       allVariants: targetVariants,
-                      affectedSegments: allAffectedSegments.map(s => s.segmentId),
-                      affectedSegmentNumbers: allAffectedSegments.map(s => s.segmentOrder),
+                      affectedSegments: allAffectedSegments.map(
+                        (s) => s.segmentId,
+                      ),
+                      affectedSegmentNumbers: allAffectedSegments.map(
+                        (s) => s.segmentOrder,
+                      ),
                     },
-                  }
-                )
+                  },
+                ),
               );
             }
           }
@@ -72,7 +86,10 @@ export class ConsistencyChecker extends BaseChecker {
     }
 
     // Check 2: Different sources -> same target (Inconsistency in Source)
-    const targetToSources = new Map<string, Array<{ source: string; segments: SegmentData[] }>>();
+    const targetToSources = new Map<
+      string,
+      Array<{ source: string; segments: SegmentData[] }>
+    >();
 
     for (const segment of segments) {
       const targetKey = segment.targetText.trim().toLowerCase();
@@ -85,45 +102,58 @@ export class ConsistencyChecker extends BaseChecker {
       const sources = targetToSources.get(targetKey)!;
       const sourceKey = segment.sourceText.trim().toLowerCase();
 
-      const existing = sources.find(s => s.source.toLowerCase() === sourceKey);
+      const existing = sources.find(
+        (s) => s.source.toLowerCase() === sourceKey,
+      );
       if (existing) {
         existing.segments.push(segment);
       } else {
-        sources.push({ source: segment.sourceText.trim(), segments: [segment] });
+        sources.push({
+          source: segment.sourceText.trim(),
+          segments: [segment],
+        });
       }
     }
 
     // Report inconsistencies where same target has multiple different sources
     for (const [target, sources] of targetToSources.entries()) {
       if (sources.length > 1) {
-        const sourceVariants = sources.map(s => s.source).filter(s => s);
-        const allAffectedSegments = sources.flatMap(s => s.segments);
+        const sourceVariants = sources.map((s) => s.source).filter((s) => s);
+        const allAffectedSegments = sources.flatMap((s) => s.segments);
 
         for (const sourceInfo of sources) {
           for (const segment of sourceInfo.segments) {
-            const otherVariants = sourceVariants.filter(v => v.toLowerCase() !== sourceInfo.source.toLowerCase());
+            const otherVariants = sourceVariants.filter(
+              (v) => v.toLowerCase() !== sourceInfo.source.toLowerCase(),
+            );
 
             if (otherVariants.length > 0) {
               // Get segment numbers for all affected segments
-              const segmentNumbers = allAffectedSegments.map(s => `#${s.segmentOrder}`).join(', ');
+              const segmentNumbers = allAffectedSegments
+                .map((s) => `#${s.segmentOrder}`)
+                .join(', ');
 
               results.push(
                 this.createCheckResult(
                   segment,
                   'inconsistency_in_source',
-                  `Target text "${segment.targetText}" is used for different source texts. Current source: "${sourceInfo.source}", Other sources: ${otherVariants.map(v => `"${v}"`).join(', ')}. Affected segments: ${segmentNumbers}`,
+                  `Target text "${segment.targetText}" is used for different source texts. Current source: "${sourceInfo.source}", Other sources: ${otherVariants.map((v) => `"${v}"`).join(', ')}. Affected segments: ${segmentNumbers}`,
                   'info',
                   {
-                    expectedValue: 'Unique target for unique source',
-                    actualValue: segment.targetText,
+                    expectedValue: sourceInfo.source,
+                    actualValue: otherVariants.join(' | '),
                     context: {
                       target: segment.targetText,
                       allSources: sourceVariants,
-                      affectedSegments: allAffectedSegments.map(s => s.segmentId),
-                      affectedSegmentNumbers: allAffectedSegments.map(s => s.segmentOrder),
+                      affectedSegments: allAffectedSegments.map(
+                        (s) => s.segmentId,
+                      ),
+                      affectedSegmentNumbers: allAffectedSegments.map(
+                        (s) => s.segmentOrder,
+                      ),
                     },
-                  }
-                )
+                  },
+                ),
               );
             }
           }
@@ -148,8 +178,8 @@ export class ConsistencyChecker extends BaseChecker {
               context: {
                 text: sourceNorm,
               },
-            }
-          )
+            },
+          ),
         );
       }
     }
@@ -167,20 +197,23 @@ export class ConsistencyChecker extends BaseChecker {
             `Email count differs: source has ${sourceEmails.length}, target has ${targetEmails.length}`,
             'warning',
             {
-              expectedValue: sourceEmails.map(e => e.value).join(', '),
-              actualValue: targetEmails.map(e => e.value).join(', '),
+              expectedValue: sourceEmails.map((e) => e.value).join(', '),
+              actualValue: targetEmails.map((e) => e.value).join(', '),
               context: {
-                sourceEmails: sourceEmails.map(e => e.value),
-                targetEmails: targetEmails.map(e => e.value),
+                sourceEmails: sourceEmails.map((e) => e.value),
+                targetEmails: targetEmails.map((e) => e.value),
               },
-            }
-          )
+            },
+          ),
         );
       } else if (sourceEmails.length > 0) {
-        const sourceEmailValues = sourceEmails.map(e => e.value).sort();
-        const targetEmailValues = targetEmails.map(e => e.value).sort();
+        const sourceEmailValues = sourceEmails.map((e) => e.value).sort();
+        const targetEmailValues = targetEmails.map((e) => e.value).sort();
 
-        if (JSON.stringify(sourceEmailValues) !== JSON.stringify(targetEmailValues)) {
+        if (
+          JSON.stringify(sourceEmailValues) !==
+          JSON.stringify(targetEmailValues)
+        ) {
           results.push(
             this.createCheckResult(
               segment,
@@ -194,8 +227,8 @@ export class ConsistencyChecker extends BaseChecker {
                   sourceEmails: sourceEmailValues,
                   targetEmails: targetEmailValues,
                 },
-              }
-            )
+              },
+            ),
           );
         }
       }

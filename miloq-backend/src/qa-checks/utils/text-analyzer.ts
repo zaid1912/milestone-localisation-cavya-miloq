@@ -45,7 +45,9 @@ export class TextAnalyzer {
     text: string,
   ): Array<{ value: string; position: number }> {
     // Match numbers including decimals, thousands separators, and negative numbers
-    const numberRegex = /-?\d+(?:[.,]\d+)*(?:[.,]\d+)?/g;
+    // Use negative lookbehind (?<!\d) to prevent matching hyphen as negative sign
+    // when preceded by a digit (e.g., "1-2" should extract 1 and 2, not 1 and -2)
+    const numberRegex = /(?<!\d)-?\d+(?:[.,]\d+)*/g;
     const numbers: Array<{ value: string; position: number }> = [];
     let match;
 
