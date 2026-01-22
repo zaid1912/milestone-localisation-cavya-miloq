@@ -11,6 +11,7 @@ const ToolOption = ({
   details,
   iconBg,
   onClick,
+  badge,
 }: {
   icon: string;
   title: string;
@@ -18,6 +19,7 @@ const ToolOption = ({
   details?: { title: string; items: string[] }[];
   iconBg: string;
   onClick: () => void;
+  badge?: string;
 }) => {
   return (
     <div
@@ -36,7 +38,14 @@ const ToolOption = ({
           {icon === "Languages" ? <Languages size={32} /> : icon}
         </div>
         <div className="mt-4 md:mt-0 md:text-left">
-          <h3 className="text-xl font-semibold">{title}</h3>
+          <h3 className="text-xl font-semibold flex items-center gap-2">
+            {title}
+            {badge && (
+              <span className="px-3 py-0.5 text-xs font-bold bg-[#32746D] text-white rounded-full uppercase tracking-wide">
+                {badge}
+              </span>
+            )}
+          </h3>
           <p className="text-sm">{summary}</p>
         </div>
         <div className="ml-auto hidden text-2xl text-[#F37A7E] transition-transform duration-300 group-hover:translate-x-2 md:block">
@@ -97,7 +106,8 @@ export default function Welcome() {
         <div className="space-y-3">
           <ToolOption
             icon="Languages"
-            title="CavyaQA (beta)"
+            title="CavyaQA"
+            badge="beta"
             summary="Rule based + AI quality assurance to catch linguists + stylistic errors. Get the best of both worlds: all the traditional checks + linguistic checks by AI."
             iconBg="bg-gradient-to-br from-[#E9766C] to-[#E9766C]"
             onClick={() => router.push("/miloq")}

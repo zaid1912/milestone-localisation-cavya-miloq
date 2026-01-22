@@ -42,6 +42,7 @@ type NavItemType = {
   title: string;
   icon: React.ElementType;
   isProminent?: boolean; // For highlighting special nav items like "Back to Home"
+  badge?: string;
 };
 
 const NavItem = ({
@@ -92,7 +93,16 @@ const NavItem = ({
             }`}
           >
             <item.icon className="w-5 h-5 flex-shrink-0" />
-            {!isCollapsed && <span>{item.title}</span>}
+            {!isCollapsed && (
+              <span className="flex items-center gap-2 justify-center align-middle">
+                {item.title}
+                {item.badge && (
+                  <span className="px-2 py-0.5 text-[11px] font-bold bg-teal/90 text-white rounded-full uppercase tracking-wide">
+                    {item.badge}
+                  </span>
+                )}
+              </span>
+            )}
           </Link>
         </TooltipTrigger>
         {isCollapsed && (
@@ -271,7 +281,7 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
 
   // Main Cavya navigation items
   const navItems = [
-    { title: "CavyaQA (beta)", href: "/miloq", icon: Languages },
+    { title: "CavyaQA", href: "/miloq", icon: Languages, badge: "beta" },
     { title: "Style Guide Generator", href: "/style-guide", icon: FileText },
     { title: "Glossary Generator", href: "/glossary", icon: Book },
     { title: "Smart Document Analyser", href: "/analyser", icon: FileSearch },

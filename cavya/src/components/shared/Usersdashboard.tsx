@@ -17,6 +17,7 @@ import CreditsTableAdmin from "../usage/CreditsTableAdmin";
 
 export default function UsersDashboard({ adminView = true }) {
   const router = useRouter();
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const [activeTab, setActiveTab] = useState("style-guides");
 
   const handleTabChange = (value: string) => {
