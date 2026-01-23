@@ -23,7 +23,7 @@ api.interceptors.request.use(
   },
   (error) => {
     return Promise.reject(error);
-  }
+  },
 );
 
 // Response interceptor to handle token expiry
@@ -47,7 +47,7 @@ api.interceptors.response.use(
       }
     }
     return Promise.reject(error);
-  }
+  },
 );
 
 export interface SignupData {
@@ -115,11 +115,11 @@ export const authApi = {
   },
 
   signupWithInvitation: async (
-    data: SignupWithInvitationData
+    data: SignupWithInvitationData,
   ): Promise<AuthResponse> => {
     const response = await api.post<AuthResponse>(
       "/auth/signup-with-invitation",
-      data
+      data,
     );
     return response.data;
   },
@@ -169,7 +169,7 @@ export const projectsApi = {
 
   getAll: async (
     page?: number,
-    limit?: number
+    limit?: number,
   ): Promise<
     | ProjectResponse[]
     | {
@@ -199,7 +199,7 @@ export const projectsApi = {
 
   update: async (
     id: string,
-    data: Partial<CreateProjectRequest>
+    data: Partial<CreateProjectRequest>,
   ): Promise<ProjectResponse> => {
     const response = await api.patch<ProjectResponse>(`/projects/${id}`, data);
     return response.data;
@@ -289,7 +289,7 @@ export interface UploadFilesOnlyResponse {
 export const filesApi = {
   // Upload files without triggering QA analysis
   uploadFilesOnly: async (
-    data: UploadFilesOnlyRequest
+    data: UploadFilesOnlyRequest,
   ): Promise<UploadFilesOnlyResponse> => {
     const formData = new FormData();
     formData.append("projectId", data.projectId);
@@ -313,7 +313,7 @@ export const filesApi = {
         headers: {
           "Content-Type": "multipart/form-data",
         },
-      }
+      },
     );
 
     return response.data;
@@ -328,7 +328,7 @@ export const filesApi = {
     if (data.projectInstructions) {
       formData.append(
         "projectInstructions",
-        JSON.stringify(data.projectInstructions)
+        JSON.stringify(data.projectInstructions),
       );
     }
     if (data.audience) {
@@ -346,7 +346,7 @@ export const filesApi = {
 
   getProjectFiles: async (projectId: string): Promise<FileUploadResponse[]> => {
     const response = await api.get<FileUploadResponse[]>(
-      `/files/project/${projectId}`
+      `/files/project/${projectId}`,
     );
     return response.data;
   },
@@ -360,16 +360,16 @@ export const filesApi = {
 export const projectFilesApi = {
   getProjectStatus: async (projectId: string): Promise<ProjectFileStatus> => {
     const response = await api.get<ProjectFileStatus>(
-      `/files/project/${projectId}/status`
+      `/files/project/${projectId}/status`,
     );
     return response.data;
   },
 
   getProjectFilesWithUrls: async (
-    projectId: string
+    projectId: string,
   ): Promise<ProjectFile[]> => {
     const response = await api.get<ProjectFile[]>(
-      `/files/project/${projectId}`
+      `/files/project/${projectId}`,
     );
     return response.data;
   },
@@ -613,10 +613,10 @@ export interface QACheckStats {
 export const qaAnalysisApi = {
   // Get all QA analyses for a project
   getQAAnalysesByProjectId: async (
-    projectId: string
+    projectId: string,
   ): Promise<QAAnalysisWithFiles[]> => {
     const response = await api.get<QAAnalysisWithFiles[]>(
-      `/qa-analysis/project/${projectId}/list`
+      `/qa-analysis/project/${projectId}/list`,
     );
     return response.data;
   },
@@ -624,90 +624,90 @@ export const qaAnalysisApi = {
   // Get latest QA analysis for a project (backward compatibility)
   getQAAnalysisByProjectId: async (projectId: string): Promise<QAAnalysis> => {
     const response = await api.get<QAAnalysis>(
-      `/qa-analysis/project/${projectId}`
+      `/qa-analysis/project/${projectId}`,
     );
     return response.data;
   },
 
   getQAAnalysisStats: async (projectId: string): Promise<QAAnalysisStats> => {
     const response = await api.get<QAAnalysisStats>(
-      `/qa-analysis/project/${projectId}/stats`
+      `/qa-analysis/project/${projectId}/stats`,
     );
     return response.data;
   },
   getProjectQAAnalysesAggregatedStats: async (
-    projectId: string
+    projectId: string,
   ): Promise<ProjectQAAnalysesAggregatedStats> => {
     const response = await api.get<ProjectQAAnalysesAggregatedStats>(
-      `/qa-analysis/project/${projectId}/aggregated-stats`
+      `/qa-analysis/project/${projectId}/aggregated-stats`,
     );
     return response.data;
   },
 
   getSegmentsByProjectId: async (
-    projectId: string
+    projectId: string,
   ): Promise<SegmentResult[]> => {
     const response = await api.get<SegmentResult[]>(
-      `/qa-analysis/project/${projectId}/segments`
+      `/qa-analysis/project/${projectId}/segments`,
     );
     return response.data;
   },
 
   getSegmentsByQAAnalysisId: async (
-    qaAnalysisId: string
+    qaAnalysisId: string,
   ): Promise<SegmentResult[]> => {
     const response = await api.get<SegmentResult[]>(
-      `/qa-analysis/${qaAnalysisId}/segments`
+      `/qa-analysis/${qaAnalysisId}/segments`,
     );
     return response.data;
   },
 
   updateSegmentConfirmation: async (
     segmentId: string,
-    data: UpdateSegmentConfirmationRequest
+    data: UpdateSegmentConfirmationRequest,
   ): Promise<SegmentResult> => {
     const response = await api.patch<SegmentResult>(
       `/qa-analysis/segments/${segmentId}/confirm`,
-      data
+      data,
     );
     return response.data;
   },
 
   updateSegmentTargetText: async (
     segmentId: string,
-    data: UpdateSegmentTargetTextRequest
+    data: UpdateSegmentTargetTextRequest,
   ): Promise<SegmentResult> => {
     const response = await api.patch<SegmentResult>(
       `/qa-analysis/segments/${segmentId}/target-text`,
-      data
+      data,
     );
     return response.data;
   },
 
   exportToExcel: async (
     projectId: string,
-    filterType: string = "issues_only"
+    filterType: string = "issues_only",
   ): Promise<Blob> => {
     const response = await api.get(
       `/qa-analysis/project/${projectId}/export/excel`,
       {
         params: { filterType },
         responseType: "blob",
-      }
+      },
     );
     return response.data;
   },
 
   exportToExcelByQAAnalysisId: async (
     qaAnalysisId: string,
-    filterType: string = "issues_only"
+    filterType: string = "issues_only",
   ): Promise<Blob> => {
     const response = await api.get(
       `/qa-analysis/${qaAnalysisId}/export/excel`,
       {
         params: { filterType },
         responseType: "blob",
-      }
+      },
     );
     return response.data;
   },
@@ -717,7 +717,7 @@ export const qaAnalysisApi = {
       `/qa-analysis/${qaAnalysisId}/export/consolidated-report`,
       {
         responseType: "blob",
-      }
+      },
     );
     return response.data;
   },
@@ -727,7 +727,25 @@ export const qaAnalysisApi = {
       `/qa-analysis/project/${projectId}/export/consolidated-project-report`,
       {
         responseType: "blob",
-      }
+      },
+    );
+    return response.data;
+  },
+
+  exportSelectiveConsolidatedReport: async (
+    projectId: string,
+    params: {
+      qaAnalysisIds?: string[];
+      fileBasedCheckRunIds?: string[];
+      consistencyAnalysisIds?: string[];
+    },
+  ): Promise<Blob> => {
+    const response = await api.post(
+      `/qa-analysis/project/${projectId}/export/selective-consolidated-report`,
+      params,
+      {
+        responseType: "blob",
+      },
     );
     return response.data;
   },
@@ -735,38 +753,38 @@ export const qaAnalysisApi = {
   // Segment Comments API
   getSegmentComments: async (segmentId: string): Promise<SegmentComment[]> => {
     const response = await api.get<SegmentComment[]>(
-      `/qa-analysis/segments/${segmentId}/comments`
+      `/qa-analysis/segments/${segmentId}/comments`,
     );
     return response.data;
   },
 
   addSegmentComment: async (
     segmentId: string,
-    content: string
+    content: string,
   ): Promise<SegmentComment> => {
     const response = await api.post<SegmentComment>(
       `/qa-analysis/segments/${segmentId}/comments`,
-      { content }
+      { content },
     );
     return response.data;
   },
 
   updateSegmentComment: async (
     commentId: string,
-    content: string
+    content: string,
   ): Promise<SegmentComment> => {
     const response = await api.patch<SegmentComment>(
       `/qa-analysis/comments/${commentId}`,
-      { content }
+      { content },
     );
     return response.data;
   },
 
   deleteSegmentComment: async (
-    commentId: string
+    commentId: string,
   ): Promise<{ message: string }> => {
     const response = await api.delete<{ message: string }>(
-      `/qa-analysis/comments/${commentId}`
+      `/qa-analysis/comments/${commentId}`,
     );
     return response.data;
   },
@@ -774,21 +792,21 @@ export const qaAnalysisApi = {
   // Start a new QA analysis
   startQAAnalysis: async (
     projectId: string,
-    data: StartQAAnalysisRequest
+    data: StartQAAnalysisRequest,
   ): Promise<StartQAAnalysisResponse> => {
     const response = await api.post<StartQAAnalysisResponse>(
       `/qa-analysis/project/${projectId}/start`,
-      data
+      data,
     );
     return response.data;
   },
 
   // Delete a QA analysis
   deleteQAAnalysis: async (
-    qaAnalysisId: string
+    qaAnalysisId: string,
   ): Promise<{ message: string }> => {
     const response = await api.delete<{ message: string }>(
-      `/qa-analysis/${qaAnalysisId}`
+      `/qa-analysis/${qaAnalysisId}`,
     );
     return response.data;
   },
@@ -861,7 +879,7 @@ export const clientsApi = {
   },
 
   delete: async (
-    id: string
+    id: string,
   ): Promise<{ message: string; projectCount: number }> => {
     const response = await api.delete<{
       message: string;
@@ -901,7 +919,7 @@ export const aiProvidersApi = {
 
   updateProviderStatus: async (
     id: number,
-    isActive: boolean
+    isActive: boolean,
   ): Promise<AIProvider> => {
     const response = await api.put<AIProvider>(`/ai-providers/${id}/status`, {
       isActive,
@@ -917,17 +935,17 @@ export const aiProvidersApi = {
   updateAIMode: async (aiMode: string): Promise<AppSettings> => {
     const response = await api.put<AppSettings>(
       "/ai-providers/settings/ai-mode",
-      { aiMode }
+      { aiMode },
     );
     return response.data;
   },
 
   updateAutoRunRulesChecks: async (
-    autoRunRulesChecks: boolean
+    autoRunRulesChecks: boolean,
   ): Promise<AppSettings> => {
     const response = await api.put<AppSettings>(
       "/ai-providers/settings/auto-run-rules-checks",
-      { autoRunRulesChecks }
+      { autoRunRulesChecks },
     );
     return response.data;
   },
@@ -955,17 +973,17 @@ export interface UserAIPreference {
 export const userPreferenceApi = {
   getUserAIPreference: async (): Promise<UserAIPreference> => {
     const response = await api.get<{ data: UserAIPreference }>(
-      "/auth/user/ai-preference"
+      "/auth/user/ai-preference",
     );
     return response.data.data;
   },
 
   updateUserAIPreference: async (
-    aiMode: string | null
+    aiMode: string | null,
   ): Promise<UserAIPreference> => {
     const response = await api.put<{ data: UserAIPreference }>(
       "/auth/user/ai-preference",
-      { aiMode }
+      { aiMode },
     );
     return response.data.data;
   },
@@ -990,11 +1008,11 @@ export const adminUserApi = {
 
   updateUserAIPreference: async (
     userId: string,
-    aiMode: string | null
+    aiMode: string | null,
   ): Promise<UserAIPreference> => {
     const response = await api.put<{ data: UserAIPreference }>(
       `/auth/users/${userId}/ai-preference`,
-      { aiMode }
+      { aiMode },
     );
     return response.data.data;
   },
@@ -1009,7 +1027,7 @@ export const qaChecksApi = {
       category?: CheckCategory;
       severity?: Severity;
       status?: QACheckStatus;
-    }
+    },
   ): Promise<QACheck[]> => {
     const params = new URLSearchParams();
     if (filters?.category) params.append("category", filters.category);
@@ -1024,7 +1042,7 @@ export const qaChecksApi = {
   // Get QA check statistics
   getCheckStats: async (qaAnalysisId: string): Promise<QACheckStats> => {
     const response = await api.get<QACheckStats>(
-      `/qa-checks/qa-analysis/${qaAnalysisId}/stats`
+      `/qa-checks/qa-analysis/${qaAnalysisId}/stats`,
     );
     return response.data;
   },
@@ -1032,7 +1050,7 @@ export const qaChecksApi = {
   // Get checks for a specific segment
   getChecksBySegmentId: async (segmentId: string): Promise<QACheck[]> => {
     const response = await api.get<QACheck[]>(
-      `/qa-checks/segment/${segmentId}`
+      `/qa-checks/segment/${segmentId}`,
     );
     return response.data;
   },
@@ -1040,7 +1058,7 @@ export const qaChecksApi = {
   // Update check status
   updateCheckStatus: async (
     checkId: string,
-    status: QACheckStatus
+    status: QACheckStatus,
   ): Promise<QACheck> => {
     const response = await api.patch<QACheck>(`/qa-checks/${checkId}/status`, {
       status,
@@ -1059,11 +1077,11 @@ export const qaChecksApi = {
   rerunChecks: async (
     qaAnalysisId: string,
     categories?: string[],
-    checkTypes?: string[]
+    checkTypes?: string[],
   ): Promise<{ message: string }> => {
     const response = await api.post<{ message: string }>(
       `/qa-checks/qa-analysis/${qaAnalysisId}/rerun`,
-      { categories, checkTypes }
+      { categories, checkTypes },
     );
     return response.data;
   },
@@ -1077,7 +1095,7 @@ export const qaChecksApi = {
   // Update check confirmation status
   updateCheckConfirmation: async (
     checkId: string,
-    isConfirmed: boolean
+    isConfirmed: boolean,
   ): Promise<QACheck> => {
     const response = await api.patch<QACheck>(`/qa-checks/${checkId}/confirm`, {
       isConfirmed,
@@ -1088,11 +1106,11 @@ export const qaChecksApi = {
   // Bulk update check confirmation status
   bulkUpdateCheckConfirmation: async (
     checkIds: string[],
-    isConfirmed: boolean
+    isConfirmed: boolean,
   ): Promise<{ count: number }> => {
     const response = await api.patch<{ count: number }>(
       `/qa-checks/bulk/confirm`,
-      { checkIds, isConfirmed }
+      { checkIds, isConfirmed },
     );
     return response.data;
   },
@@ -1100,7 +1118,7 @@ export const qaChecksApi = {
   // Get comments for a check
   getCheckComments: async (checkId: string): Promise<CheckComment[]> => {
     const response = await api.get<CheckComment[]>(
-      `/qa-checks/${checkId}/comments`
+      `/qa-checks/${checkId}/comments`,
     );
     return response.data;
   },
@@ -1108,11 +1126,11 @@ export const qaChecksApi = {
   // Add a comment to a check
   addCheckComment: async (
     checkId: string,
-    content: string
+    content: string,
   ): Promise<CheckComment> => {
     const response = await api.post<CheckComment>(
       `/qa-checks/${checkId}/comments`,
-      { content }
+      { content },
     );
     return response.data;
   },
@@ -1205,21 +1223,21 @@ export const fileBasedChecksApi = {
   // Create a new file-based check run
   createCheckRun: async (
     projectId: string,
-    data: CreateFileBasedCheckRunDto
+    data: CreateFileBasedCheckRunDto,
   ): Promise<FileBasedCheckRun> => {
     const response = await api.post<FileBasedCheckRun>(
       `/file-based-checks/projects/${projectId}/runs`,
-      data
+      data,
     );
     return response.data;
   },
 
   // Get all check runs for a project
   getCheckRunsByProject: async (
-    projectId: string
+    projectId: string,
   ): Promise<FileBasedCheckRun[]> => {
     const response = await api.get<FileBasedCheckRun[]>(
-      `/file-based-checks/projects/${projectId}/runs`
+      `/file-based-checks/projects/${projectId}/runs`,
     );
     return response.data;
   },
@@ -1227,7 +1245,7 @@ export const fileBasedChecksApi = {
   // Get a specific check run by ID
   getCheckRunById: async (checkRunId: string): Promise<FileBasedCheckRun> => {
     const response = await api.get<FileBasedCheckRun>(
-      `/file-based-checks/runs/${checkRunId}`
+      `/file-based-checks/runs/${checkRunId}`,
     );
     return response.data;
   },
@@ -1241,7 +1259,7 @@ export const fileBasedChecksApi = {
       status?: QACheckStatus;
       fileId?: string;
       checkType?: string;
-    }
+    },
   ): Promise<FileBasedQACheck[]> => {
     const params = new URLSearchParams();
     if (filters?.category) params.append("category", filters.category);
@@ -1258,7 +1276,7 @@ export const fileBasedChecksApi = {
   // Get check statistics for a run
   getCheckStats: async (checkRunId: string): Promise<FileBasedCheckStats> => {
     const response = await api.get<FileBasedCheckStats>(
-      `/file-based-checks/runs/${checkRunId}/stats`
+      `/file-based-checks/runs/${checkRunId}/stats`,
     );
     return response.data;
   },
@@ -1266,7 +1284,7 @@ export const fileBasedChecksApi = {
   // Get a single check by ID
   getCheckById: async (checkId: string): Promise<FileBasedQACheck> => {
     const response = await api.get<FileBasedQACheck>(
-      `/file-based-checks/checks/${checkId}`
+      `/file-based-checks/checks/${checkId}`,
     );
     return response.data;
   },
@@ -1274,11 +1292,11 @@ export const fileBasedChecksApi = {
   // Update check confirmation status
   updateCheckConfirmation: async (
     checkId: string,
-    isConfirmed: boolean
+    isConfirmed: boolean,
   ): Promise<FileBasedQACheck> => {
     const response = await api.patch<FileBasedQACheck>(
       `/file-based-checks/checks/${checkId}/confirm`,
-      { isConfirmed }
+      { isConfirmed },
     );
     return response.data;
   },
@@ -1286,11 +1304,11 @@ export const fileBasedChecksApi = {
   // Bulk update check confirmation status
   bulkUpdateCheckConfirmation: async (
     checkIds: string[],
-    isConfirmed: boolean
+    isConfirmed: boolean,
   ): Promise<{ count: number }> => {
     const response = await api.patch<{ count: number }>(
       `/file-based-checks/checks/bulk/confirm`,
-      { checkIds, isConfirmed }
+      { checkIds, isConfirmed },
     );
     return response.data;
   },
@@ -1298,21 +1316,21 @@ export const fileBasedChecksApi = {
   // Update check status
   updateCheckStatus: async (
     checkId: string,
-    status: QACheckStatus
+    status: QACheckStatus,
   ): Promise<FileBasedQACheck> => {
     const response = await api.patch<FileBasedQACheck>(
       `/file-based-checks/checks/${checkId}/status`,
-      { status }
+      { status },
     );
     return response.data;
   },
 
   // Get comments for a check
   getCheckComments: async (
-    checkId: string
+    checkId: string,
   ): Promise<FileBasedCheckComment[]> => {
     const response = await api.get<FileBasedCheckComment[]>(
-      `/file-based-checks/checks/${checkId}/comments`
+      `/file-based-checks/checks/${checkId}/comments`,
     );
     return response.data;
   },
@@ -1320,11 +1338,11 @@ export const fileBasedChecksApi = {
   // Add a comment to a check
   addCheckComment: async (
     checkId: string,
-    content: string
+    content: string,
   ): Promise<FileBasedCheckComment> => {
     const response = await api.post<FileBasedCheckComment>(
       `/file-based-checks/checks/${checkId}/comments`,
-      { content }
+      { content },
     );
     return response.data;
   },
@@ -1433,31 +1451,31 @@ export const consistencyAnalysisApi = {
   // Create and run a new cross-file consistency analysis
   createConsistencyAnalysis: async (
     projectId: string,
-    data: CreateConsistencyAnalysisRequest
+    data: CreateConsistencyAnalysisRequest,
   ): Promise<CrossFileConsistencyAnalysis> => {
     const response = await api.post<CrossFileConsistencyAnalysis>(
       `/projects/${projectId}/consistency-analyses`,
-      data
+      data,
     );
     return response.data;
   },
 
   // Get all consistency analyses for a project
   getConsistencyAnalyses: async (
-    projectId: string
+    projectId: string,
   ): Promise<CrossFileConsistencyAnalysis[]> => {
     const response = await api.get<CrossFileConsistencyAnalysis[]>(
-      `/projects/${projectId}/consistency-analyses`
+      `/projects/${projectId}/consistency-analyses`,
     );
     return response.data;
   },
 
   // Get a specific consistency analysis
   getConsistencyAnalysis: async (
-    analysisId: string
+    analysisId: string,
   ): Promise<CrossFileConsistencyAnalysis> => {
     const response = await api.get<CrossFileConsistencyAnalysis>(
-      `/consistency-analyses/${analysisId}`
+      `/consistency-analyses/${analysisId}`,
     );
     return response.data;
   },
@@ -1471,21 +1489,21 @@ export const consistencyAnalysisApi = {
       severity?: Severity;
       isConfirmed?: boolean;
       search?: string;
-    }
+    },
   ): Promise<CrossFileConsistencyCheck[]> => {
     const response = await api.get<CrossFileConsistencyCheck[]>(
       `/consistency-analyses/${analysisId}/checks`,
-      { params: filters }
+      { params: filters },
     );
     return response.data;
   },
 
   // Get statistics for a consistency analysis
   getStatistics: async (
-    analysisId: string
+    analysisId: string,
   ): Promise<ConsistencyAnalysisStats> => {
     const response = await api.get<ConsistencyAnalysisStats>(
-      `/consistency-analyses/${analysisId}/statistics`
+      `/consistency-analyses/${analysisId}/statistics`,
     );
     return response.data;
   },
@@ -1493,11 +1511,11 @@ export const consistencyAnalysisApi = {
   // Update check status
   updateCheckStatus: async (
     checkId: string,
-    data: UpdateConsistencyCheckRequest
+    data: UpdateConsistencyCheckRequest,
   ): Promise<CrossFileConsistencyCheck> => {
     const response = await api.patch<CrossFileConsistencyCheck>(
       `/consistency-checks/${checkId}`,
-      data
+      data,
     );
     return response.data;
   },
@@ -1506,14 +1524,14 @@ export const consistencyAnalysisApi = {
 // Credits API
 export const creditsApi = {
   getUserCredits: async (
-    userId: string
+    userId: string,
   ): Promise<{ credits: number; userId: string }> => {
     const response = await api.get(`/credits/${userId}`);
     return response.data;
   },
 
   getUserCreditsInfo: async (
-    userId: string
+    userId: string,
   ): Promise<{
     userId: string;
     credits: number;

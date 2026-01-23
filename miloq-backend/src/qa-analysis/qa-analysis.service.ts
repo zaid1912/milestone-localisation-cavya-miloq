@@ -14,6 +14,7 @@ import {
   UpdateSegmentCommentDto,
 } from './dto/qa-analysis-response.dto';
 import * as XLSX from 'xlsx';
+import * as ExcelJS from 'exceljs';
 import { AIService } from '../ai-processing/ai.service';
 import { FileValidationService } from '../files/file-validation.service';
 import { SupabaseService } from '../supabase/supabase.service';
@@ -21,8 +22,6 @@ import { AIProvidersService } from '../ai-providers/ai-providers.service';
 import { QAChecksService } from '../qa-checks/qa-checks.service';
 import { FileType } from '@prisma/client';
 import { AuthService } from '../auth/auth.service';
-import { CreditsService } from '../credits/credits.service';
-import * as crypto from 'crypto';
 
 @Injectable()
 export class QAAnalysisService {
@@ -36,7 +35,6 @@ export class QAAnalysisService {
     private readonly qaChecksService: QAChecksService,
     @Inject(forwardRef(() => AuthService))
     private readonly authService: AuthService,
-    private readonly creditsService: CreditsService,
   ) {}
 
   // Get all QA analyses for a project
@@ -1376,65 +1374,6 @@ export class QAAnalysisService {
         },
       });
 
-      // ===== CREDIT DEDUCTION =====
-      // Generate QA Analysis ID upfront (before credit deduction)
-      const qaAnalysisId = crypto.randomUUID();
-
-      // Check if this is embedded mode (Supabase user)
-      const isEmbeddedMode = this.isSupabaseUser(userId);
-
-      // Track if user was eligible for free analysis (needed for counter decrement after success)
-      let wasEligibleForFree = false;
-
-      if (isEmbeddedMode) {
-        try {
-          console.log(
-            `Embedded mode: Checking free analyses eligibility for user ${userId}`,
-          );
-
-          // Check if user is eligible for free analysis
-          const eligibility =
-            await this.creditsService.checkFreeAnalysesEligibility(userId);
-
-          if (eligibility.eligible) {
-            console.log(
-              `User ${userId} is eligible for free analysis (${eligibility.remaining} remaining). Will use free analysis.`,
-            );
-            wasEligibleForFree = true;
-            // Don't deduct credits - user has free analyses left
-            // Counter will be decremented AFTER successful completion
-          } else {
-            console.log(
-              `User ${userId} not eligible for free analysis (legacy=${eligibility.isLegacyUser}). Will deduct 3 credits AFTER successful completion.`,
-            );
-            // Credits will be deducted AFTER successful completion (not here)
-            wasEligibleForFree = false;
-          }
-        } catch (creditError) {
-          console.error(`Credit check/deduction failed:`, creditError);
-
-          // Mark job as failed
-          await this.prisma.job.update({
-            where: { id: jobId },
-            data: {
-              status: 'failed',
-              completedAt: new Date(),
-            },
-          });
-
-          // Reset project status
-          await this.prisma.project.update({
-            where: { id: projectId },
-            data: { status: 'draft' },
-          });
-
-          // Stop execution - do not run analysis
-          throw creditError;
-        }
-      } else {
-        console.log(`Standalone mode: Skipping credit check`);
-      }
-
       // Create progress callback that updates the job
       const progressCallback = async (progress: number): Promise<void> => {
         try {
@@ -1453,8 +1392,7 @@ export class QAAnalysisService {
       let qaAnalysis;
 
       try {
-        qaAnalysis = await this.startQAAnalysisWithId(
-          qaAnalysisId, // Use pre-generated ID
+        qaAnalysis = await this.startQAAnalysis(
           projectId,
           userId,
           sourceFileId,
@@ -1532,50 +1470,6 @@ export class QAAnalysisService {
       } catch (updateError) {
         console.error(`Failed to mark job ${jobId} as completed:`, updateError);
         // Even if the status update fails, log it but don't throw since the analysis itself succeeded
-      }
-
-      // Decrement free analysis counter if user was eligible for free analysis
-      // OR deduct credits if user needs to pay
-      if (isEmbeddedMode) {
-        if (wasEligibleForFree) {
-          try {
-            console.log(
-              `Decrementing free analysis counter for user ${userId} after successful completion`,
-            );
-            await this.creditsService.decrementFreeAnalysisCounter(userId);
-            console.log(
-              `Free analysis counter decremented successfully for user ${userId}`,
-            );
-          } catch (counterError) {
-            console.error(
-              `Failed to decrement free analysis counter for user ${userId}:`,
-              counterError,
-            );
-            // Don't throw - counter error shouldn't fail the job since analysis succeeded
-          }
-        } else {
-          // User needs to pay with credits - deduct NOW after successful completion
-          try {
-            console.log(
-              `Deducting 3 credits for user ${userId} after successful completion of analysis ${qaAnalysisId}`,
-            );
-            await this.creditsService.deductCreditsForAnalysis(
-              userId,
-              qaAnalysisId,
-              3, // 3 credits per analysis
-            );
-            console.log(
-              `3 credits deducted successfully for analysis ${qaAnalysisId}`,
-            );
-          } catch (creditError) {
-            console.error(
-              `Failed to deduct credits for user ${userId}:`,
-              creditError,
-            );
-            // Don't throw - credit deduction error shouldn't fail the job since analysis succeeded
-            // The analysis is still valid, we just need to handle the credit error separately
-          }
-        }
       }
 
       // Update project status to completed when QA analysis finishes successfully
@@ -2318,36 +2212,18 @@ export class QAAnalysisService {
   }
 
   /**
-   * Helper method to check if a user is a Supabase user (embedded mode)
-   * Supabase user IDs are valid UUIDs
+   * Export a selective consolidated report for a project
+   * Only includes the specified analyses
    */
-  private isSupabaseUser(userId: string): boolean {
-    const uuidRegex =
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    return uuidRegex.test(userId);
-  }
-
-  /**
-   * Start QA Analysis with a pre-generated ID (for credit deduction flow)
-   * This is identical to startQAAnalysis but accepts a pre-generated qaAnalysisId
-   */
-  async startQAAnalysisWithId(
-    qaAnalysisId: string,
+  async exportSelectiveConsolidatedReport(
     projectId: string,
     userId: string,
-    sourceFileId: string,
-    termListFileId: string | null,
-    analysisName: string | null,
-    projectInstructions?: {
-      projectContext?: string;
-      tone?: string;
-      genderHandling?: string;
-      styleGuideHighlights?: string;
-    },
-    audience?: string,
-    progressCallback?: (progress: number) => Promise<void>,
-  ) {
-    // Everyone can access all projects
+    userRole: string,
+    qaAnalysisIds: string[],
+    fileBasedCheckRunIds: string[],
+    consistencyAnalysisIds: string[],
+  ): Promise<Buffer> {
+    // Verify project exists
     const project = await this.prisma.project.findFirst({
       where: { id: projectId },
     });
@@ -2356,157 +2232,429 @@ export class QAAnalysisService {
       throw new NotFoundException('Project not found');
     }
 
-    // Verify source file exists and belongs to project
-    const sourceFile = await this.prisma.file.findFirst({
-      where: {
-        id: sourceFileId,
-        projectId,
-        type: FileType.xliff,
-      },
-    });
+    // Collect all issues from selected analyses
+    const allIssues: Array<{
+      affectedFileAndSegment: string;
+      type: string;
+      sourceText: string;
+      targetText: string;
+      issueDescription: string;
+      comments: string;
+    }> = [];
 
-    if (!sourceFile) {
-      throw new NotFoundException('Source XLIFF file not found');
-    }
+    // Track unique files and glossaries
+    const filesSet = new Set<string>();
+    const glossariesSet = new Set<string>();
 
-    // Verify term list file exists if provided
-    let termListFile: any = null;
-    if (termListFileId) {
-      termListFile = await this.prisma.file.findFirst({
+    // Process selected QA analyses
+    if (qaAnalysisIds.length > 0) {
+      const qaAnalyses = await this.prisma.qAAnalysis.findMany({
         where: {
-          id: termListFileId,
           projectId,
-          type: FileType.termList,
+          id: { in: qaAnalysisIds },
         },
+        include: {
+          sourceFile: {
+            select: { id: true, fileName: true, type: true },
+          },
+          termListFile: {
+            select: { id: true, fileName: true, type: true },
+          },
+        },
+        orderBy: { createdAt: 'asc' },
       });
 
-      if (!termListFile) {
-        throw new NotFoundException('Term list file not found');
-      }
-    }
-
-    if (progressCallback) await progressCallback(10);
-
-    // Download and parse XLIFF file
-    const xliffContent = await this.supabaseService.downloadFileAsString(
-      sourceFile.fileUrl,
-    );
-    const xliffData =
-      this.fileValidationService.parseXLIFFContent(xliffContent);
-
-    // Download and parse term list file if provided
-    let glossaryPairs: any[] = [];
-    if (termListFile && termListFile.fileUrl) {
-      // Download as Buffer for Excel files
-      const termListBuffer = await this.supabaseService.downloadFileAsBuffer(
-        termListFile.fileUrl,
-      );
-
-      // Convert XLSX to CSV
-      const xlsxValidation =
-        this.fileValidationService.validateXLSXContent(termListBuffer);
-
-      if (!xlsxValidation.isValid || !xlsxValidation.csvContent) {
-        console.error(
-          'Failed to parse term list XLSX file:',
-          xlsxValidation.errors,
-        );
-        throw new Error('Invalid term list XLSX file');
-      }
-
-      // Parse CSV content to get term pairs
-      glossaryPairs = this.fileValidationService.parseTermListToJSON(
-        xlsxValidation.csvContent,
-      );
-      console.log(`Loaded ${glossaryPairs.length} terms from term list file`);
-    }
-
-    if (progressCallback) await progressCallback(20);
-
-    // Get user's effective AI mode (user preference or global setting)
-    const effectiveAiMode = await this.authService.getEffectiveAIMode(userId);
-
-    // Process with AI (reserve space for rules-based checks)
-    const aiProgressCallback = progressCallback
-      ? async (aiProgress: number) => {
-          const overallProgress = 20 + (aiProgress * 50) / 100; // Map 0-100% to 20-70%
-          await progressCallback(Math.round(overallProgress));
+      for (const qaAnalysis of qaAnalyses) {
+        // Add file to set
+        if (qaAnalysis.sourceFile) {
+          filesSet.add(qaAnalysis.sourceFile.fileName);
         }
-      : undefined;
 
-    const analysisResult = await this.aiService.processQAAnalysis(
-      xliffData,
-      glossaryPairs,
-      project,
-      projectInstructions,
-      audience,
-      aiProgressCallback,
-      undefined, // tagParams
-      effectiveAiMode, // User's preferred AI mode (overrides global setting)
-    );
+        // Add glossary to set
+        if (qaAnalysis.termListFile) {
+          glossariesSet.add(qaAnalysis.termListFile.fileName);
+        }
 
-    if (progressCallback) await progressCallback(70);
+        // Get unconfirmed AI QA issues with comments
+        const aiIssues = await this.prisma.segmentResult.findMany({
+          where: {
+            qaAnalysisId: qaAnalysis.id,
+            OR: [{ result: 'NO', isConfirmed: false }, { result: 'NOT_SURE' }],
+          },
+          orderBy: { segmentOrder: 'asc' },
+        });
 
-    // Create QA Analysis record with pre-generated ID
-    const qaAnalysis = await this.prisma.qAAnalysis.create({
-      data: {
-        id: qaAnalysisId, // Use pre-generated ID
-        projectId,
-        userId,
-        sourceFileId,
-        termListFileId,
-        analysisName:
-          analysisName || `QA Analysis ${new Date().toLocaleString()}`,
-        aiProvider: effectiveAiMode, // Store the actual AI mode used (user preference or global)
-        projectInstructions: projectInstructions
-          ? JSON.stringify(projectInstructions)
-          : null,
-        audience,
-        sourceLanguage: xliffData.sourceLanguage || null,
-        targetLanguage: xliffData.targetLanguage || null,
-        status: 'completed',
-        totalSegments: analysisResult.totalSegments,
-        confirmedSegments: analysisResult.confirmedSegments,
-        issuesFound: analysisResult.issuesFound,
-        notSureCount: analysisResult.notSureCount,
-        // Token usage data
-        claudeInputTokens: analysisResult.tokenUsage.claude?.inputTokens || 0,
-        claudeOutputTokens: analysisResult.tokenUsage.claude?.outputTokens || 0,
-        geminiInputTokens: analysisResult.tokenUsage.gemini?.inputTokens || 0,
-        geminiOutputTokens: analysisResult.tokenUsage.gemini?.outputTokens || 0,
-        totalCostUSD: analysisResult.tokenUsage.totalCostUSD,
-      } as any,
+        // Add AI issues to the list
+        for (const issue of aiIssues) {
+          let issueDescription = '';
+
+          const claudeResult = issue.claudeResult as any;
+          const geminiResult = issue.geminiResult as any;
+
+          // Determine which AI provider was used
+          const hasBothResults = claudeResult && geminiResult;
+          const isClaudeProvider = qaAnalysis.aiProvider?.startsWith('claude');
+          const isGeminiProvider = qaAnalysis.aiProvider?.startsWith('gemini');
+
+          if (hasBothResults) {
+            const claudeIssues =
+              claudeResult?.details || claudeResult?.reasons || '';
+            const geminiIssues =
+              geminiResult?.details || geminiResult?.reasons || '';
+
+            // Combine issues without model name prefixes
+            const issuesParts: string[] = [];
+            if (claudeIssues && claudeResult?.result === 'NO') {
+              issuesParts.push(claudeIssues);
+            }
+            if (geminiIssues && geminiResult?.result === 'NO') {
+              issuesParts.push(geminiIssues);
+            }
+
+            issueDescription =
+              issuesParts.length > 0
+                ? issuesParts.join(' | ')
+                : issue.reasons || 'Review needed';
+          } else if (isClaudeProvider && claudeResult) {
+            issueDescription =
+              claudeResult?.details ||
+              claudeResult?.reasons ||
+              issue.reasons ||
+              'Issues found';
+          } else if (isGeminiProvider && geminiResult) {
+            issueDescription =
+              geminiResult?.details ||
+              geminiResult?.reasons ||
+              issue.reasons ||
+              'Issues found';
+          } else {
+            issueDescription = issue.reasons || 'Issues found';
+          }
+
+          // Extract comments from JSON field
+          let commentsText = '';
+          if (issue.comments) {
+            const commentsArray = Array.isArray(issue.comments)
+              ? issue.comments
+              : [];
+            commentsText = commentsArray
+              .map((c: any) => c.text || c.content || '')
+              .filter(Boolean)
+              .join(' | ');
+          }
+
+          allIssues.push({
+            affectedFileAndSegment: `${qaAnalysis.sourceFile?.fileName || 'Unknown'} - Segment ${issue.segmentOrder}`,
+            type: 'AI QA Issue',
+            sourceText: issue.sourceText,
+            targetText: issue.targetText,
+            issueDescription,
+            comments: commentsText,
+          });
+        }
+
+        // Get unconfirmed rules-based checks with comments
+        const qaChecks = await this.prisma.qACheck.findMany({
+          where: {
+            qaAnalysisId: qaAnalysis.id,
+            isConfirmed: false,
+          },
+          include: {
+            comments: {
+              orderBy: { createdAt: 'asc' },
+            },
+          },
+          orderBy: { segmentOrder: 'asc' },
+        });
+
+        // Add QA checks to the list
+        for (const check of qaChecks) {
+          const categoryLabels: Record<string, string> = {
+            TAGS: 'Tags Check',
+            DATES_NUMBERS: 'Dates & Numbers Check',
+            PUNCTUATION: 'Punctuation Check',
+            SPELLING: 'Spelling Check',
+            CONSISTENCY: 'Consistency Check',
+            FORMATTING: 'Formatting Check',
+            TERMINOLOGY: 'Terminology Check',
+            TRANSLATION_MEMORY: 'Translation Memory Check',
+            OTHER: 'Other Check',
+          };
+
+          // Extract comments
+          const commentsText = check.comments
+            .map((c) => c.content)
+            .filter(Boolean)
+            .join(' | ');
+
+          allIssues.push({
+            affectedFileAndSegment: `${qaAnalysis.sourceFile?.fileName || 'Unknown'} - Segment ${check.segmentOrder}`,
+            type: categoryLabels[check.checkCategory] || check.checkCategory,
+            sourceText: check.sourceText,
+            targetText: check.targetText,
+            issueDescription: check.description,
+            comments: commentsText,
+          });
+        }
+      }
+    }
+
+    // Process selected consistency analyses
+    if (consistencyAnalysisIds.length > 0) {
+      const consistencyAnalyses =
+        await this.prisma.crossFileConsistencyAnalysis.findMany({
+          where: {
+            projectId,
+            id: { in: consistencyAnalysisIds },
+          },
+          orderBy: { createdAt: 'asc' },
+        });
+
+      for (const consistencyAnalysis of consistencyAnalyses) {
+        // Get files from selectedFileIds
+        if (
+          consistencyAnalysis.selectedFileIds &&
+          Array.isArray(consistencyAnalysis.selectedFileIds)
+        ) {
+          const selectedFiles = await this.prisma.file.findMany({
+            where: {
+              id: { in: consistencyAnalysis.selectedFileIds as string[] },
+            },
+            select: { fileName: true },
+          });
+          selectedFiles.forEach((file) => filesSet.add(file.fileName));
+        }
+
+        // Get term list file
+        if (consistencyAnalysis.termListFileId) {
+          const termListFile = await this.prisma.file.findUnique({
+            where: { id: consistencyAnalysis.termListFileId },
+            select: { fileName: true },
+          });
+          if (termListFile) {
+            glossariesSet.add(termListFile.fileName);
+          }
+        }
+
+        // Get unconfirmed consistency checks
+        const consistencyChecks =
+          await this.prisma.crossFileConsistencyCheck.findMany({
+            where: {
+              consistencyAnalysisId: consistencyAnalysis.id,
+              isConfirmed: false,
+            },
+            orderBy: { createdAt: 'asc' },
+          });
+
+        // Add consistency checks to the list
+        for (const check of consistencyChecks) {
+          const checkTypeLabels: Record<string, string> = {
+            cross_file_target_inconsistency: 'Cross-File Target Inconsistency',
+            terms_list_violation: 'Terms List Violation',
+            cross_file_source_inconsistency: 'Cross-File Source Inconsistency',
+          };
+
+          // Handle affected files (can be multiple)
+          const affectedFiles = Array.isArray(check.affectedFiles)
+            ? check.affectedFiles
+            : [];
+
+          if (affectedFiles.length === 0) {
+            // No specific files, add single row
+            allIssues.push({
+              affectedFileAndSegment: 'Multiple files',
+              type: checkTypeLabels[check.checkType] || 'Consistency Check',
+              sourceText: check.sourceText,
+              targetText: check.targetText || '',
+              issueDescription: check.description,
+              comments: '',
+            });
+          } else {
+            // Create one row per affected file
+            for (const file of affectedFiles as any[]) {
+              allIssues.push({
+                affectedFileAndSegment: `${file.fileName || 'Unknown'} - Segment ${file.segmentOrder || ''}`,
+                type: checkTypeLabels[check.checkType] || 'Consistency Check',
+                sourceText: check.sourceText,
+                targetText: check.targetText || '',
+                issueDescription: check.description,
+                comments: '',
+              });
+            }
+          }
+        }
+      }
+    }
+
+    // Process selected file-based check runs
+    if (fileBasedCheckRunIds.length > 0) {
+      const fileBasedCheckRuns =
+        await this.prisma.file_based_check_runs.findMany({
+          where: {
+            project_id: projectId,
+            id: { in: fileBasedCheckRunIds },
+          },
+          orderBy: { created_at: 'asc' },
+        });
+
+      for (const checkRun of fileBasedCheckRuns) {
+        // Get files from selectedFileIds
+        if (
+          checkRun.selected_file_ids &&
+          Array.isArray(checkRun.selected_file_ids)
+        ) {
+          const selectedFiles = await this.prisma.file.findMany({
+            where: {
+              id: { in: checkRun.selected_file_ids },
+            },
+            select: { fileName: true },
+          });
+          selectedFiles.forEach((file) => filesSet.add(file.fileName));
+        }
+
+        // Get term list file
+        if (checkRun.term_list_file_id) {
+          const termListFile = await this.prisma.file.findUnique({
+            where: { id: checkRun.term_list_file_id },
+            select: { fileName: true },
+          });
+          if (termListFile) {
+            glossariesSet.add(termListFile.fileName);
+          }
+        }
+
+        // Get unconfirmed file-based QA checks with comments
+        const fileBasedChecks = await this.prisma.file_based_qa_checks.findMany(
+          {
+            where: {
+              check_run_id: checkRun.id,
+              is_confirmed: false,
+            },
+            include: {
+              files: {
+                select: { fileName: true },
+              },
+              file_based_check_comments: {
+                orderBy: { created_at: 'asc' },
+              },
+            },
+            orderBy: { segment_order: 'asc' },
+          },
+        );
+
+        // Add file-based checks to the list
+        const fileBasedCategoryLabels: Record<string, string> = {
+          TAGS: 'Tags Check',
+          DATES_NUMBERS: 'Dates & Numbers Check',
+          PUNCTUATION: 'Punctuation Check',
+          SPELLING: 'Spelling Check',
+          CONSISTENCY: 'Consistency Check',
+          FORMATTING: 'Formatting Check',
+          TERMINOLOGY: 'Terminology Check',
+          TRANSLATION_MEMORY: 'Translation Memory Check',
+          OTHER: 'Other Check',
+        };
+
+        for (const check of fileBasedChecks) {
+          // Extract comments from file-based check comments
+          const commentsText = check.file_based_check_comments
+            .map((c) => c.content)
+            .filter(Boolean)
+            .join(' | ');
+
+          allIssues.push({
+            affectedFileAndSegment: `${check.files?.fileName || 'Unknown'} - Segment ${check.segment_order}`,
+            type:
+              fileBasedCategoryLabels[check.check_category] ||
+              check.check_category,
+            sourceText: check.source_text,
+            targetText: check.target_text,
+            issueDescription: check.description,
+            comments: commentsText,
+          });
+        }
+      }
+    }
+
+    // Generate Excel file using ExcelJS for proper styling support
+    const workbook = new ExcelJS.Workbook();
+    const worksheet = workbook.addWorksheet('QA Report');
+
+    // Set column widths
+    worksheet.columns = [
+      { width: 40 }, // Affected files and segments
+      { width: 25 }, // Type
+      { width: 35 }, // Source Text
+      { width: 35 }, // Target Text
+      { width: 60 }, // Issue Description
+      { width: 40 }, // Comments
+    ];
+
+    // Row 1: Title
+    const languagePair = `${project.sourceLanguage}`;
+    worksheet.addRow([`QA report for ${project.title} (${languagePair})`]);
+    worksheet.mergeCells('A1:F1');
+
+    // Row 2: Generated date
+    const generatedDate = new Date().toLocaleDateString('en-US', {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    });
+    worksheet.addRow([`Generated on ${generatedDate}`]);
+    worksheet.mergeCells('A2:F2');
+
+    // Row 3: Generated by
+    worksheet.addRow(['Generated by Cavya.ai']);
+    worksheet.mergeCells('A3:F3');
+
+    // Row 4: Empty
+    worksheet.addRow([]);
+
+    // Row 5: Files (with bold label)
+    const filesList = Array.from(filesSet).join(', ') || 'No files';
+    const filesRow = worksheet.addRow(['Files:', filesList]);
+    worksheet.mergeCells('B5:F5');
+    filesRow.getCell(1).font = { bold: true };
+
+    // Row 6: Glossaries (with bold label)
+    const glossariesList =
+      Array.from(glossariesSet).join(', ') || 'No glossaries';
+    const glossariesRow = worksheet.addRow(['Glossaries:', glossariesList]);
+    worksheet.mergeCells('B6:F6');
+    glossariesRow.getCell(1).font = { bold: true };
+
+    // Row 7: Empty
+    worksheet.addRow([]);
+
+    // Row 8: Column headers (bold)
+    const headerRow = worksheet.addRow([
+      'Affected files and segments',
+      'Type',
+      'Source Text',
+      'Target Text',
+      'Issue Description',
+      'Comments',
+    ]);
+    headerRow.eachCell((cell) => {
+      cell.font = { bold: true };
     });
 
-    // Create segment results
-    const segmentResultsData = analysisResult.segments.map(
-      (segment, index) => ({
-        qaAnalysisId: qaAnalysis.id,
-        segmentId: segment.segmentId,
-        segmentOrder: index + 1, // Store the order starting from 1
-        sourceText:
-          xliffData.segments.find((s) => s.segmentId === segment.segmentId)
-            ?.sourceText || '',
-        targetText:
-          xliffData.segments.find((s) => s.segmentId === segment.segmentId)
-            ?.targetText || '',
-        result: segment.result as any,
-        reasons: segment.reasons,
-        suggestedFix: segment.suggestedFix,
-        claudeResult: segment.claudeResult as any,
-        geminiResult: segment.geminiResult as any,
-        isConfirmed: segment.result === 'YES',
-      }),
-    );
+    // Add data rows
+    for (const issue of allIssues) {
+      worksheet.addRow([
+        issue.affectedFileAndSegment,
+        issue.type,
+        issue.sourceText,
+        issue.targetText,
+        issue.issueDescription,
+        issue.comments,
+      ]);
+    }
 
-    await this.prisma.segmentResult.createMany({
-      data: segmentResultsData,
-    });
+    // Generate Excel buffer
+    const buffer = await workbook.xlsx.writeBuffer();
 
-    console.log(
-      `Created ${segmentResultsData.length} segment results for QA analysis ${qaAnalysis.id}`,
-    );
-
-    return qaAnalysis;
+    return Buffer.from(buffer);
   }
 }

@@ -461,6 +461,59 @@ export class QAAnalysisController {
     res.end(buffer);
   }
 
+  @Post('project/:projectId/export/selective-consolidated-report')
+  @ApiOperation({
+    summary: 'Export selective consolidated project report',
+    description:
+      'Export a consolidated report containing only the selected AI QA analyses, file-based check runs, and consistency analyses',
+  })
+  @ApiParam({
+    name: 'projectId',
+    description: 'Project ID',
+    example: '123e4567-e89b-12d3-a456-426614174000',
+  })
+  @ApiResponse({
+    status: 200,
+    description:
+      'Excel file with selective consolidated report generated successfully',
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Project not found',
+  })
+  async exportSelectiveConsolidatedReport(
+    @Param('projectId') projectId: string,
+    @Body()
+    body: {
+      qaAnalysisIds?: string[];
+      fileBasedCheckRunIds?: string[];
+      consistencyAnalysisIds?: string[];
+    },
+    @Res() res: Response,
+    @Request() req,
+  ) {
+    const buffer =
+      await this.qaAnalysisService.exportSelectiveConsolidatedReport(
+        projectId,
+        req.user.id,
+        req.user.role,
+        body.qaAnalysisIds || [],
+        body.fileBasedCheckRunIds || [],
+        body.consistencyAnalysisIds || [],
+      );
+
+    const filename = `consolidated-report-${projectId}-${Date.now()}.xlsx`;
+
+    res.set({
+      'Content-Type':
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Content-Disposition': `attachment; filename="${filename}"`,
+      'Content-Length': buffer.length,
+    });
+
+    res.end(buffer);
+  }
+
   @Get(':qaAnalysisId/export/consolidated-report')
   @ApiOperation({
     summary: 'Export consolidated report with AI issues and QA checks',

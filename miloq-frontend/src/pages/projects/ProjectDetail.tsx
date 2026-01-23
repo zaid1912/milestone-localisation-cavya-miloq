@@ -37,6 +37,7 @@ import {
   ChevronDown,
   GitCompare,
   Loader2,
+  ClipboardList,
 } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
 import { ProjectAssetsTab } from "@/components/ProjectAssetsTab";
@@ -44,6 +45,7 @@ import { ProjectQAAnalysesTab } from "@/components/ProjectQAAnalysesTab";
 // import { QAChecksTab } from "@/components/QAChecksTab";
 import { UnifiedChecksTab } from "@/components/unifiedChecksTab";
 import { CrossFileConsistencyTab } from "@/components/CrossFileConsistencyTab";
+import { ConsolidatedReportTab } from "@/components/ConsolidatedReportTab";
 import { jobTracker } from "@/lib/jobTracker";
 import SegmentDetailPanel from "@/components/projects/SegmentDetailPanel";
 import {
@@ -83,7 +85,7 @@ export default function ProjectDetail() {
   const [uploadProgress, setUploadProgress] = useState(0);
   const [isRunningQA, setIsRunningQA] = useState(false);
   const [projectStatus, setProjectStatus] = useState<ProjectFileStatus | null>(
-    null
+    null,
   );
   const [projectFiles, setProjectFiles] = useState<ProjectFile[]>([]);
   const [resultContent, setResultContent] = useState<string>("");
@@ -119,20 +121,20 @@ export default function ProjectDetail() {
   const [isLoadingAIPreference, setIsLoadingAIPreference] = useState(false);
   const [isUpdatingAIPreference, setIsUpdatingAIPreference] = useState(false);
   const [selectedSegment, setSelectedSegment] = useState<SegmentResult | null>(
-    null
+    null,
   );
   const [isSegmentSheetOpen, setIsSegmentSheetOpen] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
 
   // Multiple selection state
   const [selectedSegmentIds, setSelectedSegmentIds] = useState<Set<string>>(
-    new Set()
+    new Set(),
   );
   const [isBulkUpdating, setIsBulkUpdating] = useState(false);
 
   // Individual segment confirmation loading state
   const [confirmingSegmentId, setConfirmingSegmentId] = useState<string | null>(
-    null
+    null,
   );
 
   // Comments state
@@ -140,7 +142,7 @@ export default function ProjectDetail() {
   const [isAddingComment, setIsAddingComment] = useState(false);
   const [isLoadingComments, setIsLoadingComments] = useState(false);
   const [deletingCommentId, setDeletingCommentId] = useState<string | null>(
-    null
+    null,
   );
 
   // Job tracking state
@@ -240,7 +242,7 @@ export default function ProjectDetail() {
         if (loadedProject.projectInstructions) {
           try {
             const savedInstructions = JSON.parse(
-              loadedProject.projectInstructions
+              loadedProject.projectInstructions,
             );
             setProjectInstructions({
               projectContext: savedInstructions.projectContext || "",
@@ -270,7 +272,7 @@ export default function ProjectDetail() {
           if (existingProject.projectInstructions) {
             try {
               const savedInstructions = JSON.parse(
-                existingProject.projectInstructions
+                existingProject.projectInstructions,
               );
               setProjectInstructions({
                 projectContext: savedInstructions.projectContext || "",
@@ -324,18 +326,18 @@ export default function ProjectDetail() {
     window.addEventListener("job-started", handleJobStarted as EventListener);
     window.addEventListener(
       "job-completed",
-      handleJobCompleted as EventListener
+      handleJobCompleted as EventListener,
     );
 
     // Cleanup
     return () => {
       window.removeEventListener(
         "job-started",
-        handleJobStarted as EventListener
+        handleJobStarted as EventListener,
       );
       window.removeEventListener(
         "job-completed",
-        handleJobCompleted as EventListener
+        handleJobCompleted as EventListener,
       );
     };
   }, [project?.id]);
@@ -416,7 +418,7 @@ export default function ProjectDetail() {
       case "issues":
         // Show segments that have actual issues (exclude SKIPPED segments)
         filtered = segments.filter(
-          (s) => !s.isConfirmed && s.result !== "SKIPPED"
+          (s) => !s.isConfirmed && s.result !== "SKIPPED",
         );
         break;
       case "confirmed":
@@ -426,7 +428,7 @@ export default function ProjectDetail() {
         filtered = segments.filter(
           (s) =>
             (s.result === "NOT_SURE" || s.result === "SKIPPED") &&
-            !s.isConfirmed
+            !s.isConfirmed,
         );
         break;
       default: // 'all'
@@ -440,7 +442,7 @@ export default function ProjectDetail() {
           s.sourceText.toLowerCase().includes(searchTerm.toLowerCase()) ||
           s.targetText.toLowerCase().includes(searchTerm.toLowerCase()) ||
           s.segmentId.toLowerCase().includes(searchTerm.toLowerCase()) ||
-          s.reasons?.toLowerCase().includes(searchTerm.toLowerCase())
+          s.reasons?.toLowerCase().includes(searchTerm.toLowerCase()),
       );
     }
 
@@ -488,7 +490,7 @@ export default function ProjectDetail() {
   // Handle segment confirmation toggle
   const handleSegmentConfirmation = async (
     segment: SegmentResult,
-    isConfirmed: boolean
+    isConfirmed: boolean,
   ) => {
     if (confirmingSegmentId === segment.id) return; // Prevent double-click
 
@@ -503,8 +505,8 @@ export default function ProjectDetail() {
         prev.map((s) =>
           s.id === segment.id
             ? { ...s, isConfirmed, reviewedAt: new Date().toISOString() }
-            : s
-        )
+            : s,
+        ),
       );
 
       // Reload QA analyses list to reflect updated stats in the QA tab
@@ -545,7 +547,7 @@ export default function ProjectDetail() {
         segmentId,
         {
           targetText: editedTargetText,
-        }
+        },
       );
 
       // Update local state
@@ -557,8 +559,8 @@ export default function ProjectDetail() {
                 targetText: updatedSegment.targetText,
                 updatedAt: updatedSegment.updatedAt,
               }
-            : s
-        )
+            : s,
+        ),
       );
 
       // Update selected segment if it's the one being edited
@@ -613,8 +615,8 @@ export default function ProjectDetail() {
         prev.map((segment) =>
           segment.id === segmentId
             ? { ...segment, comments: comments }
-            : segment
-        )
+            : segment,
+        ),
       );
     } catch (error) {
       console.error("Failed to load comments:", error);
@@ -635,7 +637,7 @@ export default function ProjectDetail() {
     try {
       const newCommentData = await qaAnalysisApi.addSegmentComment(
         selectedSegment.id,
-        newComment.trim()
+        newComment.trim(),
       );
 
       // Update selectedSegment with the new comment
@@ -653,8 +655,8 @@ export default function ProjectDetail() {
         prev.map((segment) =>
           segment.id === selectedSegment.id
             ? { ...segment, comments: updatedComments }
-            : segment
-        )
+            : segment,
+        ),
       );
 
       setNewComment("");
@@ -683,7 +685,7 @@ export default function ProjectDetail() {
 
       // Update selectedSegment by removing the deleted comment
       const updatedComments = (selectedSegment.comments || []).filter(
-        (comment) => comment.id !== commentId
+        (comment) => comment.id !== commentId,
       );
       setSelectedSegment({
         ...selectedSegment,
@@ -695,8 +697,8 @@ export default function ProjectDetail() {
         prev.map((segment) =>
           segment.id === selectedSegment.id
             ? { ...segment, comments: updatedComments }
-            : segment
-        )
+            : segment,
+        ),
       );
 
       toast({
@@ -742,7 +744,7 @@ export default function ProjectDetail() {
     }
 
     const allUnconfirmedSelected = unconfirmedSegments.every((s) =>
-      selectedSegmentIds.has(s.id)
+      selectedSegmentIds.has(s.id),
     );
 
     if (allUnconfirmedSelected) {
@@ -765,7 +767,7 @@ export default function ProjectDetail() {
     setIsBulkUpdating(true);
     try {
       const selectedSegments = segments.filter((segment) =>
-        selectedSegmentIds.has(segment.id)
+        selectedSegmentIds.has(segment.id),
       );
 
       // Update each selected segment
@@ -773,8 +775,8 @@ export default function ProjectDetail() {
         selectedSegments.map((segment) =>
           qaAnalysisApi.updateSegmentConfirmation(segment.id, {
             isConfirmed: true,
-          })
-        )
+          }),
+        ),
       );
 
       // Update local state
@@ -786,8 +788,8 @@ export default function ProjectDetail() {
                 isConfirmed: true,
                 reviewedAt: new Date().toISOString(),
               }
-            : segment
-        )
+            : segment,
+        ),
       );
 
       // Reload QA analyses list to reflect updated stats in the QA tab
@@ -826,7 +828,7 @@ export default function ProjectDetail() {
       if (selectedQAAnalysisForSegments) {
         blob = await qaAnalysisApi.exportToExcelByQAAnalysisId(
           selectedQAAnalysisForSegments,
-          filterType
+          filterType,
         );
       } else {
         blob = await qaAnalysisApi.exportToExcel(project.id, filterType);
@@ -878,7 +880,7 @@ export default function ProjectDetail() {
         const resultFile = files.find((file) => file.type === "result");
         if (resultFile) {
           const content = await projectFilesApi.getFileContent(
-            resultFile.fileUrl
+            resultFile.fileUrl,
           );
           setResultContent(content);
           return true; // Return true if result file was found and loaded
@@ -897,7 +899,7 @@ export default function ProjectDetail() {
   const pollForResults = async (
     projectId: string,
     maxAttempts: number = 30,
-    intervalMs: number = 2000
+    intervalMs: number = 2000,
   ) => {
     setIsPollingForResults(true);
     let attempts = 0;
@@ -1150,7 +1152,7 @@ export default function ProjectDetail() {
 
       // Check if XLIFF file is required (only if no XLIFF files exist in project)
       const hasExistingXliffFiles = projectFiles.some(
-        (file) => file.type === "xliff"
+        (file) => file.type === "xliff",
       );
       if (!selectedXliffFile && !hasExistingXliffFiles) {
         toast({
@@ -1233,7 +1235,7 @@ export default function ProjectDetail() {
 
       // Remove undefined values
       const cleanedInstructions = Object.fromEntries(
-        Object.entries(instructionsData).filter(([_, v]) => v !== undefined)
+        Object.entries(instructionsData).filter(([_, v]) => v !== undefined),
       );
 
       // Save to project
@@ -1341,7 +1343,7 @@ export default function ProjectDetail() {
             // Navigate to AI QA tab to view results
             setActiveTab("qa-analyses");
           }
-        }
+        },
       );
     } catch (error: any) {
       console.error("QA run failed:", error);
@@ -1395,7 +1397,7 @@ export default function ProjectDetail() {
 
           {/* Tabs */}
           <Tabs value={activeTab} onValueChange={setActiveTab}>
-            <TabsList className="grid w-full grid-cols-4">
+            <TabsList className="grid w-full grid-cols-5">
               <TabsTrigger
                 value="assets"
                 className="flex items-center gap-1 sm:gap-2 text-xs sm:text-sm"
@@ -1437,6 +1439,14 @@ export default function ProjectDetail() {
                   Consistency Between Files
                 </span>
                 <span className="xs:hidden">Consistency Between Files</span>
+              </TabsTrigger>
+              <TabsTrigger
+                value="consolidated-report"
+                className="flex items-center gap-1 sm:gap-2 text-xs sm:text-sm"
+              >
+                <ClipboardList className="h-3 w-3 sm:h-4 sm:w-4" />
+                <span className="hidden xs:inline">Report</span>
+                <span className="xs:hidden">Report</span>
               </TabsTrigger>
             </TabsList>
 
@@ -1690,7 +1700,7 @@ export default function ProjectDetail() {
                                   | "all"
                                   | "issues"
                                   | "confirmed"
-                                  | "not_sure"
+                                  | "not_sure",
                               ) => setSegmentFilter(value)}
                             >
                               <SelectTrigger className="w-full sm:w-48">
@@ -1811,7 +1821,7 @@ export default function ProjectDetail() {
                                               {segment.sourceText.length > 50
                                                 ? segment.sourceText.slice(
                                                     0,
-                                                    47
+                                                    47,
                                                   ) + "..."
                                                 : segment.sourceText}
                                             </span>
@@ -1830,7 +1840,7 @@ export default function ProjectDetail() {
                                               {segment.targetText.length > 50
                                                 ? segment.targetText.slice(
                                                     0,
-                                                    47
+                                                    47,
                                                   ) + "..."
                                                 : segment.targetText}
                                             </span>
@@ -1849,7 +1859,7 @@ export default function ProjectDetail() {
                                                   {segment.reasons.length > 30
                                                     ? segment.reasons.slice(
                                                         0,
-                                                        27
+                                                        27,
                                                       ) + "..."
                                                     : segment.reasons}
                                                 </span>
@@ -1871,7 +1881,7 @@ export default function ProjectDetail() {
                                                   30
                                                     ? segment.suggestedFix.slice(
                                                         0,
-                                                        27
+                                                        27,
                                                       ) + "..."
                                                     : segment.suggestedFix}
                                                 </span>
@@ -1936,7 +1946,7 @@ export default function ProjectDetail() {
                                                     onClick={() => {
                                                       handleSegmentConfirmation(
                                                         segment,
-                                                        true
+                                                        true,
                                                       );
                                                     }}
                                                     className="h-3 w-3 sm:h-4 sm:w-4 text-gray-300 hover:text-green-600 cursor-pointer"
@@ -1947,7 +1957,7 @@ export default function ProjectDetail() {
                                                     onClick={() => {
                                                       handleSegmentConfirmation(
                                                         segment,
-                                                        false
+                                                        false,
                                                       );
                                                     }}
                                                     className="h-3 w-3 sm:h-4 sm:w-4 text-green-600 hover:text-gray-600 cursor-pointer"
@@ -2000,6 +2010,9 @@ export default function ProjectDetail() {
                 projectId={id!}
                 projectFiles={projectFiles}
               />
+            </TabsContent>
+            <TabsContent value="consolidated-report" className="py-4 sm:py-6">
+              <ConsolidatedReportTab projectId={id!} />
             </TabsContent>
 
             <TabsContent value="settings" className="mt-6">

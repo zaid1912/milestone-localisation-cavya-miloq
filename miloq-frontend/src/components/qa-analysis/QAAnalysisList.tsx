@@ -2,15 +2,7 @@ import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import {
-  Plus,
-  Calendar,
-  FileText,
-  Database,
-  BarChart3,
-  Download,
-  Loader2,
-} from "lucide-react";
+import { Plus, Calendar, FileText, Database, BarChart3 } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
 import { qaAnalysisApi, QAAnalysisWithFiles } from "@/lib/api";
 import { StartQAAnalysisModal } from "./StartQAAnalysisModal";
@@ -31,8 +23,6 @@ export function QAAnalysisList({
   const [analyses, setAnalyses] = useState<QAAnalysisWithFiles[]>([]);
   const [loading, setLoading] = useState(true);
   const [showStartModal, setShowStartModal] = useState(false);
-  const [isDownloadingProjectReport, setIsDownloadingProjectReport] =
-    useState(false);
 
   const loadAnalyses = async () => {
     try {
@@ -57,40 +47,6 @@ export function QAAnalysisList({
   const handleAnalysisCreated = () => {
     setShowStartModal(false);
     loadAnalyses();
-  };
-
-  const handleDownloadProjectReport = async () => {
-    if (!projectId) return;
-
-    setIsDownloadingProjectReport(true);
-    try {
-      const blob =
-        await qaAnalysisApi.exportConsolidatedProjectReport(projectId);
-      const url = window.URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `qa-project-report-${projectId}-${
-        new Date().toISOString().split("T")[0]
-      }.xlsx`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      window.URL.revokeObjectURL(url);
-
-      toast({
-        title: "Download successful",
-        description: "Project QA report has been downloaded.",
-      });
-    } catch (error) {
-      console.error("Failed to download project report:", error);
-      toast({
-        title: "Download failed",
-        description: "Failed to download project report. Please try again.",
-        variant: "destructive",
-      });
-    } finally {
-      setIsDownloadingProjectReport(false);
-    }
   };
 
   const getStatusBadgeVariant = (status: string) => {
@@ -121,30 +77,11 @@ export function QAAnalysisList({
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <h3 className="text-lg font-semibold">QA Analyses</h3>
 
-        <div className="flex flex-col gap-2">
-          {analyses.length > 0 && (
-            <Button
-              onClick={handleDownloadProjectReport}
-              disabled={isDownloadingProjectReport}
-              size="sm"
-              variant="outline"
-            >
-              {isDownloadingProjectReport ? (
-                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-              ) : (
-                <Download className="h-4 w-4 mr-2" />
-              )}
-              <span className="hidden sm:inline">Download Project Report</span>
-              <span className="sm:hidden">Project Report</span>
-            </Button>
-          )}
-
-          <Button onClick={() => setShowStartModal(true)} size="sm">
-            <Plus className="h-4 w-4 mr-2" />
-            <span className="hidden sm:inline">Start New Analysis</span>
-            <span className="sm:hidden">New Analysis</span>
-          </Button>
-        </div>
+        <Button onClick={() => setShowStartModal(true)} size="sm">
+          <Plus className="h-4 w-4 mr-2" />
+          <span className="hidden sm:inline">Start New Analysis</span>
+          <span className="sm:hidden">New Analysis</span>
+        </Button>
       </div>
 
       {analyses.length === 0 ? (
