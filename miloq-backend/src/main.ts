@@ -18,6 +18,8 @@ async function bootstrap() {
     'http://localhost:8080',
     'https://miloq-ai.vercel.app',
     'https://cavya-ai.vercel.app',
+    'https://app.cavya.ai',
+    'https://cavya.ai',
   ];
 
   // Add FRONTEND_URL from environment if it exists
