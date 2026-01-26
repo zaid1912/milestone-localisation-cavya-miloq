@@ -2232,19 +2232,67 @@ export class QAAnalysisService {
       throw new NotFoundException('Project not found');
     }
 
-    // Collect all issues from selected analyses
-    const allIssues: Array<{
-      affectedFileAndSegment: string;
+    // Data structures for Sheet 1: Issues per file
+    // Map: fileName -> { aiQaIssues: [], ruleBasedIssues: [] }
+    const issuesPerFile = new Map<
+      string,
+      {
+        aiQaIssues: Array<{
+          segmentOrder: number;
+          sourceText: string;
+          targetText: string;
+          qaIssues: string;
+          suggestedFix: string;
+          comments: string;
+        }>;
+        ruleBasedIssues: Array<{
+          segmentOrder: number;
+          sourceText: string;
+          targetText: string;
+          category: string;
+          description: string;
+          comments: string;
+        }>;
+      }
+    >();
+
+    // Data structures for Sheet 2: Cross file consistency issues
+    const crossFileIssues: Array<{
+      affectedFilesAndSegments: string;
       type: string;
       sourceText: string;
       targetText: string;
       issueDescription: string;
-      comments: string;
     }> = [];
 
-    // Track unique files and glossaries
+    // Track unique files and glossaries for Sheet 1
     const filesSet = new Set<string>();
     const glossariesSet = new Set<string>();
+
+    // Track unique files and glossaries for Sheet 2 (consistency checks only)
+    const consistencyFilesSet = new Set<string>();
+    const consistencyGlossariesSet = new Set<string>();
+
+    // Helper to get or create file entry
+    const getFileEntry = (fileName: string) => {
+      if (!issuesPerFile.has(fileName)) {
+        issuesPerFile.set(fileName, { aiQaIssues: [], ruleBasedIssues: [] });
+      }
+      return issuesPerFile.get(fileName)!;
+    };
+
+    // Category labels for rule-based checks
+    const categoryLabels: Record<string, string> = {
+      TAGS: 'Tags Check',
+      DATES_NUMBERS: 'Dates & Numbers Check',
+      PUNCTUATION: 'Punctuation Check',
+      SPELLING: 'Spelling Check',
+      CONSISTENCY: 'Consistency Check',
+      FORMATTING: 'Formatting Check',
+      TERMINOLOGY: 'Terminology Check',
+      TRANSLATION_MEMORY: 'Translation Memory Check',
+      OTHER: 'Other Check',
+    };
 
     // Process selected QA analyses
     if (qaAnalysisIds.length > 0) {
@@ -2265,6 +2313,8 @@ export class QAAnalysisService {
       });
 
       for (const qaAnalysis of qaAnalyses) {
+        const fileName = qaAnalysis.sourceFile?.fileName || 'Unknown';
+
         // Add file to set
         if (qaAnalysis.sourceFile) {
           filesSet.add(qaAnalysis.sourceFile.fileName);
@@ -2284,9 +2334,10 @@ export class QAAnalysisService {
           orderBy: { segmentOrder: 'asc' },
         });
 
-        // Add AI issues to the list
+        // Add AI issues to file entry
         for (const issue of aiIssues) {
-          let issueDescription = '';
+          let qaIssuesText = '';
+          let suggestedFix = '';
 
           const claudeResult = issue.claudeResult as any;
           const geminiResult = issue.geminiResult as any;
@@ -2302,7 +2353,6 @@ export class QAAnalysisService {
             const geminiIssues =
               geminiResult?.details || geminiResult?.reasons || '';
 
-            // Combine issues without model name prefixes
             const issuesParts: string[] = [];
             if (claudeIssues && claudeResult?.result === 'NO') {
               issuesParts.push(claudeIssues);
@@ -2311,24 +2361,36 @@ export class QAAnalysisService {
               issuesParts.push(geminiIssues);
             }
 
-            issueDescription =
+            qaIssuesText =
               issuesParts.length > 0
                 ? issuesParts.join(' | ')
                 : issue.reasons || 'Review needed';
+
+            // Get suggested fix from either result
+            suggestedFix =
+              claudeResult?.suggestedFix ||
+              geminiResult?.suggestedFix ||
+              issue.suggestedFix ||
+              '';
           } else if (isClaudeProvider && claudeResult) {
-            issueDescription =
+            qaIssuesText =
               claudeResult?.details ||
               claudeResult?.reasons ||
               issue.reasons ||
               'Issues found';
+            suggestedFix =
+              claudeResult?.suggestedFix || issue.suggestedFix || '';
           } else if (isGeminiProvider && geminiResult) {
-            issueDescription =
+            qaIssuesText =
               geminiResult?.details ||
               geminiResult?.reasons ||
               issue.reasons ||
               'Issues found';
+            suggestedFix =
+              geminiResult?.suggestedFix || issue.suggestedFix || '';
           } else {
-            issueDescription = issue.reasons || 'Issues found';
+            qaIssuesText = issue.reasons || 'Issues found';
+            suggestedFix = issue.suggestedFix || '';
           }
 
           // Extract comments from JSON field
@@ -2343,12 +2405,13 @@ export class QAAnalysisService {
               .join(' | ');
           }
 
-          allIssues.push({
-            affectedFileAndSegment: `${qaAnalysis.sourceFile?.fileName || 'Unknown'} - Segment ${issue.segmentOrder}`,
-            type: 'AI QA Issue',
+          const fileEntry = getFileEntry(fileName);
+          fileEntry.aiQaIssues.push({
+            segmentOrder: issue.segmentOrder,
             sourceText: issue.sourceText,
             targetText: issue.targetText,
-            issueDescription,
+            qaIssues: qaIssuesText,
+            suggestedFix,
             comments: commentsText,
           });
         }
@@ -2367,126 +2430,28 @@ export class QAAnalysisService {
           orderBy: { segmentOrder: 'asc' },
         });
 
-        // Add QA checks to the list
+        // Add QA checks to file entry
         for (const check of qaChecks) {
-          const categoryLabels: Record<string, string> = {
-            TAGS: 'Tags Check',
-            DATES_NUMBERS: 'Dates & Numbers Check',
-            PUNCTUATION: 'Punctuation Check',
-            SPELLING: 'Spelling Check',
-            CONSISTENCY: 'Consistency Check',
-            FORMATTING: 'Formatting Check',
-            TERMINOLOGY: 'Terminology Check',
-            TRANSLATION_MEMORY: 'Translation Memory Check',
-            OTHER: 'Other Check',
-          };
-
-          // Extract comments
           const commentsText = check.comments
             .map((c) => c.content)
             .filter(Boolean)
             .join(' | ');
 
-          allIssues.push({
-            affectedFileAndSegment: `${qaAnalysis.sourceFile?.fileName || 'Unknown'} - Segment ${check.segmentOrder}`,
-            type: categoryLabels[check.checkCategory] || check.checkCategory,
+          const fileEntry = getFileEntry(fileName);
+          fileEntry.ruleBasedIssues.push({
+            segmentOrder: check.segmentOrder,
             sourceText: check.sourceText,
             targetText: check.targetText,
-            issueDescription: check.description,
+            category:
+              categoryLabels[check.checkCategory] || check.checkCategory,
+            description: check.description,
             comments: commentsText,
           });
         }
       }
     }
 
-    // Process selected consistency analyses
-    if (consistencyAnalysisIds.length > 0) {
-      const consistencyAnalyses =
-        await this.prisma.crossFileConsistencyAnalysis.findMany({
-          where: {
-            projectId,
-            id: { in: consistencyAnalysisIds },
-          },
-          orderBy: { createdAt: 'asc' },
-        });
-
-      for (const consistencyAnalysis of consistencyAnalyses) {
-        // Get files from selectedFileIds
-        if (
-          consistencyAnalysis.selectedFileIds &&
-          Array.isArray(consistencyAnalysis.selectedFileIds)
-        ) {
-          const selectedFiles = await this.prisma.file.findMany({
-            where: {
-              id: { in: consistencyAnalysis.selectedFileIds as string[] },
-            },
-            select: { fileName: true },
-          });
-          selectedFiles.forEach((file) => filesSet.add(file.fileName));
-        }
-
-        // Get term list file
-        if (consistencyAnalysis.termListFileId) {
-          const termListFile = await this.prisma.file.findUnique({
-            where: { id: consistencyAnalysis.termListFileId },
-            select: { fileName: true },
-          });
-          if (termListFile) {
-            glossariesSet.add(termListFile.fileName);
-          }
-        }
-
-        // Get unconfirmed consistency checks
-        const consistencyChecks =
-          await this.prisma.crossFileConsistencyCheck.findMany({
-            where: {
-              consistencyAnalysisId: consistencyAnalysis.id,
-              isConfirmed: false,
-            },
-            orderBy: { createdAt: 'asc' },
-          });
-
-        // Add consistency checks to the list
-        for (const check of consistencyChecks) {
-          const checkTypeLabels: Record<string, string> = {
-            cross_file_target_inconsistency: 'Cross-File Target Inconsistency',
-            terms_list_violation: 'Terms List Violation',
-            cross_file_source_inconsistency: 'Cross-File Source Inconsistency',
-          };
-
-          // Handle affected files (can be multiple)
-          const affectedFiles = Array.isArray(check.affectedFiles)
-            ? check.affectedFiles
-            : [];
-
-          if (affectedFiles.length === 0) {
-            // No specific files, add single row
-            allIssues.push({
-              affectedFileAndSegment: 'Multiple files',
-              type: checkTypeLabels[check.checkType] || 'Consistency Check',
-              sourceText: check.sourceText,
-              targetText: check.targetText || '',
-              issueDescription: check.description,
-              comments: '',
-            });
-          } else {
-            // Create one row per affected file
-            for (const file of affectedFiles as any[]) {
-              allIssues.push({
-                affectedFileAndSegment: `${file.fileName || 'Unknown'} - Segment ${file.segmentOrder || ''}`,
-                type: checkTypeLabels[check.checkType] || 'Consistency Check',
-                sourceText: check.sourceText,
-                targetText: check.targetText || '',
-                issueDescription: check.description,
-                comments: '',
-              });
-            }
-          }
-        }
-      }
-    }
-
-    // Process selected file-based check runs
+    // Process selected file-based check runs (goes into Sheet 1)
     if (fileBasedCheckRunIds.length > 0) {
       const fileBasedCheckRuns =
         await this.prisma.file_based_check_runs.findMany({
@@ -2542,114 +2507,339 @@ export class QAAnalysisService {
           },
         );
 
-        // Add file-based checks to the list
-        const fileBasedCategoryLabels: Record<string, string> = {
-          TAGS: 'Tags Check',
-          DATES_NUMBERS: 'Dates & Numbers Check',
-          PUNCTUATION: 'Punctuation Check',
-          SPELLING: 'Spelling Check',
-          CONSISTENCY: 'Consistency Check',
-          FORMATTING: 'Formatting Check',
-          TERMINOLOGY: 'Terminology Check',
-          TRANSLATION_MEMORY: 'Translation Memory Check',
-          OTHER: 'Other Check',
-        };
-
+        // Add file-based checks to file entries
         for (const check of fileBasedChecks) {
-          // Extract comments from file-based check comments
+          const fileName = check.files?.fileName || 'Unknown';
           const commentsText = check.file_based_check_comments
             .map((c) => c.content)
             .filter(Boolean)
             .join(' | ');
 
-          allIssues.push({
-            affectedFileAndSegment: `${check.files?.fileName || 'Unknown'} - Segment ${check.segment_order}`,
-            type:
-              fileBasedCategoryLabels[check.check_category] ||
-              check.check_category,
+          const fileEntry = getFileEntry(fileName);
+          fileEntry.ruleBasedIssues.push({
+            segmentOrder: check.segment_order,
             sourceText: check.source_text,
             targetText: check.target_text,
-            issueDescription: check.description,
+            category:
+              categoryLabels[check.check_category] || check.check_category,
+            description: check.description,
             comments: commentsText,
           });
         }
       }
     }
 
-    // Generate Excel file using ExcelJS for proper styling support
+    // Process selected consistency analyses (goes into Sheet 2)
+    if (consistencyAnalysisIds.length > 0) {
+      const consistencyAnalyses =
+        await this.prisma.crossFileConsistencyAnalysis.findMany({
+          where: {
+            projectId,
+            id: { in: consistencyAnalysisIds },
+          },
+          orderBy: { createdAt: 'asc' },
+        });
+
+      for (const consistencyAnalysis of consistencyAnalyses) {
+        // Get files from selectedFileIds
+        if (
+          consistencyAnalysis.selectedFileIds &&
+          Array.isArray(consistencyAnalysis.selectedFileIds)
+        ) {
+          const selectedFiles = await this.prisma.file.findMany({
+            where: {
+              id: { in: consistencyAnalysis.selectedFileIds as string[] },
+            },
+            select: { fileName: true },
+          });
+          selectedFiles.forEach((file) =>
+            consistencyFilesSet.add(file.fileName),
+          );
+        }
+
+        // Get term list file
+        if (consistencyAnalysis.termListFileId) {
+          const termListFile = await this.prisma.file.findUnique({
+            where: { id: consistencyAnalysis.termListFileId },
+            select: { fileName: true },
+          });
+          if (termListFile) {
+            consistencyGlossariesSet.add(termListFile.fileName);
+          }
+        }
+
+        // Get unconfirmed consistency checks
+        const consistencyChecks =
+          await this.prisma.crossFileConsistencyCheck.findMany({
+            where: {
+              consistencyAnalysisId: consistencyAnalysis.id,
+              isConfirmed: false,
+            },
+            orderBy: { createdAt: 'asc' },
+          });
+
+        // Add consistency checks to the list
+        const checkTypeLabels: Record<string, string> = {
+          cross_file_target_inconsistency: 'Cross-File Target Inconsistency',
+          terms_list_violation: 'Terms List Violation',
+          cross_file_source_inconsistency: 'Cross-File Source Inconsistency',
+        };
+
+        for (const check of consistencyChecks) {
+          // Handle affected files (can be multiple)
+          const affectedFiles = Array.isArray(check.affectedFiles)
+            ? check.affectedFiles
+            : [];
+
+          // Build affected files and segments string
+          let affectedFilesAndSegments = '';
+          if (affectedFiles.length === 0) {
+            affectedFilesAndSegments = 'Multiple files';
+          } else {
+            affectedFilesAndSegments = (affectedFiles as any[])
+              .map(
+                (file) =>
+                  `${file.fileName || 'Unknown'} - Segment ${file.segmentOrder || ''}`,
+              )
+              .join('\n');
+          }
+
+          crossFileIssues.push({
+            affectedFilesAndSegments,
+            type: checkTypeLabels[check.checkType] || 'Consistency Check',
+            sourceText: check.sourceText,
+            targetText: check.targetText || '',
+            issueDescription: check.description,
+          });
+        }
+      }
+    }
+
+    // Generate Excel file using ExcelJS
     const workbook = new ExcelJS.Workbook();
-    const worksheet = workbook.addWorksheet('QA Report');
 
-    // Set column widths
-    worksheet.columns = [
-      { width: 40 }, // Affected files and segments
-      { width: 25 }, // Type
-      { width: 35 }, // Source Text
-      { width: 35 }, // Target Text
-      { width: 60 }, // Issue Description
-      { width: 40 }, // Comments
-    ];
-
-    // Row 1: Title
-    const languagePair = `${project.sourceLanguage}`;
-    worksheet.addRow([`QA report for ${project.title} (${languagePair})`]);
-    worksheet.mergeCells('A1:F1');
-
-    // Row 2: Generated date
+    // Helper for date formatting
     const generatedDate = new Date().toLocaleDateString('en-US', {
       day: 'numeric',
       month: 'long',
       year: 'numeric',
     });
-    worksheet.addRow([`Generated on ${generatedDate}`]);
-    worksheet.mergeCells('A2:F2');
 
-    // Row 3: Generated by
-    worksheet.addRow(['Generated by Cavya.ai']);
-    worksheet.mergeCells('A3:F3');
+    const languagePair = project.sourceLanguage || '';
 
-    // Row 4: Empty
-    worksheet.addRow([]);
+    // ========== SHEET 1: Issues per file ==========
+    const sheet1 = workbook.addWorksheet('Issues per file');
 
-    // Row 5: Files (with bold label)
+    // Set column widths for Sheet 1
+    sheet1.columns = [
+      { width: 15 }, // Segment no.
+      { width: 40 }, // Source
+      { width: 40 }, // Translation
+      { width: 40 }, // QA Issues / Category
+      { width: 40 }, // Suggested Fix / Description
+      { width: 35 }, // Segment Comments
+    ];
+
+    // Header section
+    sheet1.addRow([`QA report for ${project.title} (${languagePair})`]);
+    sheet1.mergeCells(`A1:F1`);
+
+    sheet1.addRow([`Generated on ${generatedDate}`]);
+    sheet1.mergeCells(`A2:F2`);
+
+    sheet1.addRow([]); // Empty row
+
+    sheet1.addRow(['Generated by Cavya.ai']);
+    sheet1.mergeCells(`A4:F4`);
+
+    sheet1.addRow([]); // Empty row
+
+    // Files row
     const filesList = Array.from(filesSet).join(', ') || 'No files';
-    const filesRow = worksheet.addRow(['Files:', filesList]);
-    worksheet.mergeCells('B5:F5');
-    filesRow.getCell(1).font = { bold: true };
+    const filesRow1 = sheet1.addRow(['Files:', filesList]);
+    sheet1.mergeCells(`B6:F6`);
+    filesRow1.getCell(1).font = { bold: true };
 
-    // Row 6: Glossaries (with bold label)
+    // Glossaries row
     const glossariesList =
       Array.from(glossariesSet).join(', ') || 'No glossaries';
-    const glossariesRow = worksheet.addRow(['Glossaries:', glossariesList]);
-    worksheet.mergeCells('B6:F6');
-    glossariesRow.getCell(1).font = { bold: true };
+    const glossariesRow1 = sheet1.addRow(['Glossaries:', glossariesList]);
+    sheet1.mergeCells(`B7:F7`);
+    glossariesRow1.getCell(1).font = { bold: true };
 
-    // Row 7: Empty
-    worksheet.addRow([]);
+    sheet1.addRow([]); // Empty row
 
-    // Row 8: Column headers (bold)
-    const headerRow = worksheet.addRow([
+    // Add issues grouped by file
+    const fileNames = Array.from(issuesPerFile.keys()).sort();
+
+    for (const fileName of fileNames) {
+      const fileData = issuesPerFile.get(fileName)!;
+
+      // Skip files with no issues
+      if (
+        fileData.aiQaIssues.length === 0 &&
+        fileData.ruleBasedIssues.length === 0
+      ) {
+        continue;
+      }
+
+      sheet1.addRow([]); // Empty row before file name
+
+      // File name header (bold)
+      const fileNameRow = sheet1.addRow([fileName]);
+      fileNameRow.getCell(1).font = { bold: true };
+
+      sheet1.addRow([]); // Empty row
+
+      // AI QA Section (if there are AI QA issues)
+      if (fileData.aiQaIssues.length > 0) {
+        const aiQaLabelRow = sheet1.addRow(['AI QA:']);
+        aiQaLabelRow.getCell(1).font = { bold: true };
+
+        // AI QA Headers
+        const aiQaHeaderRow = sheet1.addRow([
+          'Segment no.',
+          'Source',
+          'Translation',
+          'QA Issues',
+          'Suggested Fix',
+          'Segment Comments',
+        ]);
+        aiQaHeaderRow.eachCell((cell) => {
+          cell.font = { bold: true };
+        });
+
+        // AI QA Data rows
+        for (const issue of fileData.aiQaIssues) {
+          const row = sheet1.addRow([
+            issue.segmentOrder,
+            issue.sourceText,
+            issue.targetText,
+            issue.qaIssues,
+            issue.suggestedFix,
+            issue.comments,
+          ]);
+          // Set wrap text for content columns
+          row.eachCell((cell, colNumber) => {
+            if (colNumber >= 2) {
+              cell.alignment = { wrapText: true, vertical: 'top' };
+            }
+          });
+        }
+
+        sheet1.addRow([]); // Empty row after AI QA section
+      }
+
+      // Rule Based QA Section (if there are rule-based issues)
+      if (fileData.ruleBasedIssues.length > 0) {
+        const ruleBasedLabelRow = sheet1.addRow(['Rule Based QA:']);
+        ruleBasedLabelRow.getCell(1).font = { bold: true };
+
+        // Rule Based Headers
+        const ruleBasedHeaderRow = sheet1.addRow([
+          'Segment no.',
+          'Source',
+          'Translation',
+          'Category',
+          'Description',
+          'Segment Comments',
+        ]);
+        ruleBasedHeaderRow.eachCell((cell) => {
+          cell.font = { bold: true };
+        });
+
+        // Rule Based Data rows
+        for (const issue of fileData.ruleBasedIssues) {
+          const row = sheet1.addRow([
+            issue.segmentOrder,
+            issue.sourceText,
+            issue.targetText,
+            issue.category,
+            issue.description,
+            issue.comments,
+          ]);
+          // Set wrap text for content columns
+          row.eachCell((cell, colNumber) => {
+            if (colNumber >= 2) {
+              cell.alignment = { wrapText: true, vertical: 'top' };
+            }
+          });
+        }
+
+        sheet1.addRow([]); // Empty row after Rule Based section
+      }
+    }
+
+    // ========== SHEET 2: Cross file consistency issues ==========
+    const sheet2 = workbook.addWorksheet('Cross file consistency issues');
+
+    // Set column widths for Sheet 2
+    sheet2.columns = [
+      { width: 40 }, // Affected files and segments
+      { width: 30 }, // Type
+      { width: 40 }, // Source Text
+      { width: 40 }, // Target Text
+      { width: 50 }, // Issue Description
+    ];
+
+    // Header section
+    sheet2.addRow([`QA report for ${project.title} (${languagePair})`]);
+    sheet2.mergeCells(`A1:E1`);
+
+    sheet2.addRow([`Generated on ${generatedDate}`]);
+    sheet2.mergeCells(`A2:E2`);
+
+    sheet2.addRow([]); // Empty row
+
+    sheet2.addRow(['Generated by Cavya.ai']);
+    sheet2.mergeCells(`A4:E4`);
+
+    sheet2.addRow([]); // Empty row
+
+    // Files row (files involved in consistency check)
+    const consistencyFilesList =
+      Array.from(consistencyFilesSet).join(', ') || 'No files';
+    const filesRow2 = sheet2.addRow(['Files:', consistencyFilesList]);
+    sheet2.mergeCells(`B6:E6`);
+    filesRow2.getCell(1).font = { bold: true };
+
+    // Glossaries row
+    const consistencyGlossariesList =
+      Array.from(consistencyGlossariesSet).join(', ') || 'No glossaries';
+    const glossariesRow2 = sheet2.addRow([
+      'Glossaries:',
+      consistencyGlossariesList,
+    ]);
+    sheet2.mergeCells(`B7:E7`);
+    glossariesRow2.getCell(1).font = { bold: true };
+
+    sheet2.addRow([]); // Empty row
+
+    // Column headers
+    const headerRow2 = sheet2.addRow([
       'Affected files and segments',
       'Type',
       'Source Text',
       'Target Text',
       'Issue Description',
-      'Comments',
     ]);
-    headerRow.eachCell((cell) => {
+    headerRow2.eachCell((cell) => {
       cell.font = { bold: true };
     });
 
-    // Add data rows
-    for (const issue of allIssues) {
-      worksheet.addRow([
-        issue.affectedFileAndSegment,
+    // Data rows
+    for (const issue of crossFileIssues) {
+      const row = sheet2.addRow([
+        issue.affectedFilesAndSegments,
         issue.type,
         issue.sourceText,
         issue.targetText,
         issue.issueDescription,
-        issue.comments,
       ]);
+      // Set wrap text for all content columns
+      row.eachCell((cell) => {
+        cell.alignment = { wrapText: true, vertical: 'top' };
+      });
     }
 
     // Generate Excel buffer
