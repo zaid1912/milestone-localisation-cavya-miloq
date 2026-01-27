@@ -264,24 +264,24 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
   }, [isDialogOpen]);
 
   // Hide Cavya sidebar when viewing Miloq (embedded app has its own navigation)
-  const isMiloqRoute = pathname.startsWith("/miloq");
+  const isMiloqRoute = pathname.startsWith("/qa");
 
-  // Miloq-specific navigation items (shown when on /miloq route)
+  // Miloq-specific navigation items (shown when on /qa route)
   const miloqNavItems = [
     { title: "Back to Home", href: "/welcome", icon: Home, isProminent: true },
-    { title: "Projects", href: "/miloq/projects", icon: FileText },
-    { title: "New Project", href: "/miloq/new-project", icon: FileText },
+    { title: "Projects", href: "/qa/projects", icon: FileText },
+    { title: "New Project", href: "/qa/new-project", icon: FileText },
   ];
 
-  // Miloq admin items (shown when on /miloq route and user is admin)
+  // Miloq admin items (shown when on /qa route and user is admin)
   const miloqAdminItems = [
-    { title: "Usage", href: "/miloq/admin/usage", icon: ChartColumn },
-    { title: "Settings", href: "/miloq/settings", icon: Table2 },
+    { title: "Usage", href: "/qa/admin/usage", icon: ChartColumn },
+    { title: "Settings", href: "/qa/settings", icon: Table2 },
   ];
 
   // Main Cavya navigation items
   const navItems = [
-    { title: "CavyaQA", href: "/miloq", icon: Languages, badge: "beta" },
+    { title: "CavyaQA", href: "/qa", icon: Languages, badge: "beta" },
     { title: "Style Guide Generator", href: "/style-guide", icon: FileText },
     { title: "Glossary Generator", href: "/glossary", icon: Book },
     { title: "Smart Document Analyser", href: "/analyser", icon: FileSearch },

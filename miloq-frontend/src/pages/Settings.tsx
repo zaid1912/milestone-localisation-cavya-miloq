@@ -72,8 +72,10 @@ export default function Settings() {
       const modeLabels: Record<string, string> = {
         dual: "Dual AI Mode",
         "claude-sonnet": "Claude Sonnet 4",
+        "claude-sonnet-4.5": "Claude Sonnet 4.5",
         "claude-haiku": "Claude 4.5 Haiku",
         "gemini-flash": "Gemini 2.5 Flash",
+        "gemini-3-flash-preview": "Gemini Flash 3",
         "gemini-lite": "Gemini 2.5 Flash Lite",
       };
 
@@ -309,6 +311,32 @@ export default function Settings() {
                       </div>
                     </div>
 
+                    {/* Claude Sonnet 4.5 */}
+                    <div className="flex items-start space-x-3 p-3 sm:p-4 border rounded-lg">
+                      <RadioGroupItem
+                        value="claude-sonnet-4.5"
+                        id="claude-sonnet-4.5"
+                        className="mt-1"
+                      />
+                      <div className="space-y-1 min-w-0 flex-1">
+                        <Label
+                          htmlFor="claude-sonnet-4.5"
+                          className="font-medium cursor-pointer text-sm sm:text-base"
+                        >
+                          Claude Sonnet 4.5
+                        </Label>
+                        <p className="text-xs sm:text-sm text-muted-foreground">
+                          Latest model with enhanced reasoning and translation
+                          analysis capabilities
+                        </p>
+                        {appSettings?.aiMode === "claude-sonnet-4.5" && (
+                          <Badge variant="success" className="mt-1 text-xs">
+                            Currently Active
+                          </Badge>
+                        )}
+                      </div>
+                    </div>
+
                     {/* Claude 4.5 Haiku */}
                     <div className="flex items-start space-x-3 p-3 sm:p-4 border rounded-lg">
                       <RadioGroupItem
@@ -352,6 +380,32 @@ export default function Settings() {
                           Fast multi-modal processing with strong performance
                         </p>
                         {appSettings?.aiMode === "gemini-flash" && (
+                          <Badge variant="success" className="mt-1 text-xs">
+                            Currently Active
+                          </Badge>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Gemini Flash 3 */}
+                    <div className="flex items-start space-x-3 p-3 sm:p-4 border rounded-lg">
+                      <RadioGroupItem
+                        value="gemini-3-flash-preview"
+                        id="gemini-3-flash-preview"
+                        className="mt-1"
+                      />
+                      <div className="space-y-1 min-w-0 flex-1">
+                        <Label
+                          htmlFor="gemini-3-flash-preview"
+                          className="font-medium cursor-pointer text-sm sm:text-base"
+                        >
+                          Gemini Flash 3
+                        </Label>
+                        <p className="text-xs sm:text-sm text-muted-foreground">
+                          Latest Gemini model with enhanced capabilities and
+                          performance
+                        </p>
+                        {appSettings?.aiMode === "gemini-3-flash-preview" && (
                           <Badge variant="success" className="mt-1 text-xs">
                             Currently Active
                           </Badge>
@@ -417,6 +471,17 @@ export default function Settings() {
                   </Alert>
                 )}
 
+                {appSettings?.aiMode === "claude-sonnet-4.5" && (
+                  <Alert className="border-blue-500 bg-blue-50">
+                    <Sparkles className="h-4 w-4" />
+                    <AlertTitle>Claude Sonnet 4.5 Active</AlertTitle>
+                    <AlertDescription>
+                      Using Claude Sonnet 4.5 with enhanced reasoning and
+                      translation analysis capabilities for superior quality.
+                    </AlertDescription>
+                  </Alert>
+                )}
+
                 {appSettings?.aiMode === "claude-haiku" && (
                   <Alert className="border-blue-500 bg-blue-50">
                     <Sparkles className="h-4 w-4" />
@@ -435,6 +500,17 @@ export default function Settings() {
                     <AlertDescription>
                       Using Gemini 2.5 Flash for fast multi-modal processing
                       with strong performance.
+                    </AlertDescription>
+                  </Alert>
+                )}
+
+                {appSettings?.aiMode === "gemini-3-flash-preview" && (
+                  <Alert className="border-green-500 bg-green-50">
+                    <Sparkles className="h-4 w-4" />
+                    <AlertTitle>Gemini Flash 3 Active</AlertTitle>
+                    <AlertDescription>
+                      Using Gemini Flash 3 with the latest enhancements for
+                      superior multi-modal processing and performance.
                     </AlertDescription>
                   </Alert>
                 )}
@@ -572,7 +648,7 @@ export default function Settings() {
         </TabsContent>
 
         <TabsContent value="clients" className="pb-6">
-          <Card className="bg-transparent">
+          <Card>
             <CardHeader>
               <CardTitle className="text-lg sm:text-xl">
                 Client Management

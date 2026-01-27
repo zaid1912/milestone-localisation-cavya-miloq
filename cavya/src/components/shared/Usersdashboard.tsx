@@ -22,7 +22,7 @@ export default function UsersDashboard({ adminView = true }) {
 
   const handleTabChange = (value: string) => {
     if (value === "cavyaqa") {
-      router.push("/miloq");
+      router.push("/qa");
       return;
     }
     setActiveTab(value);
