@@ -123,6 +123,11 @@ export class FileBasedChecksController {
     description: 'Filter by check category',
   })
   @ApiQuery({
+    name: 'checkType',
+    required: false,
+    description: 'Filter by specific check type (e.g., source_equals_target)',
+  })
+  @ApiQuery({
     name: 'severity',
     required: false,
     enum: ['error', 'warning', 'info'],
@@ -146,12 +151,14 @@ export class FileBasedChecksController {
   async getChecksByRunId(
     @Param('checkRunId') checkRunId: string,
     @Query('category') category?: string,
+    @Query('checkType') checkType?: string,
     @Query('severity') severity?: string,
     @Query('status') status?: string,
     @Query('fileId') fileId?: string,
   ) {
     return this.fileBasedChecksService.getChecksByRunId(checkRunId, {
       category,
+      checkType,
       severity,
       status,
       fileId,

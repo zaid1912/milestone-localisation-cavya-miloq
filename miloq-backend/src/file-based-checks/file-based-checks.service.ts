@@ -125,13 +125,32 @@ export class FileBasedChecksService {
             const xlsxValidation =
               this.fileValidationService.validateXLSXContent(termListBuffer);
 
-            if (xlsxValidation.isValid && xlsxValidation.csvContent) {
-              termList = this.fileValidationService.parseTermListToJSON(
-                xlsxValidation.csvContent,
-              );
-              console.log(
-                `[FileBasedChecks] Loaded ${termList.length} terms from term list`,
-              );
+            if (xlsxValidation.isValid) {
+              // Prefer JSON data for better UTF-8 support (non-ASCII characters like Hindi)
+              if (xlsxValidation.jsonData) {
+                termList = this.fileValidationService.parseTermListFromJSON(
+                  xlsxValidation.jsonData,
+                );
+                console.log(
+                  `[FileBasedChecks] Loaded ${termList.length} terms from term list (JSON method)`,
+                );
+              } else if (xlsxValidation.csvContent) {
+                // Fallback to CSV parsing
+                termList = this.fileValidationService.parseTermListToJSON(
+                  xlsxValidation.csvContent,
+                );
+                console.log(
+                  `[FileBasedChecks] Loaded ${termList.length} terms from term list (CSV fallback)`,
+                );
+              }
+
+              // Debug: Log first few terms to verify encoding
+              if (termList && termList.length > 0) {
+                console.log(
+                  `[FileBasedChecks] Sample terms:`,
+                  termList.slice(0, 3).map((t) => `${t.source} -> ${t.target}`),
+                );
+              }
             }
           } catch (error) {
             console.error('[FileBasedChecks] Error loading term list:', error);
@@ -360,7 +379,24 @@ export class FileBasedChecksService {
       where: { project_id: projectId },
       orderBy: { created_at: 'desc' },
     });
-    return runs.map((run) => this.transformCheckRun(run));
+
+    // Get unconfirmed counts for each run
+    const runsWithUnconfirmedCount = await Promise.all(
+      runs.map(async (run) => {
+        const unconfirmedCount = await this.prisma.file_based_qa_checks.count({
+          where: {
+            check_run_id: run.id,
+            is_confirmed: false,
+          },
+        });
+        return {
+          ...this.transformCheckRun(run),
+          unconfirmedCount,
+        };
+      }),
+    );
+
+    return runsWithUnconfirmedCount;
   }
 
   /**
@@ -385,6 +421,7 @@ export class FileBasedChecksService {
     checkRunId: string,
     filters?: {
       category?: string;
+      checkType?: string;
       severity?: string;
       status?: string;
       fileId?: string;
@@ -394,6 +431,9 @@ export class FileBasedChecksService {
 
     if (filters?.category) {
       where.check_category = filters.category;
+    }
+    if (filters?.checkType) {
+      where.check_type = filters.checkType;
     }
     if (filters?.severity) {
       where.severity = filters.severity;

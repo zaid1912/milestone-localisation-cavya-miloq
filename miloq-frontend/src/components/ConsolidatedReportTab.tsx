@@ -432,12 +432,14 @@ export const ConsolidatedReportTab: React.FC<ConsolidatedReportTabProps> = ({
                             <Calendar className="h-3 w-3" />
                             {new Date(run.createdAt).toLocaleDateString()}
                           </span>
-                          {run.totalChecksFound > 0 && (
+                          {(run.unconfirmedCount ?? run.totalChecksFound) >
+                            0 && (
                             <Badge
                               variant="outline"
                               className="text-xs px-1.5 py-0"
                             >
-                              {run.totalChecksFound} checks
+                              {run.unconfirmedCount ?? run.totalChecksFound}{" "}
+                              unconfirmed
                             </Badge>
                           )}
                         </div>

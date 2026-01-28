@@ -126,18 +126,20 @@ export class FileValidationService {
   }
 
   /**
-   * Validates XLSX/XLS term list content by converting to CSV format first
+   * Validates XLSX/XLS term list content and extracts data as JSON
+   * Uses sheet_to_json to preserve UTF-8 encoding for non-ASCII characters
    */
   validateXLSXContent(buffer: Buffer): {
     isValid: boolean;
     errors: string[];
     csvContent?: string;
+    jsonData?: any[][];
   } {
     const errors: string[] = [];
 
     try {
-      // Parse the XLSX file
-      const workbook = XLSX.read(buffer, { type: 'buffer' });
+      // Parse the XLSX file with explicit UTF-8 handling
+      const workbook = XLSX.read(buffer, { type: 'buffer', codepage: 65001 });
 
       // Check if workbook has sheets
       if (!workbook.SheetNames || workbook.SheetNames.length === 0) {
@@ -149,28 +151,31 @@ export class FileValidationService {
       const worksheetName = workbook.SheetNames[0];
       const worksheet = workbook.Sheets[worksheetName];
 
-      // Convert to CSV
-      const csvContent = XLSX.utils.sheet_to_csv(worksheet);
+      // Use sheet_to_json with header:1 to get raw array data (preserves UTF-8)
+      const jsonData = XLSX.utils.sheet_to_json<any[]>(worksheet, {
+        header: 1,
+        defval: '',
+        raw: false, // Convert all values to strings
+      });
 
-      if (!csvContent || csvContent.trim().length === 0) {
+      if (!jsonData || jsonData.length === 0) {
         errors.push('XLSX worksheet is empty');
         return { isValid: false, errors };
       }
 
-      // Validate the resulting CSV content
-      const csvValidation = this.validateCSVContent(csvContent);
-
-      if (!csvValidation.isValid) {
-        errors.push(
-          ...csvValidation.errors.map((err) => `XLSX validation: ${err}`),
-        );
+      if (jsonData.length < 2) {
+        errors.push('XLSX file must have at least 2 rows (header + data)');
         return { isValid: false, errors };
       }
+
+      // Also generate CSV for backward compatibility
+      const csvContent = XLSX.utils.sheet_to_csv(worksheet);
 
       return {
         isValid: true,
         errors: [],
         csvContent,
+        jsonData,
       };
     } catch (error) {
       errors.push(`XLSX parsing error: ${error.message}`);
@@ -338,7 +343,71 @@ export class FileValidationService {
   }
 
   /**
-   * Parses term list content into JSON format
+   * Parses term list from JSON array data (from sheet_to_json)
+   * This method preserves UTF-8 encoding for non-ASCII characters like Hindi
+   */
+  parseTermListFromJSON(
+    jsonData: any[][],
+  ): Array<{ source: string; target: string }> {
+    if (!jsonData || jsonData.length < 2) {
+      return [];
+    }
+
+    const headers = (jsonData[0] || []).map((h: any) =>
+      String(h || '').trim().toLowerCase(),
+    );
+    const glossaryPairs: Array<{ source: string; target: string }> = [];
+
+    // Find source and target column indices
+    let sourceIndex = -1;
+    let targetIndex = -1;
+
+    // Look for common patterns
+    headers.forEach((header, index) => {
+      if (
+        header.includes('source') ||
+        header.includes('original') ||
+        header.includes('from') ||
+        header.includes('english')
+      ) {
+        sourceIndex = index;
+      }
+      if (
+        header.includes('target') ||
+        header.includes('translation') ||
+        header.includes('to') ||
+        header.includes('hindi') ||
+        header.includes('translated')
+      ) {
+        targetIndex = index;
+      }
+    });
+
+    // If no specific columns found, assume first two columns
+    if (sourceIndex === -1 && targetIndex === -1 && headers.length >= 2) {
+      sourceIndex = 0;
+      targetIndex = 1;
+    }
+
+    // Parse data rows (skip header at index 0)
+    for (let i = 1; i < jsonData.length; i++) {
+      const row = jsonData[i] || [];
+      const source = String(row[sourceIndex] || '').trim();
+      const target = String(row[targetIndex] || '').trim();
+
+      if (source && target) {
+        glossaryPairs.push({
+          source: source.replace(/^["']|["']$/g, ''), // Remove surrounding quotes
+          target: target.replace(/^["']|["']$/g, ''), // Remove surrounding quotes
+        });
+      }
+    }
+
+    return glossaryPairs;
+  }
+
+  /**
+   * Parses term list content into JSON format (CSV fallback)
    */
   parseTermListToJSON(
     csvContent: string,
@@ -363,14 +432,17 @@ export class FileValidationService {
       if (
         header.includes('source') ||
         header.includes('original') ||
-        header.includes('from')
+        header.includes('from') ||
+        header.includes('english')
       ) {
         sourceIndex = index;
       }
       if (
         header.includes('target') ||
         header.includes('translation') ||
-        header.includes('to')
+        header.includes('to') ||
+        header.includes('hindi') ||
+        header.includes('translated')
       ) {
         targetIndex = index;
       }

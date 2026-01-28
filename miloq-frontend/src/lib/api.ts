@@ -1159,6 +1159,7 @@ export interface FileBasedCheckRun {
   selectedCheckTypes: string[];
   status: FileBasedCheckRunStatus;
   totalChecksFound: number;
+  unconfirmedCount?: number;
   createdAt: string;
   updatedAt: string;
 }

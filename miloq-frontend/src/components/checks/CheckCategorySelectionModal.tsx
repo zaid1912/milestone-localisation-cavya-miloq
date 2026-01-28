@@ -37,10 +37,10 @@ export function CheckCategorySelectionModal({
 
   // State for selected check types
   const [selectedCheckTypes, setSelectedCheckTypes] = useState<Set<string>>(
-    new Set()
+    new Set(),
   );
   const [expandedCategories, setExpandedCategories] = useState<Set<string>>(
-    new Set()
+    new Set(),
   );
 
   // Group checks by category
@@ -90,7 +90,7 @@ export function CheckCategorySelectionModal({
   const handleToggleCategoryChecks = (checks: CheckMetadata[]) => {
     const categoryCheckTypes = checks.map((c) => c.checkType);
     const allSelected = categoryCheckTypes.every((ct) =>
-      selectedCheckTypes.has(ct)
+      selectedCheckTypes.has(ct),
     );
 
     const newSet = new Set(selectedCheckTypes);
@@ -127,9 +127,9 @@ export function CheckCategorySelectionModal({
   const categoryLabels: Record<string, string> = {
     TAGS: "Tags",
     DATES_NUMBERS: "Dates & Numbers",
-    PUNCTUATION: "Punctuation & Formatting",
+    PUNCTUATION: "Punctuation",
     CONSISTENCY: "Consistency",
-    TRANSLATION_MEMORY: "Translation Memory",
+    TRANSLATION_MEMORY: "Translation Consistency",
     FORMATTING: "Formatting",
     OTHER: "Other",
     TERMINOLOGY: "Terminology",
@@ -189,7 +189,7 @@ export function CheckCategorySelectionModal({
                 ([category, checks]) => {
                   const isExpanded = expandedCategories.has(category);
                   const selectedCount = checks.filter((c) =>
-                    selectedCheckTypes.has(c.checkType)
+                    selectedCheckTypes.has(c.checkType),
                   ).length;
                   const allSelected = selectedCount === checks.length;
                   const someSelected =
@@ -242,7 +242,7 @@ export function CheckCategorySelectionModal({
                               <Checkbox
                                 id={check.checkType}
                                 checked={selectedCheckTypes.has(
-                                  check.checkType
+                                  check.checkType,
                                 )}
                                 onCheckedChange={() =>
                                   handleToggleCheck(check.checkType)
@@ -265,7 +265,7 @@ export function CheckCategorySelectionModal({
                       )}
                     </div>
                   );
-                }
+                },
               )}
             </div>
           </div>

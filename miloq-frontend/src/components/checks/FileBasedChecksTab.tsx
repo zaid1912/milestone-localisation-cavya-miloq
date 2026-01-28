@@ -48,12 +48,11 @@ interface FileBasedChecksTabProps {
 const categoryLabels: Record<string, string> = {
   TAGS: "Tags",
   DATES_NUMBERS: "Dates & Numbers",
-  PUNCTUATION: "Punctuation & Formatting",
-  SPELLING: "Spelling",
+  PUNCTUATION: "Punctuation",
   CONSISTENCY: "Consistency",
   FORMATTING: "Formatting",
   TERMINOLOGY: "Terminology",
-  TRANSLATION_MEMORY: "Translation Memory",
+  TRANSLATION_MEMORY: "Translation Consistency",
   OTHER: "Other",
 };
 
@@ -61,80 +60,86 @@ const checkTypeLabels: Record<string, string> = {
   // TAGS category
   tag_count_mismatch: "Tag Count Mismatch",
   tag_type_mismatch: "Tag Type Mismatch",
+  unclosed_tags: "Unclosed Tags",
   tag_order_mismatch: "Tag Order Mismatch",
   // DATES_NUMBERS category
   number_count_mismatch: "Number Count Mismatch",
-  // number_values_inconsistent: "Number Values Inconsistent",
   number_value_mismatch: "Number Values Inconsistent",
   date_count_mismatch: "Date Count Mismatch",
-  alphanumeric_count_mismatch: "Alphanumeric Count Mismatch",
-  alphanumeric_values_inconsistent: "Alphanumeric Values Inconsistent",
-  // PUNCTUATION & FORMATTING category
-  bracket_mismatch: "Bracket Mismatch",
-  different_ending_punctuations: "Different Ending Punctuations",
+  alphanumeric_mismatch: "Alphanumeric Count Mismatch",
+  alphanumeric_value_mismatch: "Alphanumeric Values Inconsistent",
+  // PUNCTUATION category
+  unmatched_brackets_quotes: "Bracket Mismatch",
+  different_ending_punctuation: "Different Ending Punctuation",
+  missing_ending_punctuation: "Missing Ending Punctuation",
   space_before_punctuation: "Space Before Punctuation",
-  trailing_space: "Trailing Space",
-  leading_space: "Leading Space",
   capitalization_mismatch: "Capitalization Mismatch",
   duplicate_punctuation: "Duplicate Punctuation",
-  extra_spaces: "Extra Spaces",
+  // FORMATTING category
+  excessive_line_breaks: "Excessive Line Breaks",
+  tab_character_found: "Tab Character Found",
+  non_breaking_space: "Non-Breaking Space",
+  double_space: "Double Space",
+  leading_space: "Leading Space",
+  trailing_space: "Trailing Space",
+  consecutive_dashes: "Consecutive Dashes",
   // CONSISTENCY category
-  target_inconsistency: "Target Inconsistency",
-  source_inconsistency: "Source Inconsistency",
-  identical_source_target: "Identical Source and Target",
-  inconsistent_translation: "Inconsistent Translation",
-  // EMAIL category
-  email_count_mismatch: "Email Count Mismatch",
+  inconsistency_in_target: "Target Inconsistency",
+  inconsistency_in_source: "Source Inconsistency",
+  source_equals_target: "Identical Source and Target",
+  email_mismatch: "Email Count Mismatch",
   email_value_mismatch: "Email Value Mismatch",
+  // TRANSLATION_MEMORY category
+  translation_memory_inconsistency: "Inconsistent Translation",
   // TERMINOLOGY category
-  term_list_mismatch: "Term List Mismatch",
-  terminology_mismatch: "Term List Mismatch",
-  // URL category
+  terminology_mismatch: "Terminology Missing",
+  // OTHER category
   url_count_mismatch: "URL Count Mismatch",
   url_value_mismatch: "URL Value Mismatch",
-  // PHONE category
-  phone_number_count_mismatch: "Phone Number Count Mismatch",
-  phone_number_value_mismatch: "Phone Number Value Mismatch",
 };
 
-// Map categories to their check types
+// Map categories to their check types (must match backend check-metadata.ts exactly)
 const categoryCheckTypes: Record<string, string[]> = {
-  TAGS: ["tag_count_mismatch", "tag_type_mismatch", "tag_order_mismatch"],
+  TAGS: [
+    "tag_count_mismatch",
+    "tag_type_mismatch",
+    "unclosed_tags",
+    "tag_order_mismatch",
+  ],
   DATES_NUMBERS: [
     "number_count_mismatch",
-    "number_values_inconsistent",
     "number_value_mismatch",
     "date_count_mismatch",
-    "alphanumeric_count_mismatch",
-    "alphanumeric_values_inconsistent",
+    "alphanumeric_mismatch",
+    "alphanumeric_value_mismatch",
   ],
   PUNCTUATION: [
-    "bracket_mismatch",
-    "different_ending_punctuations",
+    "unmatched_brackets_quotes",
+    "different_ending_punctuation",
+    "missing_ending_punctuation",
     "space_before_punctuation",
+    "capitalization_mismatch",
     "duplicate_punctuation",
   ],
   FORMATTING: [
-    "trailing_space",
+    "excessive_line_breaks",
+    "tab_character_found",
+    "non_breaking_space",
+    "double_space",
     "leading_space",
-    "capitalization_mismatch",
-    "extra_spaces",
+    "trailing_space",
+    "consecutive_dashes",
   ],
   CONSISTENCY: [
-    "target_inconsistency",
-    "source_inconsistency",
-    "identical_source_target",
-    "inconsistent_translation",
-  ],
-  TERMINOLOGY: ["term_list_mismatch", "terminology_mismatch"],
-  OTHER: [
-    "email_count_mismatch",
+    "inconsistency_in_target",
+    "inconsistency_in_source",
+    "source_equals_target",
+    "email_mismatch",
     "email_value_mismatch",
-    "url_count_mismatch",
-    "url_value_mismatch",
-    "phone_number_count_mismatch",
-    "phone_number_value_mismatch",
   ],
+  TRANSLATION_MEMORY: ["translation_memory_inconsistency"],
+  TERMINOLOGY: ["terminology_mismatch"],
+  OTHER: ["url_count_mismatch", "url_value_mismatch"],
 };
 
 const statusIcons: Record<FileBasedCheckRun["status"], React.ReactNode> = {

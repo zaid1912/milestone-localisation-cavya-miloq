@@ -38,12 +38,11 @@ interface FileBasedCheckModalProps {
 const categoryLabels: Record<string, string> = {
   TAGS: "Tags",
   DATES_NUMBERS: "Dates & Numbers",
-  PUNCTUATION: "Punctuation & Formatting",
-  SPELLING: "Spelling",
+  PUNCTUATION: "Punctuation",
   CONSISTENCY: "Consistency",
   FORMATTING: "Formatting",
   TERMINOLOGY: "Terminology",
-  TRANSLATION_MEMORY: "Translation Memory",
+  TRANSLATION_MEMORY: "Translation Consistency",
   OTHER: "Other",
 };
 
@@ -128,7 +127,7 @@ export function FileBasedCheckModal({
     setSelectedFileIds((prev) =>
       prev.includes(fileId)
         ? prev.filter((id) => id !== fileId)
-        : [...prev, fileId]
+        : [...prev, fileId],
     );
   };
 
@@ -144,7 +143,7 @@ export function FileBasedCheckModal({
     setSelectedCheckTypes((prev) =>
       prev.includes(checkType)
         ? prev.filter((t) => t !== checkType)
-        : [...prev, checkType]
+        : [...prev, checkType],
     );
   };
 
@@ -155,13 +154,13 @@ export function FileBasedCheckModal({
         .map((c) => c.checkType) || [];
 
     const allSelected = categoryChecks.every((ct) =>
-      selectedCheckTypes.includes(ct)
+      selectedCheckTypes.includes(ct),
     );
 
     if (allSelected) {
       // Deselect all checks in this category
       setSelectedCheckTypes((prev) =>
-        prev.filter((ct) => !categoryChecks.includes(ct))
+        prev.filter((ct) => !categoryChecks.includes(ct)),
       );
     } else {
       // Select all checks in this category
@@ -177,7 +176,7 @@ export function FileBasedCheckModal({
       setSelectedCheckTypes([]);
     } else {
       setSelectedCheckTypes(
-        checkMetadata?.checks.map((c) => c.checkType) || []
+        checkMetadata?.checks.map((c) => c.checkType) || [],
       );
     }
   };
@@ -196,7 +195,7 @@ export function FileBasedCheckModal({
         .filter((c) => c.category === category)
         .map((c) => c.checkType) || [];
     const selectedInCategory = categoryChecks.filter((ct) =>
-      selectedCheckTypes.includes(ct)
+      selectedCheckTypes.includes(ct),
     );
     return (
       selectedInCategory.length > 0 &&
@@ -208,11 +207,11 @@ export function FileBasedCheckModal({
   const checksByCategory = checkMetadata?.categories.reduce(
     (acc, category) => {
       acc[category] = checkMetadata.checks.filter(
-        (c) => c.category === category
+        (c) => c.category === category,
       );
       return acc;
     },
-    {} as Record<string, typeof checkMetadata.checks>
+    {} as Record<string, typeof checkMetadata.checks>,
   );
 
   return (
@@ -388,7 +387,7 @@ export function FileBasedCheckModal({
                                   <Checkbox
                                     id={`check-${check.checkType}`}
                                     checked={selectedCheckTypes.includes(
-                                      check.checkType
+                                      check.checkType,
                                     )}
                                     onCheckedChange={() =>
                                       handleCheckTypeToggle(check.checkType)

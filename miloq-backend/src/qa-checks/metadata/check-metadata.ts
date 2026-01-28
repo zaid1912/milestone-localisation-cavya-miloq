@@ -321,24 +321,6 @@ export const CHECK_METADATA: CheckMetadata[] = [
     severity: 'warning',
     defaultEnabled: true,
   },
-  {
-    checkType: 'phone_count_mismatch',
-    category: 'OTHER',
-    displayName: 'Phone Count Mismatch',
-    description: 'Number of phone numbers differs between source and target',
-    tags: [CheckTag.RECOMMENDED, CheckTag.TECHNICAL],
-    severity: 'warning',
-    defaultEnabled: true,
-  },
-  {
-    checkType: 'phone_value_mismatch',
-    category: 'OTHER',
-    displayName: 'Phone Value Mismatch',
-    description: 'Phone numbers in source and target do not match',
-    tags: [CheckTag.RECOMMENDED, CheckTag.TECHNICAL],
-    severity: 'warning',
-    defaultEnabled: true,
-  },
 
   // ========== TERMINOLOGY CATEGORY ==========
   {
