@@ -118,22 +118,7 @@ export class FilesController {
         );
       }
 
-      // Check if project already has XLIFF files
-      const existingFiles = await this.filesService.getFilesByProject(
-        uploadDto.projectId,
-        userId,
-        'user', // role doesn't matter for this check
-      );
-      const hasExistingXliffFiles = existingFiles.some(
-        (file) => file.type === 'xliff',
-      );
-
-      // Validate that XLIFF file is provided (only if no XLIFF files exist in project)
-      if (!hasXliffFile && !hasExistingXliffFiles) {
-        throw new BadRequestException(
-          'XLIFF file is required for the first upload to this project',
-        );
-      }
+      // Term list can now be uploaded independently without XLIFF file
 
       const xliffFiles = files.xliffFile || [];
       const termListFile = files.termListFile?.[0] || null;
@@ -510,22 +495,26 @@ export class FilesController {
     @GetUser('id') userId: string,
   ): Promise<XLIFFUploadResponseDto> {
     try {
-      // Validate that XLIFF file is provided (Term List is now optional)
-      if (!files.xliffFile) {
-        throw new BadRequestException('XLIFF file is required');
+      // Validate that at least one file is provided
+      if (!files.xliffFile && !files.termListFile) {
+        throw new BadRequestException(
+          'At least one file (XLIFF or Term List) is required',
+        );
       }
 
-      const xliffFile = files.xliffFile[0];
+      const xliffFile = files.xliffFile?.[0] || null;
       const termListFile = files.termListFile?.[0] || null;
 
-      // Validate XLIFF file
-      if (
-        !xliffFile.mimetype.includes('xml') &&
-        !xliffFile.originalname.endsWith('.xliff')
-      ) {
-        throw new BadRequestException(
-          'XLIFF file must be an XML or .xliff file',
-        );
+      // Validate XLIFF file (only if provided)
+      if (xliffFile) {
+        if (
+          !xliffFile.mimetype.includes('xml') &&
+          !xliffFile.originalname.endsWith('.xliff')
+        ) {
+          throw new BadRequestException(
+            'XLIFF file must be an XML or .xliff file',
+          );
+        }
       }
 
       // Validate Term List file (only if provided)
@@ -543,8 +532,18 @@ export class FilesController {
         }
       }
 
+      // If only term list is provided, use the term list only upload method
+      if (!xliffFile && termListFile) {
+        return this.filesService.uploadTermListOnly(
+          termListFile,
+          uploadDto,
+          userId,
+        );
+      }
+
+      // At this point, xliffFile must exist (term-list-only case handled above)
       return this.filesService.uploadXLIFFWithTermList(
-        xliffFile,
+        xliffFile!,
         termListFile,
         uploadDto,
         userId,

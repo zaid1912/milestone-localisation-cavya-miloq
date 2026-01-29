@@ -1150,19 +1150,6 @@ export default function ProjectDetail() {
         return;
       }
 
-      // Check if XLIFF file is required (only if no XLIFF files exist in project)
-      const hasExistingXliffFiles = projectFiles.some(
-        (file) => file.type === "xliff",
-      );
-      if (!selectedXliffFile && !hasExistingXliffFiles) {
-        toast({
-          title: "XLIFF file required",
-          description:
-            "Please upload an XLIFF file first before uploading other files.",
-          variant: "destructive",
-        });
-        return;
-      }
       if (!project?.id) {
         toast({
           title: "Project not found",

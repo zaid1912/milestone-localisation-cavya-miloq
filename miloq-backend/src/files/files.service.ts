@@ -554,6 +554,101 @@ export class FilesService {
     }
   }
 
+  /**
+   * Upload only a term list file (without XLIFF)
+   */
+  async uploadTermListOnly(
+    termListFile: Express.Multer.File,
+    uploadDto: UploadFileDto,
+    userId: string,
+  ): Promise<XLIFFUploadResponseDto> {
+    // Validate project exists
+    const project = await this.prisma.project.findFirst({
+      where: { id: uploadDto.projectId },
+    });
+
+    if (!project) {
+      throw new NotFoundException('Project not found');
+    }
+
+    // Check if project already has a term list file
+    const existingTermList = await this.prisma.file.findFirst({
+      where: {
+        projectId: uploadDto.projectId,
+        type: FileType.termList,
+      },
+    });
+
+    if (existingTermList) {
+      throw new BadRequestException(
+        `Project already has a term list file: ${existingTermList.fileName}. ` +
+          `Please delete the existing term list before uploading a new one.`,
+      );
+    }
+
+    // Validate Term List file content
+    let termListContent: string;
+    const isXlsxFile = termListFile.originalname.match(/\.(xlsx|xls)$/i);
+
+    if (isXlsxFile) {
+      const xlsxValidation = this.fileValidationService.validateXLSXContent(
+        termListFile.buffer,
+      );
+
+      if (!xlsxValidation.isValid) {
+        throw new BadRequestException(
+          `Term list validation failed: ${xlsxValidation.errors.join(', ')}`,
+        );
+      }
+
+      termListContent = xlsxValidation.csvContent!;
+    } else {
+      termListContent = termListFile.buffer.toString('utf-8');
+      const csvValidation =
+        this.fileValidationService.validateCSVContent(termListContent);
+
+      if (!csvValidation.isValid) {
+        throw new BadRequestException(
+          `Term list validation failed: ${csvValidation.errors.join(', ')}`,
+        );
+      }
+    }
+
+    // Upload Term List file to Supabase
+    const termListFileUrl = await this.supabaseService.uploadFile(
+      termListFile.buffer,
+      termListFile.originalname,
+      uploadDto.projectId,
+      userId,
+    );
+
+    // Save Term List file metadata to database
+    const savedTermListFile = await this.prisma.file.create({
+      data: {
+        projectId: uploadDto.projectId,
+        userId,
+        type: FileType.termList,
+        fileName: termListFile.originalname,
+        fileUrl: termListFileUrl,
+        fileSize: termListFile.size,
+        mimeType: termListFile.mimetype,
+      },
+    });
+
+    return {
+      success: true,
+      aiResult: '',
+      files: [
+        {
+          id: savedTermListFile.id,
+          fileName: savedTermListFile.fileName,
+          type: savedTermListFile.type,
+          fileUrl: savedTermListFile.fileUrl,
+        },
+      ],
+    };
+  }
+
   async uploadXLIFFWithTermList(
     xliffFile: Express.Multer.File,
     termListFile: Express.Multer.File | null,

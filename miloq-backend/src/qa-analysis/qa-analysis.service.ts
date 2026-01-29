@@ -22,6 +22,7 @@ import { AIProvidersService } from '../ai-providers/ai-providers.service';
 import { QAChecksService } from '../qa-checks/qa-checks.service';
 import { FileType } from '@prisma/client';
 import { AuthService } from '../auth/auth.service';
+import { CreditsService } from '../credits/credits.service';
 
 @Injectable()
 export class QAAnalysisService {
@@ -35,6 +36,7 @@ export class QAAnalysisService {
     private readonly qaChecksService: QAChecksService,
     @Inject(forwardRef(() => AuthService))
     private readonly authService: AuthService,
+    private readonly creditsService: CreditsService,
   ) {}
 
   // Get all QA analyses for a project
@@ -1487,6 +1489,21 @@ export class QAAnalysisService {
           projectUpdateError,
         );
         // Log error but don't throw since the analysis itself succeeded
+      }
+
+      // Deduct credits after successful AI QA analysis (3 credits per analysis)
+      try {
+        console.log(`Deducting 3 credits for user ${userId}, analysis ${qaAnalysis.id}`);
+        const remainingCredits = await this.creditsService.deductCreditsForAnalysis(
+          userId,
+          qaAnalysis.id,
+          3, // 3 credits per AI QA analysis
+        );
+        console.log(`Credits deducted successfully. Remaining credits: ${remainingCredits}`);
+      } catch (creditError) {
+        console.error(`Failed to deduct credits for user ${userId}:`, creditError);
+        // Log error but don't fail the analysis - credits will need manual reconciliation
+        // The analysis has already been completed and saved
       }
 
       console.log(`QA analysis job ${jobId} completed successfully`);
