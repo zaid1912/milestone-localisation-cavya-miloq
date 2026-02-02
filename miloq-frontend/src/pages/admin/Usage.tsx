@@ -84,6 +84,7 @@ interface ProjectUsageMetrics {
 
 type SortField =
   | "title"
+  | "creator"
   | "client"
   | "cost"
   | "tokens"
@@ -115,7 +116,7 @@ export default function Usage() {
     } catch (error: unknown) {
       const errorMessage = extractErrorMessage(
         error,
-        "Failed to load usage data"
+        "Failed to load usage data",
       );
       toast({
         title: "Error",
@@ -139,7 +140,7 @@ export default function Usage() {
         (project) =>
           project.title.toLowerCase().includes(lowerSearch) ||
           project.clientName.toLowerCase().includes(lowerSearch) ||
-          project.creator.toLowerCase().includes(lowerSearch)
+          project.creator.toLowerCase().includes(lowerSearch),
       );
     }
 
@@ -152,6 +153,10 @@ export default function Usage() {
         case "title":
           aValue = a.title;
           bValue = b.title;
+          break;
+        case "creator":
+          aValue = a.creator;
+          bValue = b.creator;
           break;
         case "client":
           aValue = a.clientName;
@@ -217,7 +222,7 @@ export default function Usage() {
         files: acc.files + project.metrics.files.total,
         analyses: acc.analyses + project.metrics.qaAnalysesCount,
       }),
-      { cost: 0, tokens: 0, files: 0, analyses: 0 }
+      { cost: 0, tokens: 0, files: 0, analyses: 0 },
     );
   }, [projects]);
 
@@ -237,13 +242,13 @@ export default function Usage() {
 
     // Cost distribution for pie chart (top 8 + others)
     const sortedByCost = [...projects].sort(
-      (a, b) => b.metrics.totalCostUSD - a.metrics.totalCostUSD
+      (a, b) => b.metrics.totalCostUSD - a.metrics.totalCostUSD,
     );
     const top8 = sortedByCost.slice(0, 8);
     const others = sortedByCost.slice(8);
     const othersTotal = others.reduce(
       (sum, p) => sum + p.metrics.totalCostUSD,
-      0
+      0,
     );
 
     const costDistribution = [
@@ -283,7 +288,7 @@ export default function Usage() {
         styleGuide: acc.styleGuide + p.metrics.files.styleGuide,
         result: acc.result + p.metrics.files.result,
       }),
-      { xliff: 0, termList: 0, styleGuide: 0, result: 0 }
+      { xliff: 0, termList: 0, styleGuide: 0, result: 0 },
     );
 
     const fileTypesChart = [
@@ -366,14 +371,18 @@ export default function Usage() {
     }
   };
 
-  const getSortIcon = (field: SortField) => {
+  const getSortIcon = (
+    field: SortField,
+    position: "left" | "right" = "right",
+  ) => {
+    const marginClass = position === "left" ? "mr-2" : "ml-2";
     if (sortField !== field) {
-      return <ArrowUpDown className="ml-2 h-4 w-4" />;
+      return <ArrowUpDown className={`${marginClass} h-4 w-4`} />;
     }
     return sortDirection === "asc" ? (
-      <ArrowUp className="ml-2 h-4 w-4" />
+      <ArrowUp className={`${marginClass} h-4 w-4`} />
     ) : (
-      <ArrowDown className="ml-2 h-4 w-4" />
+      <ArrowDown className={`${marginClass} h-4 w-4`} />
     );
   };
 
@@ -536,156 +545,165 @@ export default function Usage() {
               ) : (
                 <>
                   <div className="flex flex-col rounded-md border overflow-hidden">
-                    <div className="flex-1 overflow-auto">
-                      <Table>
-                        <TableHeader className="sticky top-0 bg-background z-10">
-                          <TableRow>
-                            <TableHead className="min-w-[200px]">
-                              <Button
-                                variant="ghost"
-                                onClick={() => toggleSort("title")}
-                                className="h-8 px-2 lg:px-3"
-                              >
-                                Project
-                                {getSortIcon("title")}
-                              </Button>
-                            </TableHead>
-                            <TableHead className="hidden sm:table-cell">
-                              <Button
-                                variant="ghost"
-                                onClick={() => toggleSort("client")}
-                                className="h-8 px-2 lg:px-3"
-                              >
-                                Client
-                                {getSortIcon("client")}
-                              </Button>
-                            </TableHead>
-                            {/* <TableHead className="hidden sm:table-cell">
-                          Status
-                        </TableHead> */}
-                            <TableHead className="text-right">
-                              <Button
-                                variant="ghost"
-                                onClick={() => toggleSort("cost")}
-                                className="h-8 px-2 lg:px-3"
-                              >
-                                Cost (USD)
-                                {getSortIcon("cost")}
-                              </Button>
-                            </TableHead>
-                            <TableHead className="text-right hidden lg:table-cell">
-                              <Button
-                                variant="ghost"
-                                onClick={() => toggleSort("tokens")}
-                                className="h-8 px-2 lg:px-3"
-                              >
-                                Tokens
-                                {getSortIcon("tokens")}
-                              </Button>
-                            </TableHead>
-                            <TableHead className="text-right hidden md:table-cell">
-                              <Button
-                                variant="ghost"
-                                onClick={() => toggleSort("files")}
-                                className="h-8 px-2 lg:px-3"
-                              >
-                                Files
-                                {getSortIcon("files")}
-                              </Button>
-                            </TableHead>
-                            <TableHead className="text-right hidden md:table-cell">
-                              <Button
-                                variant="ghost"
-                                onClick={() => toggleSort("analyses")}
-                                className="h-8 px-2 lg:px-3"
-                              >
-                                Analyses
-                                {getSortIcon("analyses")}
-                              </Button>
-                            </TableHead>
-                            <TableHead className="hidden lg:table-cell">
-                              <Button
-                                variant="ghost"
-                                onClick={() => toggleSort("updated")}
-                                className="h-8 px-2 lg:px-3"
-                              >
-                                Updated
-                                {getSortIcon("updated")}
-                              </Button>
-                            </TableHead>
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {paginatedProjects.map((project) => (
-                            <TableRow key={project.id}>
-                              <TableCell>
-                                <div className="flex flex-col">
-                                  <Link
-                                    to={`/projects/${project.id}`}
-                                    className="font-medium hover:underline text-primary"
-                                  >
-                                    {project.title}
-                                  </Link>
-                                  <div className="flex flex-col gap-1 mt-1 sm:hidden">
-                                    <span className="text-xs text-muted-foreground">
-                                      Client: {project.clientName}
+                    <Table className="table-fixed w-full">
+                      <TableHeader className="sticky top-0 bg-background z-10">
+                        <TableRow>
+                          <TableHead className="w-[20%] px-4">
+                            <Button
+                              variant="ghost"
+                              onClick={() => toggleSort("title")}
+                              className="h-8 p-0 hover:bg-transparent hover:text-foreground font-medium"
+                            >
+                              Project
+                              {getSortIcon("title")}
+                            </Button>
+                          </TableHead>
+                          <TableHead className="w-[15%] px-4 hidden sm:table-cell">
+                            <Button
+                              variant="ghost"
+                              onClick={() => toggleSort("creator")}
+                              className="h-8 p-0 hover:bg-transparent hover:text-foreground font-medium"
+                            >
+                              Creator
+                              {getSortIcon("creator")}
+                            </Button>
+                          </TableHead>
+                          <TableHead className="w-[12%] px-4 hidden sm:table-cell">
+                            <Button
+                              variant="ghost"
+                              onClick={() => toggleSort("client")}
+                              className="h-8 p-0 hover:bg-transparent hover:text-foreground font-medium"
+                            >
+                              Client
+                              {getSortIcon("client")}
+                            </Button>
+                          </TableHead>
+                          <TableHead className="w-[12%] px-4 hidden sm:table-cell">
+                            <Button
+                              variant="ghost"
+                              onClick={() => toggleSort("cost")}
+                              className="h-8 p-0 hover:bg-transparent hover:text-foreground font-medium w-full justify-end"
+                            >
+                              {getSortIcon("cost", "left")}
+                              Cost (USD)
+                            </Button>
+                          </TableHead>
+                          <TableHead className="w-[11%] px-4 hidden lg:table-cell">
+                            <Button
+                              variant="ghost"
+                              onClick={() => toggleSort("tokens")}
+                              className="h-8 p-0 hover:bg-transparent hover:text-foreground font-medium w-full justify-end"
+                            >
+                              {getSortIcon("tokens", "left")}
+                              Tokens
+                            </Button>
+                          </TableHead>
+                          <TableHead className="w-[8%] px-4 hidden md:table-cell">
+                            <Button
+                              variant="ghost"
+                              onClick={() => toggleSort("files")}
+                              className="h-8 p-0 hover:bg-transparent hover:text-foreground font-medium w-full justify-end"
+                            >
+                              {getSortIcon("files", "left")}
+                              Files
+                            </Button>
+                          </TableHead>
+                          <TableHead className="w-[10%] px-4 hidden md:table-cell">
+                            <Button
+                              variant="ghost"
+                              onClick={() => toggleSort("analyses")}
+                              className="h-8 p-0 hover:bg-transparent hover:text-foreground font-medium w-full justify-end"
+                            >
+                              {getSortIcon("analyses", "left")}
+                              Analyses
+                            </Button>
+                          </TableHead>
+                          <TableHead className="w-[12%] px-4 hidden lg:table-cell">
+                            <Button
+                              variant="ghost"
+                              onClick={() => toggleSort("updated")}
+                              className="h-8 p-0 hover:bg-transparent hover:text-foreground font-medium"
+                            >
+                              Updated
+                              {getSortIcon("updated")}
+                            </Button>
+                          </TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {paginatedProjects.map((project) => (
+                          <TableRow key={project.id}>
+                            <TableCell className="px-4">
+                              <div className="flex flex-col truncate">
+                                <Link
+                                  to={`/projects/${project.id}`}
+                                  className="font-medium hover:underline text-primary truncate"
+                                  title={project.title}
+                                >
+                                  {project.title}
+                                </Link>
+                                <div className="flex flex-col gap-1 mt-1 sm:hidden">
+                                  <span className="text-xs text-muted-foreground">
+                                    Client: {project.clientName}
+                                  </span>
+                                  <div className="flex items-center gap-2">
+                                    <Badge
+                                      variant={getStatusBadgeVariant(
+                                        project.status,
+                                      )}
+                                    >
+                                      {project.status}
+                                    </Badge>
+                                    <span className="text-xs font-mono">
+                                      {formatCost(project.metrics.totalCostUSD)}
                                     </span>
-                                    <div className="flex items-center gap-2">
-                                      <Badge
-                                        variant={getStatusBadgeVariant(
-                                          project.status
-                                        )}
-                                      >
-                                        {project.status}
-                                      </Badge>
-                                      <span className="text-xs font-mono">
-                                        {formatCost(
-                                          project.metrics.totalCostUSD
-                                        )}
-                                      </span>
-                                    </div>
-                                    <div className="flex flex-wrap gap-2 text-xs text-muted-foreground md:hidden">
-                                      <span>
-                                        {project.metrics.files.total} files
-                                      </span>
-                                      <span>
-                                        {project.metrics.qaAnalysesCount}{" "}
-                                        analyses
-                                      </span>
-                                    </div>
+                                  </div>
+                                  <div className="flex flex-wrap gap-2 text-xs text-muted-foreground md:hidden">
+                                    <span>
+                                      {project.metrics.files.total} files
+                                    </span>
+                                    <span>
+                                      {project.metrics.qaAnalysesCount} analyses
+                                    </span>
                                   </div>
                                 </div>
-                              </TableCell>
-                              <TableCell className="hidden sm:table-cell">
+                              </div>
+                            </TableCell>
+                            <TableCell className="px-4 hidden sm:table-cell">
+                              <span
+                                className="truncate block"
+                                title={project.creator}
+                              >
+                                {project.creator}
+                              </span>
+                            </TableCell>
+                            <TableCell className="px-4 hidden sm:table-cell">
+                              <span
+                                className="truncate block"
+                                title={project.clientName}
+                              >
                                 {project.clientName}
-                              </TableCell>
-                              {/* <TableCell className="hidden sm:table-cell">
-                            <Badge
-                              variant={getStatusBadgeVariant(project.status)}
-                            >
-                              {project.status}
-                            </Badge>
-                          </TableCell> */}
-                              <TableCell className="text-right font-mono text-sm hidden sm:table-cell">
-                                {formatCost(project.metrics.totalCostUSD)}
-                              </TableCell>
-                              <TableCell className="text-right font-mono text-sm hidden lg:table-cell">
-                                {formatNumber(project.metrics.totalTokens)}
-                              </TableCell>
-                              <TableCell className="text-right hidden md:table-cell">
-                                {project.metrics.files.total}
-                              </TableCell>
-                              <TableCell className="text-right hidden md:table-cell">
-                                {project.metrics.qaAnalysesCount}
-                              </TableCell>
-                              <TableCell className="text-sm text-muted-foreground whitespace-nowrap hidden lg:table-cell">
-                                {formatDate(project.updatedAt)}
-                              </TableCell>
-                            </TableRow>
-                          ))}
-                        </TableBody>
-                      </Table>
-                    </div>
+                              </span>
+                            </TableCell>
+                            <TableCell className="px-4 text-right font-mono text-sm hidden sm:table-cell">
+                              {formatCost(project.metrics.totalCostUSD)}
+                            </TableCell>
+                            <TableCell className="px-4 text-right font-mono text-sm hidden lg:table-cell">
+                              {formatNumber(project.metrics.totalTokens)}
+                            </TableCell>
+                            <TableCell className="px-4 text-right hidden md:table-cell">
+                              {project.metrics.files.total}
+                            </TableCell>
+                            <TableCell className="px-4 text-right hidden md:table-cell">
+                              {project.metrics.qaAnalysesCount}
+                            </TableCell>
+                            <TableCell className="px-4 text-sm text-muted-foreground whitespace-nowrap hidden lg:table-cell">
+                              {formatDate(project.updatedAt)}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
 
                     {/* Pagination */}
                     {totalPages > 1 && (
