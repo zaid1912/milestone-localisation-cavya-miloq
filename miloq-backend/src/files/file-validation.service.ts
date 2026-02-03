@@ -479,13 +479,17 @@ export class FileValidationService {
    */
   getXLIFFValidationTips(): string {
     return `
-XLIFF File Validation Tips:
+XLIFF/SDLXLIFF File Validation Tips:
 
 1. **Basic Structure**: File should contain <xliff> root element
 2. **Language Attributes**: Include source-language and target-language attributes
 3. **Translation Units**: Use <trans-unit> elements for each translatable segment
 4. **File Elements**: Include <file> or <file-group> elements
 5. **Body Content**: Use <body> or <group> elements for content organization
+
+Supported Formats:
+- Standard XLIFF (.xliff, .xlf)
+- SDL Trados XLIFF (.sdlxliff) - includes SDL-specific metadata that is preserved
 
 Example XLIFF Structure:
 <?xml version="1.0" encoding="UTF-8"?>

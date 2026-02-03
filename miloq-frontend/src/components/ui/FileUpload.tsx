@@ -27,7 +27,7 @@ export function FileUpload({
   selectedFile,
   isUploading = false,
   uploadProgress = 0,
-  accept = ".xliff,.xlf",
+  accept = ".xliff,.xlf,.sdlxliff",
   maxSize = 10,
   className,
   title = "Upload File",
@@ -56,7 +56,7 @@ export function FileUpload({
     if (!allowedExtensions.includes(fileExtension)) {
       const fileTypeText =
         fileType === "xliff"
-          ? "XLIFF"
+          ? "XLIFF or SDLXLIFF"
           : fileType === "csv"
             ? "CSV, XLSX, or XLS"
             : "supported";

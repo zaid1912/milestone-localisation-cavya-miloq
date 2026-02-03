@@ -271,13 +271,13 @@ export const ProjectAssetsTab: React.FC<ProjectAssetsTabProps> = ({
                     selectedFile={selectedXliffFile}
                     isUploading={isUploading}
                     uploadProgress={uploadProgress}
-                    accept=".xliff,.xlf"
+                    accept=".xliff,.xlf,.sdlxliff"
                     maxSize={10}
-                    title="Upload XLIFF File(s)"
-                    description="Drag and drop your XLIFF file(s) here, or click to browse. You can select multiple files."
+                    title="Upload XLIFF/SDLXLIFF File(s)"
+                    description="Drag and drop your XLIFF or SDLXLIFF file(s) here, or click to browse. You can select multiple files."
                     fileType="xliff"
                     multiple={true}
-                    infoText="All XLIFFs must be for the same language pair"
+                    infoText="All files must be for the same language pair"
                   />
                 </div>
 

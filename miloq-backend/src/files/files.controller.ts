@@ -58,7 +58,7 @@ export class FilesController {
           type: 'string',
           format: 'binary',
           description:
-            'XLIFF file (.xliff or .xml) for translation quality assurance. Required only if project has no XLIFF files yet.',
+            'XLIFF file (.xliff, .xlf, .sdlxliff, or .xml) for translation quality assurance. Required only if project has no XLIFF files yet.',
         },
         termListFile: {
           type: 'string',
@@ -203,7 +203,7 @@ export class FilesController {
           type: 'string',
           format: 'binary',
           description:
-            'XLIFF file (.xliff or .xml) for translation quality assurance',
+            'XLIFF file (.xliff, .xlf, .sdlxliff, or .xml) for translation quality assurance',
         },
         termListFile: {
           type: 'string',
@@ -353,7 +353,7 @@ export class FilesController {
 - Returns AI analysis results in markdown format
 
 **File Requirements:**
-- **XLIFF File**: Must be valid XML with XLIFF structure, source/target elements, and language attributes
+- **XLIFF File**: Must be valid XML with XLIFF structure, source/target elements, and language attributes. Supports .xliff, .xlf, and .sdlxliff (SDL Trados) formats
 - **Term List**: Must be CSV with bilingual columns (e.g., "source,target" or "original,translation")
 - **Style Guide**: Optional text instructions that get appended to the AI prompt
 
@@ -507,12 +507,15 @@ export class FilesController {
 
       // Validate XLIFF file (only if provided)
       if (xliffFile) {
-        if (
-          !xliffFile.mimetype.includes('xml') &&
-          !xliffFile.originalname.endsWith('.xliff')
-        ) {
+        const isValidXliffFile =
+          xliffFile.mimetype.includes('xml') ||
+          xliffFile.originalname.endsWith('.xliff') ||
+          xliffFile.originalname.endsWith('.xlf') ||
+          xliffFile.originalname.endsWith('.sdlxliff');
+
+        if (!isValidXliffFile) {
           throw new BadRequestException(
-            'XLIFF file must be an XML or .xliff file',
+            'XLIFF file must be an XML, .xliff, .xlf, or .sdlxliff file',
           );
         }
       }
