@@ -7,6 +7,7 @@ import { useAuthStore } from "@/store/useAuthStore";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
 import { getProjectStatusConfig } from "@/lib/statusConfig";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -737,25 +738,23 @@ export default function ProjectDetail() {
 
   // Handle select all segments (only unconfirmed segments)
   const handleSelectAll = () => {
-    const unconfirmedSegments = filteredSegments.filter((s) => !s.isConfirmed);
-
-    if (unconfirmedSegments.length === 0) {
-      return; // No unconfirmed segments to select
+    if (filteredSegments.length === 0) {
+      return;
     }
 
-    const allUnconfirmedSelected = unconfirmedSegments.every((s) =>
+    const allSelected = filteredSegments.every((s) =>
       selectedSegmentIds.has(s.id),
     );
 
-    if (allUnconfirmedSelected) {
-      // Unselect all unconfirmed segments
+    if (allSelected) {
+      // Unselect all segments
       const newSelectedIds = new Set(selectedSegmentIds);
-      unconfirmedSegments.forEach((s) => newSelectedIds.delete(s.id));
+      filteredSegments.forEach((s) => newSelectedIds.delete(s.id));
       setSelectedSegmentIds(newSelectedIds);
     } else {
-      // Select all unconfirmed segments
+      // Select all segments
       const newSelectedIds = new Set(selectedSegmentIds);
-      unconfirmedSegments.forEach((s) => newSelectedIds.add(s.id));
+      filteredSegments.forEach((s) => newSelectedIds.add(s.id));
       setSelectedSegmentIds(newSelectedIds);
     }
   };
@@ -766,9 +765,15 @@ export default function ProjectDetail() {
 
     setIsBulkUpdating(true);
     try {
-      const selectedSegments = segments.filter((segment) =>
-        selectedSegmentIds.has(segment.id),
+      // Only confirm segments that are not already confirmed
+      const selectedSegments = segments.filter(
+        (segment) => selectedSegmentIds.has(segment.id) && !segment.isConfirmed,
       );
+
+      if (selectedSegments.length === 0) {
+        setIsBulkUpdating(false);
+        return;
+      }
 
       // Update each selected segment
       await Promise.all(
@@ -809,6 +814,68 @@ export default function ProjectDetail() {
       toast({
         title: "Bulk confirmation failed",
         description: "Failed to confirm selected segments. Please try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsBulkUpdating(false);
+    }
+  };
+
+  // Handle bulk unconfirm
+  const handleBulkUnconfirm = async () => {
+    if (selectedSegmentIds.size === 0 || isBulkUpdating) return;
+
+    setIsBulkUpdating(true);
+    try {
+      // Only unconfirm segments that are already confirmed
+      const selectedSegments = segments.filter(
+        (segment) => selectedSegmentIds.has(segment.id) && segment.isConfirmed,
+      );
+
+      if (selectedSegments.length === 0) {
+        setIsBulkUpdating(false);
+        return;
+      }
+
+      // Update each selected segment
+      await Promise.all(
+        selectedSegments.map((segment) =>
+          qaAnalysisApi.updateSegmentConfirmation(segment.id, {
+            isConfirmed: false,
+          }),
+        ),
+      );
+
+      // Update local state
+      setSegments((prev) =>
+        prev.map((segment) =>
+          selectedSegmentIds.has(segment.id)
+            ? {
+                ...segment,
+                isConfirmed: false,
+                reviewedAt: new Date().toISOString(),
+              }
+            : segment,
+        ),
+      );
+
+      // Reload QA analyses list to reflect updated stats in the QA tab
+      if (project?.id) {
+        await loadAvailableQAAnalyses(project.id);
+      }
+
+      // Clear selection
+      setSelectedSegmentIds(new Set());
+
+      toast({
+        title: "Bulk unconfirm successful",
+        description: `${selectedSegments.length} segments have been unconfirmed.`,
+      });
+    } catch (error: any) {
+      console.error("Failed to bulk unconfirm segments:", error);
+      toast({
+        title: "Bulk unconfirm failed",
+        description: "Failed to unconfirm selected segments. Please try again.",
         variant: "destructive",
       });
     } finally {
@@ -1614,7 +1681,7 @@ export default function ProjectDetail() {
                                 >
                                   {isExporting ? (
                                     <>
-                                      <Loader2 className="h-4 w-4 animate-spin text-primary mr-2" />
+                                      <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-primary mr-2"></div>
                                       <span className="text-xs sm:text-sm">
                                         Exporting...
                                       </span>
@@ -1649,37 +1716,91 @@ export default function ProjectDetail() {
                                 </DropdownMenuItem>
                               </DropdownMenuContent>
                             </DropdownMenu>
-                            {selectedSegmentIds.size > 0 && (
-                              <Button
-                                onClick={handleBulkConfirm}
-                                disabled={isBulkUpdating}
-                                size="sm"
-                                className="w-full sm:w-auto"
-                              >
-                                {isBulkUpdating ? (
-                                  <>
-                                    <Loader2 className="h-4 w-4 animate-spin text-white mr-2" />
-                                    <span className="text-xs sm:text-sm">
-                                      Confirming...
-                                    </span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <CheckCircle className="mr-2 h-4 w-4" />
-                                    <span className="text-xs sm:text-sm">
-                                      Confirm Selected (
-                                      {selectedSegmentIds.size})
-                                    </span>
-                                  </>
-                                )}
-                              </Button>
-                            )}
+                            {(() => {
+                              const selectedSegmentsList = segments.filter(
+                                (s) => selectedSegmentIds.has(s.id),
+                              );
+                              const unconfirmedCount =
+                                selectedSegmentsList.filter(
+                                  (s) => !s.isConfirmed,
+                                ).length;
+                              const confirmedCount =
+                                selectedSegmentsList.filter(
+                                  (s) => s.isConfirmed,
+                                ).length;
+
+                              return (
+                                <>
+                                  {unconfirmedCount > 0 && (
+                                    <Button
+                                      onClick={handleBulkConfirm}
+                                      disabled={isBulkUpdating}
+                                      size="sm"
+                                      className="w-full sm:w-auto"
+                                    >
+                                      {isBulkUpdating ? (
+                                        <>
+                                          <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white mr-2"></div>
+                                          <span className="text-xs sm:text-sm">
+                                            Updating...
+                                          </span>
+                                        </>
+                                      ) : (
+                                        <>
+                                          <CheckCircle className="mr-2 h-4 w-4" />
+                                          <span className="text-xs sm:text-sm">
+                                            Confirm ({unconfirmedCount})
+                                          </span>
+                                        </>
+                                      )}
+                                    </Button>
+                                  )}
+                                  {confirmedCount > 0 && (
+                                    <Button
+                                      onClick={handleBulkUnconfirm}
+                                      disabled={isBulkUpdating}
+                                      size="sm"
+                                      variant="outline"
+                                      className="w-full sm:w-auto"
+                                    >
+                                      {isBulkUpdating ? (
+                                        <>
+                                          <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-primary mr-2"></div>
+                                          <span className="text-xs sm:text-sm">
+                                            Updating...
+                                          </span>
+                                        </>
+                                      ) : (
+                                        <>
+                                          <XCircle className="mr-2 h-4 w-4" />
+                                          <span className="text-xs sm:text-sm">
+                                            Unconfirm ({confirmedCount})
+                                          </span>
+                                        </>
+                                      )}
+                                    </Button>
+                                  )}
+                                </>
+                              );
+                            })()}
                           </div>
                         </div>
 
                         {/* Filter Controls */}
                         <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4 mb-4">
                           <div className="flex items-center gap-2">
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={handleSelectAll}
+                              disabled={filteredSegments.length === 0}
+                            >
+                              {filteredSegments.every((s) =>
+                                selectedSegmentIds.has(s.id),
+                              ) && filteredSegments.length > 0
+                                ? "Deselect All"
+                                : "Select All"}
+                            </Button>
                             <Select
                               value={segmentFilter}
                               onValueChange={(
@@ -1732,6 +1853,21 @@ export default function ProjectDetail() {
                                 <table className="w-full table bg-transparent">
                                   <thead>
                                     <tr>
+                                      <th
+                                        className="p-2 sm:p-3 text-left text-xs sm:text-sm w-10"
+                                        onClick={(e) => e.stopPropagation()}
+                                      >
+                                        <Checkbox
+                                          checked={
+                                            filteredSegments.length > 0 &&
+                                            filteredSegments.every((s) =>
+                                              selectedSegmentIds.has(s.id),
+                                            )
+                                          }
+                                          onCheckedChange={handleSelectAll}
+                                          aria-label="Select all segments"
+                                        />
+                                      </th>
                                       <th className="p-2 sm:p-3 text-left text-xs sm:text-sm">
                                         #
                                       </th>
@@ -1789,6 +1925,21 @@ export default function ProjectDetail() {
                                           handleSegmentRowClick(segment, index)
                                         }
                                       >
+                                        {/* Checkbox for selection */}
+                                        <td
+                                          className="p-2 sm:p-3 text-left w-10"
+                                          onClick={(e) => e.stopPropagation()}
+                                        >
+                                          <Checkbox
+                                            checked={selectedSegmentIds.has(
+                                              segment.id,
+                                            )}
+                                            onCheckedChange={() =>
+                                              handleSegmentSelect(segment.id)
+                                            }
+                                            aria-label={`Select segment ${segment.segmentOrder}`}
+                                          />
+                                        </td>
                                         {/* Serial Number */}
                                         <td className="p-2 sm:p-3 text-left">
                                           <span className="text-xs sm:text-sm font-medium text-foreground">

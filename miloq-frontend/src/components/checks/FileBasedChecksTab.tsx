@@ -159,6 +159,9 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
   const [selectedCheckType, setSelectedCheckType] = useState<string>("");
   const [selectedFileId, setSelectedFileId] = useState<string>("");
   const [searchTerm, setSearchTerm] = useState("");
+  const [confirmationFilter, setConfirmationFilter] = useState<
+    "all" | "confirmed" | "unconfirmed"
+  >("all");
   const [selectedCheckIds, setSelectedCheckIds] = useState<string[]>([]);
   const [selectedCheck, setSelectedCheck] = useState<FileBasedQACheck | null>(
     null,
@@ -279,6 +282,13 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
       );
     }
 
+    // Filter by confirmation status
+    if (confirmationFilter === "confirmed") {
+      result = result.filter((check) => check.isConfirmed);
+    } else if (confirmationFilter === "unconfirmed") {
+      result = result.filter((check) => !check.isConfirmed);
+    }
+
     // Sort by file name, then by segment order
     result = [...result].sort((a, b) => {
       const fileA = a.files?.fileName || "";
@@ -289,7 +299,7 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
     });
 
     return result;
-  }, [checks, searchTerm]);
+  }, [checks, searchTerm, confirmationFilter]);
 
   // Get available check types based on selected category
   const availableCheckTypes = useMemo(() => {
@@ -585,6 +595,22 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
                     {checkTypeLabels[checkType] || checkType}
                   </SelectItem>
                 ))}
+              </SelectContent>
+            </Select>
+
+            <Select
+              value={confirmationFilter}
+              onValueChange={(v) =>
+                setConfirmationFilter(v as "all" | "confirmed" | "unconfirmed")
+              }
+            >
+              <SelectTrigger className="w-full sm:w-[180px]">
+                <SelectValue placeholder="All Checks" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Checks</SelectItem>
+                <SelectItem value="confirmed">Confirmed</SelectItem>
+                <SelectItem value="unconfirmed">Unconfirmed</SelectItem>
               </SelectContent>
             </Select>
 
