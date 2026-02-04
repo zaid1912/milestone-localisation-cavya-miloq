@@ -1,6 +1,5 @@
 import { Injectable, BadRequestException } from '@nestjs/common';
 import * as XLSX from 'xlsx';
-import { parse } from 'csv-parse/sync';
 
 export interface XliffSegment {
   segmentId: string;
@@ -127,22 +126,20 @@ export class FileValidationService {
   }
 
   /**
-   * Validates XLSX/XLS term list content by converting to CSV format first
-   * with proper UTF-8 encoding preservation
+   * Validates XLSX/XLS term list content and extracts data as JSON
+   * Uses sheet_to_json to preserve UTF-8 encoding for non-ASCII characters
    */
   validateXLSXContent(buffer: Buffer): {
     isValid: boolean;
     errors: string[];
     csvContent?: string;
+    jsonData?: any[][];
   } {
     const errors: string[] = [];
 
     try {
-      // Parse the XLSX file with UTF-8 encoding
-      const workbook = XLSX.read(buffer, {
-        type: 'buffer',
-        codepage: 65001, // UTF-8
-      });
+      // Parse the XLSX file with explicit UTF-8 handling
+      const workbook = XLSX.read(buffer, { type: 'buffer', codepage: 65001 });
 
       // Check if workbook has sheets
       if (!workbook.SheetNames || workbook.SheetNames.length === 0) {
@@ -154,32 +151,31 @@ export class FileValidationService {
       const worksheetName = workbook.SheetNames[0];
       const worksheet = workbook.Sheets[worksheetName];
 
-      // Convert to CSV with UTF-8 preservation
-      const csvContent = XLSX.utils.sheet_to_csv(worksheet, {
-        FS: ',',
-        RS: '\n',
-        blankrows: false,
+      // Use sheet_to_json with header:1 to get raw array data (preserves UTF-8)
+      const jsonData = XLSX.utils.sheet_to_json<any[]>(worksheet, {
+        header: 1,
+        defval: '',
+        raw: false, // Convert all values to strings
       });
 
-      if (!csvContent || csvContent.trim().length === 0) {
+      if (!jsonData || jsonData.length === 0) {
         errors.push('XLSX worksheet is empty');
         return { isValid: false, errors };
       }
 
-      // Validate the resulting CSV content
-      const csvValidation = this.validateCSVContent(csvContent);
-
-      if (!csvValidation.isValid) {
-        errors.push(
-          ...csvValidation.errors.map((err) => `XLSX validation: ${err}`),
-        );
+      if (jsonData.length < 2) {
+        errors.push('XLSX file must have at least 2 rows (header + data)');
         return { isValid: false, errors };
       }
+
+      // Also generate CSV for backward compatibility
+      const csvContent = XLSX.utils.sheet_to_csv(worksheet);
 
       return {
         isValid: true,
         errors: [],
         csvContent,
+        jsonData,
       };
     } catch (error) {
       errors.push(`XLSX parsing error: ${error.message}`);
@@ -301,7 +297,6 @@ export class FileValidationService {
     if (targetLangMatch) targetLanguage = targetLangMatch[1];
 
     // Extract translation units using regex
-
     const transUnitRegex =
       /<trans-unit[^>]*?\bid=["']([^"']+)["'][^>]*>([\s\S]*?)<\/trans-unit>/gi;
     let transUnitMatch: RegExpExecArray | null;
@@ -348,125 +343,137 @@ export class FileValidationService {
   }
 
   /**
-   * Parses term list content into JSON format using proper CSV parsing
+   * Parses term list from JSON array data (from sheet_to_json)
+   * This method preserves UTF-8 encoding for non-ASCII characters like Hindi
+   */
+  parseTermListFromJSON(
+    jsonData: any[][],
+  ): Array<{ source: string; target: string }> {
+    if (!jsonData || jsonData.length < 2) {
+      return [];
+    }
+
+    const headers = (jsonData[0] || []).map((h: any) =>
+      String(h || '')
+        .trim()
+        .toLowerCase(),
+    );
+    const glossaryPairs: Array<{ source: string; target: string }> = [];
+
+    // Find source and target column indices
+    let sourceIndex = -1;
+    let targetIndex = -1;
+
+    // Look for common patterns
+    headers.forEach((header, index) => {
+      if (
+        header.includes('source') ||
+        header.includes('original') ||
+        header.includes('from') ||
+        header.includes('english')
+      ) {
+        sourceIndex = index;
+      }
+      if (
+        header.includes('target') ||
+        header.includes('translation') ||
+        header.includes('to') ||
+        header.includes('hindi') ||
+        header.includes('translated')
+      ) {
+        targetIndex = index;
+      }
+    });
+
+    // If no specific columns found, assume first two columns
+    if (sourceIndex === -1 && targetIndex === -1 && headers.length >= 2) {
+      sourceIndex = 0;
+      targetIndex = 1;
+    }
+
+    // Parse data rows (skip header at index 0)
+    for (let i = 1; i < jsonData.length; i++) {
+      const row = jsonData[i] || [];
+      const source = String(row[sourceIndex] || '').trim();
+      const target = String(row[targetIndex] || '').trim();
+
+      if (source && target) {
+        glossaryPairs.push({
+          source: source.replace(/^["']|["']$/g, ''), // Remove surrounding quotes
+          target: target.replace(/^["']|["']$/g, ''), // Remove surrounding quotes
+        });
+      }
+    }
+
+    return glossaryPairs;
+  }
+
+  /**
+   * Parses term list content into JSON format (CSV fallback)
    */
   parseTermListToJSON(
     csvContent: string,
   ): Array<{ source: string; target: string }> {
-    console.log(
-      '[parseTermListToJSON] Starting CSV parsing, content length:',
-      csvContent.length,
-    );
-    console.log(
-      '[parseTermListToJSON] CSV content preview (first 200 chars):',
-      csvContent.substring(0, 200),
-    );
+    const lines = csvContent
+      .split('\n')
+      .filter((line) => line.trim().length > 0);
 
-    try {
-      // Parse CSV with proper handling of quotes and commas
-      const records = parse(csvContent, {
-        columns: false, // Don't use first row as keys, we'll process it manually
-        skip_empty_lines: true,
-        trim: true,
-        relax_quotes: true, // Be lenient with quote handling
-        relax_column_count: true, // Allow varying column counts
-      });
-
-      console.log(
-        '[parseTermListToJSON] Parsed CSV into',
-        records.length,
-        'rows',
-      );
-
-      if (records.length < 2) {
-        console.warn(
-          '[parseTermListToJSON] CSV has less than 2 rows (header + data)',
-        );
-        return [];
-      }
-
-      // Process header row
-      const headers = records[0].map((h) =>
-        String(h || '')
-          .trim()
-          .toLowerCase(),
-      );
-      console.log('[parseTermListToJSON] Headers:', headers);
-
-      // Find source and target column indices
-      let sourceIndex = -1;
-      let targetIndex = -1;
-
-      // Look for common patterns
-      headers.forEach((header, index) => {
-        if (
-          header.includes('source') ||
-          header.includes('original') ||
-          header.includes('from')
-        ) {
-          sourceIndex = index;
-        }
-        if (
-          header.includes('target') ||
-          header.includes('translation') ||
-          header.includes('to')
-        ) {
-          targetIndex = index;
-        }
-      });
-
-      // If no specific columns found, assume first two columns
-      if (sourceIndex === -1 && targetIndex === -1 && headers.length >= 2) {
-        console.log(
-          '[parseTermListToJSON] No specific column headers found, using first two columns',
-        );
-        sourceIndex = 0;
-        targetIndex = 1;
-      }
-
-      console.log(
-        `[parseTermListToJSON] Using columns - Source: ${sourceIndex} ("${headers[sourceIndex] || 'N/A'}"), Target: ${targetIndex} ("${headers[targetIndex] || 'N/A'}")`,
-      );
-
-      const glossaryPairs: Array<{ source: string; target: string }> = [];
-
-      // Parse data rows (skip header)
-      for (let i = 1; i < records.length; i++) {
-        const row = records[i];
-
-        if (row.length > Math.max(sourceIndex, targetIndex)) {
-          const source = String(row[sourceIndex] || '').trim();
-          const target = String(row[targetIndex] || '').trim();
-
-          if (source && target) {
-            glossaryPairs.push({ source, target });
-            console.log(
-              `[parseTermListToJSON] Row ${i}: "${source}" -> "${target}"`,
-            );
-          } else {
-            console.warn(
-              `[parseTermListToJSON] Row ${i} skipped - empty source or target`,
-            );
-          }
-        } else {
-          console.warn(
-            `[parseTermListToJSON] Row ${i} skipped - insufficient columns (has ${row.length}, needs ${Math.max(sourceIndex, targetIndex) + 1})`,
-          );
-        }
-      }
-
-      console.log(
-        `[parseTermListToJSON] Successfully parsed ${glossaryPairs.length} term pairs`,
-      );
-      return glossaryPairs;
-    } catch (error) {
-      console.error('[parseTermListToJSON] Error parsing CSV:', error);
-      console.error(
-        '[parseTermListToJSON] CSV content preview:',
-        csvContent.substring(0, 500),
-      );
+    if (lines.length < 2) {
       return [];
     }
+
+    const headers = lines[0].split(',').map((h) => h.trim().toLowerCase());
+    const glossaryPairs: Array<{ source: string; target: string }> = [];
+
+    // Find source and target column indices
+    let sourceIndex = -1;
+    let targetIndex = -1;
+
+    // Look for common patterns
+    headers.forEach((header, index) => {
+      if (
+        header.includes('source') ||
+        header.includes('original') ||
+        header.includes('from') ||
+        header.includes('english')
+      ) {
+        sourceIndex = index;
+      }
+      if (
+        header.includes('target') ||
+        header.includes('translation') ||
+        header.includes('to') ||
+        header.includes('hindi') ||
+        header.includes('translated')
+      ) {
+        targetIndex = index;
+      }
+    });
+
+    // If no specific columns found, assume first two columns
+    if (sourceIndex === -1 && targetIndex === -1 && headers.length >= 2) {
+      sourceIndex = 0;
+      targetIndex = 1;
+    }
+
+    // Parse data rows
+    for (let i = 1; i < lines.length; i++) {
+      const columns = lines[i].split(',').map((col) => col.trim());
+
+      if (columns.length > Math.max(sourceIndex, targetIndex)) {
+        const source = columns[sourceIndex] || '';
+        const target = columns[targetIndex] || '';
+
+        if (source && target) {
+          glossaryPairs.push({
+            source: source.replace(/^["']|["']$/g, ''), // Remove surrounding quotes
+            target: target.replace(/^["']|["']$/g, ''), // Remove surrounding quotes
+          });
+        }
+      }
+    }
+
+    return glossaryPairs;
   }
 
   /**
@@ -481,6 +488,7 @@ XLIFF/SDLXLIFF File Validation Tips:
 3. **Translation Units**: Use <trans-unit> elements for each translatable segment
 4. **File Elements**: Include <file> or <file-group> elements
 5. **Body Content**: Use <body> or <group> elements for content organization
+
 Supported Formats:
 - Standard XLIFF (.xliff, .xlf)
 - SDL Trados XLIFF (.sdlxliff) - includes SDL-specific metadata that is preserved
