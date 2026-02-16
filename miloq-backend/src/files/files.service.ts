@@ -367,6 +367,35 @@ export class FilesService {
       const xliffData =
         this.fileValidationService.parseXLIFFContent(xliffContent);
 
+      // Validate file size and segment count to prevent expensive processing
+      const fileSizeMB = xliffFile.size / (1024 * 1024);
+      const segmentCount = xliffData.segments.length;
+
+      // Warning for large files with few segments (potential parsing issue)
+      if (fileSizeMB > 2 && segmentCount < 10) {
+        console.warn(
+          `SUSPICIOUS FILE: ${xliffFile.originalname} is ${fileSizeMB.toFixed(2)}MB but only has ${segmentCount} segments. Possible malformed XLIFF.`,
+        );
+      }
+
+      // Check for oversized individual segments
+      const maxSegmentSize = 100000; // ~25K tokens
+      for (const segment of xliffData.segments) {
+        const segmentSize =
+          segment.sourceText.length + segment.targetText.length;
+        if (segmentSize > maxSegmentSize) {
+          throw new BadRequestException(
+            `Segment ${segment.segmentId} is too large (${segmentSize} characters). ` +
+              `Maximum allowed is ${maxSegmentSize} characters. ` +
+              `Please split this into smaller segments or use a properly segmented XLIFF file.`,
+          );
+        }
+      }
+
+      console.log(
+        `File validated: ${xliffFile.originalname} - ${fileSizeMB.toFixed(2)}MB, ${segmentCount} segments`,
+      );
+
       // Parse term list to JSON format (empty array if no term list provided)
       const glossaryPairs = termListContent
         ? this.fileValidationService.parseTermListToJSON(termListContent)

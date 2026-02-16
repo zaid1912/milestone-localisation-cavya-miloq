@@ -288,6 +288,7 @@ export class FileValidationService {
 
   /**
    * Parses XLIFF content and extracts segments data
+   * Supports: Standard XLIFF 1.x, XLIFF 2.0, and SDLXLIFF (SDL Trados)
    */
   parseXLIFFContent(content: string): ParsedXliffData {
     const segments: XliffSegment[] = [];
@@ -306,6 +307,17 @@ export class FileValidationService {
 
     if (sourceLangMatch) sourceLanguage = sourceLangMatch[1];
     if (targetLangMatch) targetLanguage = targetLangMatch[1];
+
+    // Detect SDLXLIFF format (SDL Trados)
+    const isSDLXLIFF =
+      content.includes('xmlns:sdl="http://sdl.com/FileTypes/SdlXliff/1.0"') ||
+      content.includes('<sdl:seg') ||
+      content.includes('<mrk mtype="seg"');
+
+    if (isSDLXLIFF) {
+      console.log('SDLXLIFF format detected - using SDL-specific parser');
+      return this.parseSDLXLIFFContent(content, sourceLanguage, targetLanguage);
+    }
 
     // Extract translation units using regex
     // XLIFF 1.x uses <trans-unit>, XLIFF 2.0 uses <unit>
@@ -371,6 +383,89 @@ export class FileValidationService {
         });
       }
     }
+
+    return {
+      segments,
+      sourceLanguage,
+      targetLanguage,
+    };
+  }
+
+  /**
+   * Parses SDLXLIFF (SDL Trados) content
+   * SDLXLIFF stores multiple segments within a single <trans-unit> using <mrk> markers
+   * Segments are contained in <seg-source> and <seg> (or <target>) tags
+   */
+  private parseSDLXLIFFContent(
+    content: string,
+    sourceLanguage: string,
+    targetLanguage: string,
+  ): ParsedXliffData {
+    const segments: XliffSegment[] = [];
+
+    // SDLXLIFF uses <mrk mtype="seg" mid="X"> to mark segments
+    // Pattern: <mrk mtype="seg" mid="segmentNumber">content</mrk>
+    const segmentMarkerRegex =
+      /<mrk\s+mtype=["']seg["']\s+mid=["'](\d+)["'][^>]*>([\s\S]*?)<\/mrk>/gi;
+
+    let segmentMatch: RegExpExecArray | null;
+    const segmentPairs = new Map<
+      string,
+      { source?: string; target?: string }
+    >();
+
+    // Extract all marked segments
+    while ((segmentMatch = segmentMarkerRegex.exec(content)) !== null) {
+      const segmentId = segmentMatch[1];
+      const segmentContent = segmentMatch[2];
+
+      // Determine if this is inside <seg-source> or <seg> (target)
+      // SDLXLIFF uses <seg-source> for source content and <seg> for target content
+      // Check what comes before this match
+      const beforeMatch = content.substring(0, segmentMatch.index);
+      const lastSegSourceTag = beforeMatch.lastIndexOf('<seg-source');
+      const lastSegSourceCloseTag = beforeMatch.lastIndexOf('</seg-source>');
+      const lastSegTag = beforeMatch.lastIndexOf('<seg ');
+      const lastSegCloseTag = beforeMatch.lastIndexOf('</seg>');
+
+      // Also check for <target> tags as fallback
+      const lastTargetTag = beforeMatch.lastIndexOf('<target');
+      const lastTargetCloseTag = beforeMatch.lastIndexOf('</target>');
+
+      const isInSegSource = lastSegSourceTag > lastSegSourceCloseTag;
+      const isInSeg =
+        lastSegTag > lastSegCloseTag || lastTargetTag > lastTargetCloseTag;
+
+      // Get or create segment pair
+      if (!segmentPairs.has(segmentId)) {
+        segmentPairs.set(segmentId, {});
+      }
+      const pair = segmentPairs.get(segmentId)!;
+
+      // Clean the segment content
+      const cleanedText = this.cleanXMLText(segmentContent);
+
+      if (isInSegSource) {
+        pair.source = cleanedText;
+      } else if (isInSeg) {
+        pair.target = cleanedText;
+      }
+    }
+
+    // Convert segment pairs to array
+    for (const [segmentId, pair] of segmentPairs.entries()) {
+      if (pair.source) {
+        segments.push({
+          segmentId,
+          sourceText: pair.source,
+          targetText: pair.target || '',
+        });
+      }
+    }
+
+    console.log(
+      `SDLXLIFF parser extracted ${segments.length} segments from ${segmentPairs.size} segment pairs`,
+    );
 
     return {
       segments,
