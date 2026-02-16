@@ -22,7 +22,6 @@ import { AIProvidersService } from '../ai-providers/ai-providers.service';
 import { QAChecksService } from '../qa-checks/qa-checks.service';
 import { FileType } from '@prisma/client';
 import { AuthService } from '../auth/auth.service';
-import { CreditsService } from '../credits/credits.service';
 
 @Injectable()
 export class QAAnalysisService {
@@ -36,8 +35,39 @@ export class QAAnalysisService {
     private readonly qaChecksService: QAChecksService,
     @Inject(forwardRef(() => AuthService))
     private readonly authService: AuthService,
-    private readonly creditsService: CreditsService,
   ) {}
+
+  // Helper method to get project by ID for filename generation
+  async getProjectById(projectId: string) {
+    const project = await this.prisma.project.findFirst({
+      where: { id: projectId },
+    });
+
+    if (!project) {
+      throw new NotFoundException('Project not found');
+    }
+
+    return project;
+  }
+
+  // Helper method to get QA analysis with project for filename generation
+  async getQAAnalysisByIdForFilename(qaAnalysisId: string) {
+    const qaAnalysis = await this.prisma.qAAnalysis.findFirst({
+      where: { id: qaAnalysisId },
+      include: {
+        project: true,
+        sourceFile: {
+          select: { fileName: true },
+        },
+      },
+    });
+
+    if (!qaAnalysis) {
+      throw new NotFoundException('QA analysis not found');
+    }
+
+    return qaAnalysis;
+  }
 
   // Get all QA analyses for a project
   async getQAAnalysesByProjectId(
@@ -326,13 +356,22 @@ export class QAAnalysisService {
     }
 
     // Get QA analysis and segments
-    const qaAnalysis = await this.getQAAnalysisByProjectId(
-      projectId,
-      userId,
-      userRole,
-    );
-    const allSegments = await this.getSegmentsByProjectId(
-      projectId,
+    const qaAnalysis = await this.prisma.qAAnalysis.findFirst({
+      where: { projectId },
+      include: {
+        sourceFile: {
+          select: { fileName: true },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    if (!qaAnalysis) {
+      throw new NotFoundException('QA analysis not found');
+    }
+
+    const allSegments = await this.getSegmentsByQAAnalysisId(
+      qaAnalysis.id,
       userId,
       userRole,
     );
@@ -340,20 +379,55 @@ export class QAAnalysisService {
     // Conditionally filter segments based on filterType
     let segments = allSegments;
     if (filterType === 'issues_only') {
-      // Filter only segments with issues (result = "NO" and not confirmed, or result = "NOT_SURE")
+      // Filter segments with issues or manually unconfirmed segments:
+      // 1. AI found issues and not confirmed (result = "NO" and isConfirmed = false)
+      // 2. AI not sure (result = "NOT_SURE")
+      // 3. User manually unconfirmed (isConfirmed = false), except skipped segments
       segments = allSegments.filter(
         (segment) =>
-          (segment.result === 'NO' && !segment.isConfirmed) ||
-          segment.result === 'NOT_SURE',
+          segment.result === 'NOT_SURE' ||
+          (segment.result !== 'SKIPPED' && !segment.isConfirmed),
       );
     }
     // If filterType is 'all', use all segments without filtering
 
-    // Create Excel workbook
-    const workbook = XLSX.utils.book_new();
+    // Create Excel workbook using ExcelJS for better styling support
+    const workbook = new ExcelJS.Workbook();
+    const worksheet = workbook.addWorksheet('QA Analysis Report');
 
-    // Prepare data with single QA Issues column based on AI provider and detailed results
-    const excelData = segments.map((segment) => {
+    // Set column widths
+    worksheet.columns = [
+      { width: 12 }, // Segment Number
+      { width: 35 }, // Source
+      { width: 35 }, // Translation
+      { width: 60 }, // QA Issue
+      { width: 40 }, // Suggested Fix
+      { width: 50 }, // Segment Comment
+      { width: 30 }, // File Name
+    ];
+
+    // Add header row
+    const headerRow = worksheet.addRow([
+      'Segment Number',
+      'Source',
+      'Translation',
+      'QA Issue',
+      'Suggested Fix',
+      'Segment Comment',
+      'File Name',
+    ]);
+    headerRow.eachCell((cell) => {
+      cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+      cell.fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: { argb: 'FF366092' },
+      };
+      cell.alignment = { horizontal: 'center', vertical: 'middle' };
+    });
+
+    // Add data rows
+    segments.forEach((segment) => {
       let qaIssues = '';
       let suggestions = '';
 
@@ -376,10 +450,10 @@ export class QAAnalysisService {
 
         const issuesParts: string[] = [];
         if (claudeIssues && claudeResult?.result === 'NO') {
-          issuesParts.push(`Claude: ${claudeIssues}`);
+          issuesParts.push(claudeIssues);
         }
         if (geminiIssues && geminiResult?.result === 'NO') {
-          issuesParts.push(`Gemini: ${geminiIssues}`);
+          issuesParts.push(geminiIssues);
         }
 
         if (issuesParts.length > 0) {
@@ -446,7 +520,7 @@ export class QAAnalysisService {
         const claudeSuggestion = claudeResult?.suggestedFix || '';
         const geminiSuggestion = geminiResult?.suggestedFix || '';
         if (claudeSuggestion && geminiSuggestion) {
-          suggestions = `Claude: ${claudeSuggestion} | Gemini: ${geminiSuggestion}`;
+          suggestions = `${claudeSuggestion} | ${geminiSuggestion}`;
         } else {
           suggestions =
             claudeSuggestion || geminiSuggestion || segment.suggestedFix || '';
@@ -471,135 +545,29 @@ export class QAAnalysisService {
         segmentComments = 'No comments';
       }
 
-      return {
-        'Segment no.': segment.segmentOrder,
-        Source: segment.sourceText,
-        Translation: segment.targetText,
-        'QA Issues': qaIssues,
-        'Suggested Fix': suggestions || 'No suggestions',
-        'Segment Comments': segmentComments,
-      };
-    });
+      // Add row to worksheet
+      const row = worksheet.addRow([
+        segment.segmentOrder,
+        segment.sourceText,
+        segment.targetText,
+        qaIssues,
+        suggestions || 'No suggestions',
+        segmentComments,
+        qaAnalysis.sourceFile?.fileName || 'Unknown',
+      ]);
 
-    // Create worksheet
-    const worksheet = XLSX.utils.json_to_sheet(excelData);
-
-    // Set column widths for better formatting with comments column
-    const columnWidths = [
-      { wch: 12 }, // Segment no.
-      { wch: 35 }, // Source
-      { wch: 35 }, // Translation
-      { wch: 60 }, // QA Issues (wider to accommodate detailed information)
-      { wch: 40 }, // Suggested Fix
-      { wch: 50 }, // Segment Comments
-    ];
-    worksheet['!cols'] = columnWidths;
-
-    // Auto-size row heights based on content length
-    const rowHeights: { hpt?: number }[] = [];
-
-    // Header row - standard height
-    rowHeights[0] = { hpt: 20 };
-
-    // Data rows - calculate height based on content with better estimation
-    segments.forEach((segment, index) => {
-      const rowIndex = index + 1; // +1 because row 0 is header
-
-      // Get content for each column with their respective widths
-      const segmentData = excelData[index];
-      const columnContents = [
-        { content: segmentData['Segment no.'], width: 12 },
-        { content: segmentData['Source'], width: 35 },
-        { content: segmentData['Translation'], width: 35 },
-        { content: segmentData['QA Issues'], width: 60 },
-        { content: segmentData['Suggested Fix'], width: 40 },
-        { content: segmentData['Segment Comments'], width: 50 },
-      ];
-
-      // Calculate lines needed for each column more accurately
-      let maxLines = 1;
-      columnContents.forEach(({ content, width }) => {
-        const contentStr = String(content);
-        if (contentStr.length === 0) return;
-
-        // More accurate line calculation considering:
-        // - Average characters per line based on column width
-        // - Word wrapping (count spaces to estimate line breaks)
-        const avgCharsPerLine = Math.floor(width * 1.2); // More realistic estimate
-        const words = contentStr.split(' ');
-        let currentLineLength = 0;
-        let lines = 1;
-
-        words.forEach((word) => {
-          if (currentLineLength + word.length + 1 > avgCharsPerLine) {
-            lines++;
-            currentLineLength = word.length;
-          } else {
-            currentLineLength += word.length + 1; // +1 for space
-          }
-        });
-
-        maxLines = Math.max(maxLines, lines);
-      });
-
-      // Set height with better scaling - increased base height and cap
-      const baseHeight = 18; // Slightly larger base height
-      const lineHeight = 14; // Height per line
-      const maxHeight = 200; // Increased maximum height for very long content
-
-      const calculatedHeight = Math.max(
-        baseHeight,
-        Math.min(maxLines * lineHeight, maxHeight),
-      );
-      rowHeights[rowIndex] = { hpt: calculatedHeight };
-    });
-
-    worksheet['!rows'] = rowHeights;
-
-    // Style the header row (make it bold and colored)
-    const headerStyle = {
-      font: { bold: true },
-      fill: { fgColor: { rgb: '366092' } }, // Blue background like in the image
-      alignment: { horizontal: 'center' },
-    };
-
-    // Apply header styling (updated for 6 columns)
-    ['A1', 'B1', 'C1', 'D1', 'E1', 'F1'].forEach((cell) => {
-      if (worksheet[cell]) {
-        worksheet[cell].s = headerStyle;
-      }
-    });
-
-    // Apply text wrapping to all data cells for better readability
-    const wrapTextStyle = {
-      alignment: {
-        wrapText: true,
-        vertical: 'top', // Align text to top of cell
-      },
-    };
-
-    // Apply wrapping style to all data cells
-    segments.forEach((_, index) => {
-      const rowIndex = index + 2; // +2 because Excel is 1-indexed and row 1 is header
-      ['A', 'B', 'C', 'D', 'E', 'F'].forEach((col) => {
-        const cellRef = `${col}${rowIndex}`;
-        if (worksheet[cellRef]) {
-          worksheet[cellRef].s = { ...worksheet[cellRef].s, ...wrapTextStyle };
+      // Apply text wrapping to all cells in this row
+      row.eachCell((cell, colNumber) => {
+        if (colNumber >= 2) {
+          // Apply wrapping to all columns except segment number
+          cell.alignment = { wrapText: true, vertical: 'top' };
         }
       });
     });
 
-    // Add the worksheet to workbook
-    XLSX.utils.book_append_sheet(workbook, worksheet, 'QA Analysis Report');
-
-    // Generate Excel buffer
-    const excelBuffer = XLSX.write(workbook, {
-      type: 'buffer',
-      bookType: 'xlsx',
-      compression: true,
-    });
-
-    return Buffer.from(excelBuffer);
+    // Generate Excel buffer using ExcelJS
+    const buffer = await workbook.xlsx.writeBuffer();
+    return Buffer.from(buffer);
   }
 
   async exportQAAnalysisToExcelById(
@@ -609,11 +577,14 @@ export class QAAnalysisService {
     filterType: string = 'issues_only',
   ): Promise<Buffer> {
     // Everyone can access all QA analyses
-    // Get QA analysis with project information
+    // Get QA analysis with project and source file information
     const qaAnalysis = await this.prisma.qAAnalysis.findFirst({
       where: { id: qaAnalysisId },
       include: {
         project: true,
+        sourceFile: {
+          select: { fileName: true },
+        },
       },
     });
 
@@ -631,20 +602,55 @@ export class QAAnalysisService {
     // Conditionally filter segments based on filterType
     let segments = allSegments;
     if (filterType === 'issues_only') {
-      // Filter only segments with issues (result = "NO" and not confirmed, or result = "NOT_SURE")
+      // Filter segments with issues or manually unconfirmed segments:
+      // 1. AI found issues and not confirmed (result = "NO" and isConfirmed = false)
+      // 2. AI not sure (result = "NOT_SURE")
+      // 3. User manually unconfirmed (isConfirmed = false), except skipped segments
       segments = allSegments.filter(
         (segment) =>
-          (segment.result === 'NO' && !segment.isConfirmed) ||
-          segment.result === 'NOT_SURE',
+          segment.result === 'NOT_SURE' ||
+          (segment.result !== 'SKIPPED' && !segment.isConfirmed),
       );
     }
     // If filterType is 'all', use all segments without filtering
 
-    // Create Excel workbook
-    const workbook = XLSX.utils.book_new();
+    // Create Excel workbook using ExcelJS for better styling support
+    const workbook = new ExcelJS.Workbook();
+    const worksheet = workbook.addWorksheet('QA Analysis Report');
 
-    // Prepare data with single QA Issues column based on AI provider and detailed results
-    const excelData = segments.map((segment) => {
+    // Set column widths
+    worksheet.columns = [
+      { width: 12 }, // Segment Number
+      { width: 35 }, // Source
+      { width: 35 }, // Translation
+      { width: 60 }, // QA Issue
+      { width: 40 }, // Suggested Fix
+      { width: 50 }, // Segment Comment
+      { width: 30 }, // File Name
+    ];
+
+    // Add header row
+    const headerRow = worksheet.addRow([
+      'Segment Number',
+      'Source',
+      'Translation',
+      'QA Issue',
+      'Suggested Fix',
+      'Segment Comment',
+      'File Name',
+    ]);
+    headerRow.eachCell((cell) => {
+      cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+      cell.fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: { argb: 'FF366092' },
+      };
+      cell.alignment = { horizontal: 'center', vertical: 'middle' };
+    });
+
+    // Add data rows
+    segments.forEach((segment) => {
       let qaIssues = '';
       let suggestions = '';
 
@@ -667,10 +673,10 @@ export class QAAnalysisService {
 
         const issuesParts: string[] = [];
         if (claudeIssues && claudeResult?.result === 'NO') {
-          issuesParts.push(`Claude: ${claudeIssues}`);
+          issuesParts.push(claudeIssues);
         }
         if (geminiIssues && geminiResult?.result === 'NO') {
-          issuesParts.push(`Gemini: ${geminiIssues}`);
+          issuesParts.push(geminiIssues);
         }
 
         if (issuesParts.length > 0) {
@@ -737,7 +743,7 @@ export class QAAnalysisService {
         const claudeSuggestion = claudeResult?.suggestedFix || '';
         const geminiSuggestion = geminiResult?.suggestedFix || '';
         if (claudeSuggestion && geminiSuggestion) {
-          suggestions = `Claude: ${claudeSuggestion} | Gemini: ${geminiSuggestion}`;
+          suggestions = `${claudeSuggestion} | ${geminiSuggestion}`;
         } else {
           suggestions =
             claudeSuggestion || geminiSuggestion || segment.suggestedFix || '';
@@ -762,135 +768,29 @@ export class QAAnalysisService {
         segmentComments = 'No comments';
       }
 
-      return {
-        'Segment no.': segment.segmentOrder,
-        Source: segment.sourceText,
-        Translation: segment.targetText,
-        'QA Issues': qaIssues,
-        'Suggested Fix': suggestions || 'No suggestions',
-        'Segment Comments': segmentComments,
-      };
-    });
+      // Add row to worksheet
+      const row = worksheet.addRow([
+        segment.segmentOrder,
+        segment.sourceText,
+        segment.targetText,
+        qaIssues,
+        suggestions || 'No suggestions',
+        segmentComments,
+        qaAnalysis.sourceFile?.fileName || 'Unknown',
+      ]);
 
-    // Create worksheet
-    const worksheet = XLSX.utils.json_to_sheet(excelData);
-
-    // Set column widths for better formatting with comments column
-    const columnWidths = [
-      { wch: 12 }, // Segment no.
-      { wch: 35 }, // Source
-      { wch: 35 }, // Translation
-      { wch: 60 }, // QA Issues (wider to accommodate detailed information)
-      { wch: 40 }, // Suggested Fix
-      { wch: 50 }, // Segment Comments
-    ];
-    worksheet['!cols'] = columnWidths;
-
-    // Auto-size row heights based on content length
-    const rowHeights: { hpt?: number }[] = [];
-
-    // Header row - standard height
-    rowHeights[0] = { hpt: 20 };
-
-    // Data rows - calculate height based on content with better estimation
-    segments.forEach((segment, index) => {
-      const rowIndex = index + 1; // +1 because row 0 is header
-
-      // Get content for each column with their respective widths
-      const segmentData = excelData[index];
-      const columnContents = [
-        { content: segmentData['Segment no.'], width: 12 },
-        { content: segmentData['Source'], width: 35 },
-        { content: segmentData['Translation'], width: 35 },
-        { content: segmentData['QA Issues'], width: 60 },
-        { content: segmentData['Suggested Fix'], width: 40 },
-        { content: segmentData['Segment Comments'], width: 50 },
-      ];
-
-      // Calculate lines needed for each column more accurately
-      let maxLines = 1;
-      columnContents.forEach(({ content, width }) => {
-        const contentStr = String(content);
-        if (contentStr.length === 0) return;
-
-        // More accurate line calculation considering:
-        // - Average characters per line based on column width
-        // - Word wrapping (count spaces to estimate line breaks)
-        const avgCharsPerLine = Math.floor(width * 1.2); // More realistic estimate
-        const words = contentStr.split(' ');
-        let currentLineLength = 0;
-        let lines = 1;
-
-        words.forEach((word) => {
-          if (currentLineLength + word.length + 1 > avgCharsPerLine) {
-            lines++;
-            currentLineLength = word.length;
-          } else {
-            currentLineLength += word.length + 1; // +1 for space
-          }
-        });
-
-        maxLines = Math.max(maxLines, lines);
-      });
-
-      // Set height with better scaling - increased base height and cap
-      const baseHeight = 18; // Slightly larger base height
-      const lineHeight = 14; // Height per line
-      const maxHeight = 200; // Increased maximum height for very long content
-
-      const calculatedHeight = Math.max(
-        baseHeight,
-        Math.min(maxLines * lineHeight, maxHeight),
-      );
-      rowHeights[rowIndex] = { hpt: calculatedHeight };
-    });
-
-    worksheet['!rows'] = rowHeights;
-
-    // Style the header row (make it bold and colored)
-    const headerStyle = {
-      font: { bold: true },
-      fill: { fgColor: { rgb: '366092' } }, // Blue background like in the image
-      alignment: { horizontal: 'center' },
-    };
-
-    // Apply header styling (updated for 6 columns)
-    ['A1', 'B1', 'C1', 'D1', 'E1', 'F1'].forEach((cell) => {
-      if (worksheet[cell]) {
-        worksheet[cell].s = headerStyle;
-      }
-    });
-
-    // Apply text wrapping to all data cells for better readability
-    const wrapTextStyle = {
-      alignment: {
-        wrapText: true,
-        vertical: 'top', // Align text to top of cell
-      },
-    };
-
-    // Apply wrapping style to all data cells
-    segments.forEach((_, index) => {
-      const rowIndex = index + 2; // +2 because Excel is 1-indexed and row 1 is header
-      ['A', 'B', 'C', 'D', 'E', 'F'].forEach((col) => {
-        const cellRef = `${col}${rowIndex}`;
-        if (worksheet[cellRef]) {
-          worksheet[cellRef].s = { ...worksheet[cellRef].s, ...wrapTextStyle };
+      // Apply text wrapping to all cells in this row
+      row.eachCell((cell, colNumber) => {
+        if (colNumber >= 2) {
+          // Apply wrapping to all columns except segment number
+          cell.alignment = { wrapText: true, vertical: 'top' };
         }
       });
     });
 
-    // Add the worksheet to workbook
-    XLSX.utils.book_append_sheet(workbook, worksheet, 'QA Analysis Report');
-
-    // Generate Excel buffer
-    const excelBuffer = XLSX.write(workbook, {
-      type: 'buffer',
-      bookType: 'xlsx',
-      compression: true,
-    });
-
-    return Buffer.from(excelBuffer);
+    // Generate Excel buffer using ExcelJS
+    const buffer = await workbook.xlsx.writeBuffer();
+    return Buffer.from(buffer);
   }
 
   // Comment methods
@@ -1491,21 +1391,6 @@ export class QAAnalysisService {
         // Log error but don't throw since the analysis itself succeeded
       }
 
-      // Deduct credits after successful AI QA analysis (3 credits per analysis)
-      try {
-        console.log(`Deducting 3 credits for user ${userId}, analysis ${qaAnalysis.id}`);
-        const remainingCredits = await this.creditsService.deductCreditsForAnalysis(
-          userId,
-          qaAnalysis.id,
-          3, // 3 credits per AI QA analysis
-        );
-        console.log(`Credits deducted successfully. Remaining credits: ${remainingCredits}`);
-      } catch (creditError) {
-        console.error(`Failed to deduct credits for user ${userId}:`, creditError);
-        // Log error but don't fail the analysis - credits will need manual reconciliation
-        // The analysis has already been completed and saved
-      }
-
       console.log(`QA analysis job ${jobId} completed successfully`);
     } catch (error) {
       console.error(`QA analysis job ${jobId} failed:`, error);
@@ -1622,11 +1507,15 @@ export class QAAnalysisService {
       throw new NotFoundException('QA analysis not found');
     }
 
-    // Get segments with issues (AI-generated)
+    // Get segments with issues (AI-generated) or manually unconfirmed
     const segmentsWithComments = await this.prisma.segmentResult.findMany({
       where: {
         qaAnalysisId,
-        OR: [{ result: 'NO', isConfirmed: false }, { result: 'NOT_SURE' }],
+        OR: [
+          { result: 'NOT_SURE' },
+          { result: 'YES', isConfirmed: false },
+          { result: 'NO', isConfirmed: false },
+        ],
       },
       orderBy: { segmentOrder: 'asc' },
     });
@@ -1658,10 +1547,10 @@ export class QAAnalysisService {
 
         const issuesParts: string[] = [];
         if (claudeIssues && claudeResult?.result === 'NO') {
-          issuesParts.push(`Claude: ${claudeIssues}`);
+          issuesParts.push(claudeIssues);
         }
         if (geminiIssues && geminiResult?.result === 'NO') {
-          issuesParts.push(`Gemini: ${geminiIssues}`);
+          issuesParts.push(geminiIssues);
         }
 
         qaIssues =
@@ -1692,7 +1581,7 @@ export class QAAnalysisService {
         const claudeSuggestion = claudeResult?.suggestedFix || '';
         const geminiSuggestion = geminiResult?.suggestedFix || '';
         if (claudeSuggestion && geminiSuggestion) {
-          suggestions = `Claude: ${claudeSuggestion} | Gemini: ${geminiSuggestion}`;
+          suggestions = `${claudeSuggestion} | ${geminiSuggestion}`;
         } else {
           suggestions = claudeSuggestion || geminiSuggestion || '';
         }
@@ -1714,7 +1603,7 @@ export class QAAnalysisService {
       }
 
       return {
-        'Segment no.': segment.segmentOrder,
+        'Segment Number': segment.segmentOrder,
         Source: segment.sourceText,
         Translation: segment.targetText,
         'AI Issues': qaIssues,
@@ -1726,7 +1615,7 @@ export class QAAnalysisService {
     // Create AI Issues worksheet
     const aiIssuesWorksheet = XLSX.utils.json_to_sheet(aiIssuesData);
     aiIssuesWorksheet['!cols'] = [
-      { wch: 12 }, // Segment no.
+      { wch: 12 }, // Segment Number
       { wch: 35 }, // Source
       { wch: 35 }, // Translation
       { wch: 60 }, // AI Issues
@@ -1762,30 +1651,24 @@ export class QAAnalysisService {
       }
 
       return {
-        '#': index + 1,
+        'Segment Number': check.segmentOrder,
+        Source: check.sourceText,
+        Translation: check.targetText,
         Category: categoryLabels[check.checkCategory] || check.checkCategory,
         Description: check.description,
-        'Segment no.': check.segmentOrder,
-        'Source Text': check.sourceText,
-        'Target Text': check.targetText,
-        'Expected Value': check.expectedValue || '',
-        'Actual Value': check.actualValue || '',
-        Comments: checkComments,
+        'Segment Comments': checkComments,
       };
     });
 
     // Create QA Checks worksheet
     const qaChecksWorksheet = XLSX.utils.json_to_sheet(qaChecksData);
     qaChecksWorksheet['!cols'] = [
-      { wch: 5 }, // #
+      { wch: 12 }, // Segment Number
+      { wch: 35 }, // Source
+      { wch: 35 }, // Translation
       { wch: 18 }, // Category
       { wch: 50 }, // Description
-      { wch: 12 }, // Segment no.
-      { wch: 35 }, // Source Text
-      { wch: 35 }, // Target Text
-      { wch: 20 }, // Expected Value
-      { wch: 20 }, // Actual Value
-      { wch: 30 }, // Comments
+      { wch: 30 }, // Segment Comments
     ];
 
     // Add worksheets to workbook
@@ -1866,11 +1749,15 @@ export class QAAnalysisService {
         glossariesSet.add(qaAnalysis.termListFile.fileName);
       }
 
-      // Get unconfirmed AI QA issues
+      // Get unconfirmed AI QA issues or manually unconfirmed segments
       const aiIssues = await this.prisma.segmentResult.findMany({
         where: {
           qaAnalysisId: qaAnalysis.id,
-          OR: [{ result: 'NO', isConfirmed: false }, { result: 'NOT_SURE' }],
+          OR: [
+            { result: 'NOT_SURE' },
+            { result: 'YES', isConfirmed: false },
+            { result: 'NO', isConfirmed: false },
+          ],
         },
         orderBy: { segmentOrder: 'asc' },
       });
@@ -1895,10 +1782,10 @@ export class QAAnalysisService {
 
           const issuesParts: string[] = [];
           if (claudeIssues && claudeResult?.result === 'NO') {
-            issuesParts.push(`Claude: ${claudeIssues}`);
+            issuesParts.push(claudeIssues);
           }
           if (geminiIssues && geminiResult?.result === 'NO') {
-            issuesParts.push(`Gemini: ${geminiIssues}`);
+            issuesParts.push(geminiIssues);
           }
 
           issueDescription =
@@ -2342,11 +2229,15 @@ export class QAAnalysisService {
           glossariesSet.add(qaAnalysis.termListFile.fileName);
         }
 
-        // Get unconfirmed AI QA issues with comments
+        // Get unconfirmed AI QA issues with comments or manually unconfirmed segments
         const aiIssues = await this.prisma.segmentResult.findMany({
           where: {
             qaAnalysisId: qaAnalysis.id,
-            OR: [{ result: 'NO', isConfirmed: false }, { result: 'NOT_SURE' }],
+            OR: [
+              { result: 'NOT_SURE' },
+              { result: 'YES', isConfirmed: false },
+              { result: 'NO', isConfirmed: false },
+            ],
           },
           orderBy: { segmentOrder: 'asc' },
         });
@@ -2649,7 +2540,7 @@ export class QAAnalysisService {
 
     // Set column widths for Sheet 1
     sheet1.columns = [
-      { width: 15 }, // Segment no.
+      { width: 15 }, // Segment Number
       { width: 40 }, // Source
       { width: 40 }, // Translation
       { width: 40 }, // QA Issues / Category
@@ -2715,12 +2606,12 @@ export class QAAnalysisService {
 
         // AI QA Headers
         const aiQaHeaderRow = sheet1.addRow([
-          'Segment no.',
+          'Segment Number',
           'Source',
           'Translation',
-          'QA Issues',
+          'QA Issue',
           'Suggested Fix',
-          'Segment Comments',
+          'Segment Comment',
         ]);
         aiQaHeaderRow.eachCell((cell) => {
           cell.font = { bold: true };
@@ -2754,7 +2645,7 @@ export class QAAnalysisService {
 
         // Rule Based Headers
         const ruleBasedHeaderRow = sheet1.addRow([
-          'Segment no.',
+          'Segment Number',
           'Source',
           'Translation',
           'Category',

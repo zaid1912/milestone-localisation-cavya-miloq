@@ -64,9 +64,14 @@ export class FileValidationService {
       }
 
       // Check for translation units (more flexible)
-      if (!content.includes('<trans-unit') && !content.includes('<transunit')) {
+      // XLIFF 1.x uses <trans-unit>, XLIFF 2.0 uses <unit>
+      if (
+        !content.includes('<trans-unit') &&
+        !content.includes('<transunit') &&
+        !content.includes('<unit')
+      ) {
         errors.push(
-          'XLIFF file must contain translation units (<trans-unit> or <transunit>)',
+          'XLIFF file must contain translation units (<trans-unit>, <transunit>, or <unit>)',
         );
       }
 
@@ -290,17 +295,28 @@ export class FileValidationService {
     let targetLanguage = '';
 
     // Extract source and target languages
-    const sourceLangMatch = content.match(/source-language=["']([^"']+)["']/i);
-    const targetLangMatch = content.match(/target-language=["']([^"']+)["']/i);
+    // XLIFF 1.x uses source-language/target-language
+    // XLIFF 2.0 uses srcLang/trgLang
+    const sourceLangMatch =
+      content.match(/source-language=["']([^"']+)["']/i) ||
+      content.match(/srcLang=["']([^"']+)["']/i);
+    const targetLangMatch =
+      content.match(/target-language=["']([^"']+)["']/i) ||
+      content.match(/trgLang=["']([^"']+)["']/i);
 
     if (sourceLangMatch) sourceLanguage = sourceLangMatch[1];
     if (targetLangMatch) targetLanguage = targetLangMatch[1];
 
     // Extract translation units using regex
+    // XLIFF 1.x uses <trans-unit>, XLIFF 2.0 uses <unit>
     const transUnitRegex =
       /<trans-unit[^>]*?\bid=["']([^"']+)["'][^>]*>([\s\S]*?)<\/trans-unit>/gi;
+    const unitRegex =
+      /<unit[^>]*?\bid=["']([^"']+)["'][^>]*>([\s\S]*?)<\/unit>/gi;
+
     let transUnitMatch: RegExpExecArray | null;
 
+    // Parse XLIFF 1.x <trans-unit> elements
     while ((transUnitMatch = transUnitRegex.exec(content)) !== null) {
       const segmentId = transUnitMatch[1];
       const unitContent = transUnitMatch[2];
@@ -310,6 +326,37 @@ export class FileValidationService {
         /<source[^>]*>([\s\S]*?)<\/source>/i,
       );
       const targetMatch = unitContent.match(
+        /<target[^>]*>([\s\S]*?)<\/target>/i,
+      );
+
+      if (sourceMatch) {
+        const sourceText = this.cleanXMLText(sourceMatch[1]);
+        const targetText = targetMatch ? this.cleanXMLText(targetMatch[1]) : '';
+
+        segments.push({
+          segmentId,
+          sourceText,
+          targetText,
+        });
+      }
+    }
+
+    // Parse XLIFF 2.0 <unit> elements
+    while ((transUnitMatch = unitRegex.exec(content)) !== null) {
+      const segmentId = transUnitMatch[1];
+      const unitContent = transUnitMatch[2];
+
+      // XLIFF 2.0 may have <segment> wrapper
+      const segmentContent = unitContent.match(
+        /<segment[^>]*>([\s\S]*?)<\/segment>/i,
+      );
+      const contentToSearch = segmentContent ? segmentContent[1] : unitContent;
+
+      // Extract source and target text
+      const sourceMatch = contentToSearch.match(
+        /<source[^>]*>([\s\S]*?)<\/source>/i,
+      );
+      const targetMatch = contentToSearch.match(
         /<target[^>]*>([\s\S]*?)<\/target>/i,
       );
 
@@ -492,6 +539,7 @@ XLIFF/SDLXLIFF File Validation Tips:
 Supported Formats:
 - Standard XLIFF (.xliff, .xlf)
 - SDL Trados XLIFF (.sdlxliff) - includes SDL-specific metadata that is preserved
+- memoQ XLIFF (.mqxliff, .mxliff) - includes memoQ-specific metadata that is preserved
 
 Example XLIFF Structure:
 <?xml version="1.0" encoding="UTF-8"?>

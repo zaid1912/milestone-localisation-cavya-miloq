@@ -971,14 +971,13 @@ Target: ${segment.targetText}`;
         consensusResult = 'YES';
       } else if (claudeResult.result === 'NO' && geminiResult.result === 'NO') {
         consensusResult = 'NOT_SURE';
-        consensusReasons = `Claude: ${claudeResult.reasons || 'Issues found'} | Gemini: ${geminiResult.reasons || 'Issues found'}`;
+        consensusReasons = `${claudeResult.reasons || 'Issues found'} | ${geminiResult.reasons || 'Issues found'}`;
         consensusFix = claudeResult.suggestedFix || geminiResult.suggestedFix;
       } else if (claudeResult.result === 'NO' || geminiResult.result === 'NO') {
         consensusResult = 'NO';
         const noResult =
           claudeResult.result === 'NO' ? claudeResult : geminiResult;
-        const provider = claudeResult.result === 'NO' ? 'Claude' : 'Gemini';
-        consensusReasons = `${provider}: ${noResult.reasons || 'Issues found'}`;
+        consensusReasons = noResult.reasons || 'Issues found';
         consensusFix = noResult.suggestedFix;
       } else if (
         claudeResult.result === 'SKIPPED' &&

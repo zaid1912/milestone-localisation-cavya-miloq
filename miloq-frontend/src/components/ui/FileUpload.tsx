@@ -27,7 +27,7 @@ export function FileUpload({
   selectedFile,
   isUploading = false,
   uploadProgress = 0,
-  accept = ".xliff,.xlf,.sdlxliff",
+  accept = ".xliff,.xlf,.sdlxliff,.mqxliff,.mxliff",
   maxSize = 10,
   className,
   title = "Upload File",

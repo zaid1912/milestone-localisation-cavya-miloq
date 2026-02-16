@@ -354,7 +354,10 @@ export class QAAnalysisController {
       filterType,
     );
 
-    const filename = `qa-analysis-${projectId}-${Date.now()}.xlsx`;
+    const project = await this.qaAnalysisService.getProjectById(projectId);
+    const date = new Date().toISOString().split('T')[0];
+    const projectTitle = project.title.replace(/[^a-zA-Z0-9_-]/g, '_');
+    const filename = `AIQA-Analysis-${projectTitle}_${project.sourceLanguage}_to_${project.targetLanguage}-${date}.xlsx`;
 
     res.set({
       'Content-Type':
@@ -406,7 +409,19 @@ export class QAAnalysisController {
       filterType,
     );
 
-    const filename = `qa-analysis-${qaAnalysisId}-${Date.now()}.xlsx`;
+    // Get QA analysis and project details for filename
+    const qaAnalysis =
+      await this.qaAnalysisService.getQAAnalysisByIdForFilename(qaAnalysisId);
+    const date = new Date().toISOString().split('T')[0];
+    const projectTitle = qaAnalysis.project.title.replace(
+      /[^a-zA-Z0-9_-]/g,
+      '_',
+    );
+    const sourceFileName =
+      qaAnalysis.sourceFile?.fileName
+        ?.replace(/\.[^/.]+$/, '')
+        .replace(/[^a-zA-Z0-9_-]/g, '_') || 'file';
+    const filename = `QA-Analysis-${projectTitle}-${sourceFileName}_${qaAnalysis.project.sourceLanguage}_to_${qaAnalysis.project.targetLanguage}-${date}.xlsx`;
 
     res.set({
       'Content-Type':

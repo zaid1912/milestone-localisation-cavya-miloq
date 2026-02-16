@@ -34,6 +34,7 @@ import { FileBasedCheckModal } from "./FileBasedCheckModal";
 import FileBasedCheckDetailPanel from "./FileBasedCheckDetailPanel";
 import {
   fileBasedChecksApi,
+  projectsApi,
   type FileBasedCheckRun,
   type FileBasedQACheck,
   type FileBasedCheckStats,
@@ -347,12 +348,21 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
     setIsDetailPanelOpen(true);
   };
 
-  const handleExportToExcel = () => {
+  const handleExportToExcel = async () => {
     const unconfirmedChecks = filteredChecks.filter((c) => !c.isConfirmed);
 
     if (unconfirmedChecks.length === 0) {
       toast.info("No unconfirmed checks to export");
       return;
+    }
+
+    // Get project details for filename
+    let projectName = "project";
+    try {
+      const project = await projectsApi.getOne(projectId);
+      projectName = project.title.replace(/[^a-zA-Z0-9_-]/g, "_");
+    } catch (error) {
+      console.error("Failed to fetch project details:", error);
     }
 
     // Sort by file name
@@ -362,30 +372,65 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
       return fileA.localeCompare(fileB);
     });
 
-    const exportData = sortedChecks.map((check, index) => ({
-      "#": index + 1,
-      "Segment #": check.segmentOrder,
-      Category:
-        categoryLabels[check.checkCategory as CheckCategory] ||
-        check.checkCategory,
-      "Check Type": check.checkType,
-      "Source Text": check.sourceText,
-      "Target Text": check.targetText,
-      Description: check.description,
-      "Expected Value": check.expectedValue || "",
-      "Actual Value": check.actualValue || "",
-      File: check.files?.fileName || "",
-      Status: check.status,
-    }));
+    const exportData = sortedChecks.map((check) => {
+      // Format comments
+      let commentsText = "";
+      if (
+        check.file_based_check_comments &&
+        check.file_based_check_comments.length > 0
+      ) {
+        commentsText = check.file_based_check_comments
+          .map((comment, idx) => `[${idx + 1}] ${comment.content}`)
+          .join(" | ");
+      }
+
+      return {
+        "Segment Number": check.segmentOrder,
+        Source: check.sourceText,
+        Translation: check.targetText,
+        Category:
+          categoryLabels[check.checkCategory as CheckCategory] ||
+          check.checkCategory,
+        Description: check.description,
+        "Segment Comments": commentsText || "No comments",
+        "File Name": check.files?.fileName || "Unknown",
+      };
+    });
 
     const worksheet = XLSX.utils.json_to_sheet(exportData);
-    const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, worksheet, "Unconfirmed Checks");
+    // Set column widths
+    worksheet["!cols"] = [
+      { wch: 12 }, // Segment Number
+      { wch: 35 }, // Source
+      { wch: 35 }, // Translation
+      { wch: 18 }, // Category
+      { wch: 50 }, // Description
+      { wch: 30 }, // Segment Comments
+      { wch: 30 }, // File Name
+    ];
 
-    XLSX.writeFile(
-      workbook,
-      `file-based-checks-${selectedRun?.runName || "export"}-${new Date().toISOString().split("T")[0]}.xlsx`,
-    );
+    // Apply text wrapping to all cells
+    const range = XLSX.utils.decode_range(worksheet["!ref"] || "A1");
+    for (let R = range.s.r; R <= range.e.r; ++R) {
+      for (let C = range.s.c; C <= range.e.c; ++C) {
+        const cellAddress = XLSX.utils.encode_cell({ r: R, c: C });
+        if (!worksheet[cellAddress]) continue;
+        if (!worksheet[cellAddress].s) worksheet[cellAddress].s = {};
+        worksheet[cellAddress].s.alignment = {
+          wrapText: true,
+          vertical: "top",
+        };
+      }
+    }
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, "Rule Based QA");
+
+    const date = new Date().toISOString().split("T")[0];
+    const runName =
+      selectedRun?.runName?.replace(/[^a-zA-Z0-9_-]/g, "_") || "export";
+    const filename = `Rule-QA-${projectName}-${runName}-${date}.xlsx`;
+
+    XLSX.writeFile(workbook, filename);
 
     toast.success(`Exported ${unconfirmedChecks.length} unconfirmed checks`);
   };
