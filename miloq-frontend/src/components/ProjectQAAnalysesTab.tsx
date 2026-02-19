@@ -99,13 +99,14 @@ export const ProjectQAAnalysesTab: React.FC<ProjectQAAnalysesTabProps> = ({
     setIsDownloading(true);
 
     try {
-      const blob = await qaAnalysisApi.exportConsolidatedReport(
-        selectedQAAnalysis.id
+      const blob = await qaAnalysisApi.exportToExcelByQAAnalysisId(
+        selectedQAAnalysis.id,
+        "issues_only",
       );
       const url = window.URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = `consolidated-report-${selectedQAAnalysis.id}-${
+      link.download = `AI-QA-${project?.title ?? selectedQAAnalysis.id}-${
         new Date().toISOString().split("T")[0]
       }.xlsx`;
       document.body.appendChild(link);
@@ -115,14 +116,13 @@ export const ProjectQAAnalysesTab: React.FC<ProjectQAAnalysesTabProps> = ({
 
       toast({
         title: "Download successful",
-        description: "Consolidated report has been downloaded.",
+        description: "QA report has been downloaded.",
       });
     } catch (error) {
-      console.error("Failed to download consolidated report:", error);
+      console.error("Failed to download AI-QA report:", error);
       toast({
         title: "Download failed",
-        description:
-          "Failed to download consolidated report. Please try again.",
+        description: "Failed to download AI-QA report. Please try again.",
         variant: "destructive",
       });
     } finally {
@@ -471,7 +471,7 @@ export const ProjectQAAnalysesTab: React.FC<ProjectQAAnalysesTabProps> = ({
                             </Label>
                             <p className="font-medium">
                               {new Date(
-                                selectedQAAnalysis.createdAt
+                                selectedQAAnalysis.createdAt,
                               ).toLocaleString()}
                             </p>
                           </div>
@@ -558,13 +558,13 @@ export const ProjectQAAnalysesTab: React.FC<ProjectQAAnalysesTabProps> = ({
                           try {
                             if (selectedQAAnalysis?.projectInstructions) {
                               parsedInstructions = JSON.parse(
-                                selectedQAAnalysis.projectInstructions
+                                selectedQAAnalysis.projectInstructions,
                               );
                             }
                           } catch (error) {
                             console.error(
                               "Error parsing project instructions:",
-                              error
+                              error,
                             );
                           }
 
@@ -794,7 +794,7 @@ export const ProjectQAAnalysesTab: React.FC<ProjectQAAnalysesTabProps> = ({
                             onClick={() =>
                               onActiveTabChange(
                                 "segments",
-                                selectedQAAnalysis.id
+                                selectedQAAnalysis.id,
                               )
                             }
                             className="text-xs sm:text-sm bg-[#E7746C] text-white"
@@ -967,7 +967,7 @@ export const ProjectQAAnalysesTab: React.FC<ProjectQAAnalysesTabProps> = ({
                               </Label>
                               <p className="font-medium">
                                 {new Date(
-                                  selectedQAAnalysis.createdAt
+                                  selectedQAAnalysis.createdAt,
                                 ).toLocaleString()}
                               </p>
                             </div>
@@ -1054,13 +1054,13 @@ export const ProjectQAAnalysesTab: React.FC<ProjectQAAnalysesTabProps> = ({
                             try {
                               if (selectedQAAnalysis?.projectInstructions) {
                                 parsedInstructions = JSON.parse(
-                                  selectedQAAnalysis.projectInstructions
+                                  selectedQAAnalysis.projectInstructions,
                                 );
                               }
                             } catch (error) {
                               console.error(
                                 "Error parsing project instructions:",
-                                error
+                                error,
                               );
                             }
 

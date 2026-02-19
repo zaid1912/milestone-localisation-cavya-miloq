@@ -58,7 +58,8 @@ export class FilesController {
           type: 'string',
           format: 'binary',
           description:
-            'XLIFF file (.xliff, .xlf, .sdlxliff, .mqxliff, .mxliff, or .xml) for translation quality assurance. Required only if project has no XLIFF files yet.',
+            // 'XLIFF file (.xliff, .xlf, .sdlxliff, .mqxliff, .mxliff, or .xml) for translation quality assurance. Required only if project has no XLIFF files yet.',
+            'XLIFF file (.xliff, .xlf, .sdlxliff, or .xml) for translation quality assurance. Required only if project has no XLIFF files yet.',
         },
         termListFile: {
           type: 'string',
@@ -203,7 +204,8 @@ export class FilesController {
           type: 'string',
           format: 'binary',
           description:
-            'XLIFF file (.xliff, .xlf, .sdlxliff, .mqxliff, .mxliff, or .xml) for translation quality assurance',
+            // 'XLIFF file (.xliff, .xlf, .sdlxliff, .mqxliff, .mxliff, or .xml) for translation quality assurance',
+            'XLIFF file (.xliff, .xlf, .sdlxliff or .xml) for translation quality assurance',
         },
         termListFile: {
           type: 'string',
@@ -353,7 +355,7 @@ export class FilesController {
 - Returns AI analysis results in markdown format
 
 **File Requirements:**
-- **XLIFF File**: Must be valid XML with XLIFF structure, source/target elements, and language attributes. Supports .xliff, .xlf, .sdlxliff (SDL Trados), .mqxliff, and .mxliff (memoQ) formats
+- **XLIFF File**: Must be valid XML with XLIFF structure, source/target elements, and language attributes. Supports .xliff, .xlf, .sdlxliff (SDL Trados) formats
 - **Term List**: Must be CSV with bilingual columns (e.g., "source,target" or "original,translation")
 - **Style Guide**: Optional text instructions that get appended to the AI prompt
 
@@ -511,13 +513,14 @@ export class FilesController {
           xliffFile.mimetype.includes('xml') ||
           xliffFile.originalname.endsWith('.xliff') ||
           xliffFile.originalname.endsWith('.xlf') ||
-          xliffFile.originalname.endsWith('.sdlxliff') ||
-          xliffFile.originalname.endsWith('.mqxliff') ||
-          xliffFile.originalname.endsWith('.mxliff');
+          xliffFile.originalname.endsWith('.sdlxliff');
+        // xliffFile.originalname.endsWith('.mqxliff') ||
+        // xliffFile.originalname.endsWith('.mxliff');
 
         if (!isValidXliffFile) {
           throw new BadRequestException(
-            'XLIFF file must be an XML, .xliff, .xlf, .sdlxliff, .mqxliff, or .mxliff file',
+            // 'XLIFF file must be an XML, .xliff, .xlf, .sdlxliff, .mqxliff, or .mxliff file',
+            'XLIFF file must be an XML, .xliff, .xlf, .sdlxliff file',
           );
         }
       }

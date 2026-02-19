@@ -904,7 +904,7 @@ export default function ProjectDetail() {
       const url = window.URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = `QA-Analysis-${project.title}-${
+      link.download = `AI-QA-${project.title}-${
         new Date().toISOString().split("T")[0]
       }.xlsx`;
       document.body.appendChild(link);

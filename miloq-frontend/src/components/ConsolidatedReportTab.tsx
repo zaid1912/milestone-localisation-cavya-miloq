@@ -24,10 +24,12 @@ import {
 
 interface ConsolidatedReportTabProps {
   projectId: string;
+  projectName?: string;
 }
 
 export const ConsolidatedReportTab: React.FC<ConsolidatedReportTabProps> = ({
   projectId,
+  projectName,
 }) => {
   // State for data
   const [qaAnalyses, setQaAnalyses] = useState<QAAnalysisWithFiles[]>([]);
@@ -188,7 +190,7 @@ export const ConsolidatedReportTab: React.FC<ConsolidatedReportTabProps> = ({
       const url = window.URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = `consolidated-report-${projectId}-${
+      link.download = `consolidated-report-${projectName ?? projectId}-${
         new Date().toISOString().split("T")[0]
       }.xlsx`;
       document.body.appendChild(link);
