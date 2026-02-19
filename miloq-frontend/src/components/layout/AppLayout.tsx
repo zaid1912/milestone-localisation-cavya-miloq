@@ -1,4 +1,5 @@
 import { Outlet, NavLink } from "react-router-dom";
+import { TourButton } from "@/components/tour/TourButton";
 import { isEmbeddedMode } from "@/utils/embeddedMode";
 import {
   LayoutDashboard,
@@ -42,6 +43,7 @@ export function AppLayout() {
         <div className="space-y-6">
           <Outlet />
         </div>
+        <TourButton />
       </main>
     );
   }
@@ -128,6 +130,7 @@ export function AppLayout() {
           </div>
         </main>
       </div>
+      <TourButton />
     </div>
   );
 }

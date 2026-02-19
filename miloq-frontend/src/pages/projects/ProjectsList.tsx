@@ -374,14 +374,14 @@ export default function ProjectsList() {
   return (
     <>
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div id="tour-projects-header" className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold">Projects</h1>
           <p className="text-muted-foreground text-sm sm:text-base">
             Manage your localization QA projects
           </p>
         </div>
-        <Button asChild className="w-full sm:w-auto">
+        <Button id="tour-new-project-btn" asChild className="w-full sm:w-auto">
           <Link to="/new-project">
             <Plus className="mr-2 h-4 w-4" />
             New Project
@@ -467,7 +467,7 @@ export default function ProjectsList() {
       </div>
 
       {/* Projects Table Container with Fixed Height and Scrolling */}
-      <div className="flex flex-col h-[calc(100vh-240px)] rounded-md border overflow-hidden">
+      <div id="tour-projects-table" className="flex flex-col h-[calc(100vh-240px)] rounded-md border overflow-hidden">
         <div className="flex-1 overflow-auto">
           <Table>
             <TableHeader className="sticky top-0 bg-background z-10">
