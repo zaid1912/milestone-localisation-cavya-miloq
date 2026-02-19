@@ -634,7 +634,7 @@ XLIFF/SDLXLIFF File Validation Tips:
 Supported Formats:
 - Standard XLIFF (.xliff, .xlf)
 - SDL Trados XLIFF (.sdlxliff) - includes SDL-specific metadata that is preserved
-- memoQ XLIFF (.mqxliff, .mxliff) - includes memoQ-specific metadata that is preserved
+
 
 Example XLIFF Structure:
 <?xml version="1.0" encoding="UTF-8"?>

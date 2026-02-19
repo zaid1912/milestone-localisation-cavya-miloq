@@ -27,7 +27,8 @@ export function FileUpload({
   selectedFile,
   isUploading = false,
   uploadProgress = 0,
-  accept = ".xliff,.xlf,.sdlxliff,.mqxliff,.mxliff",
+  // accept = ".xliff,.xlf,.sdlxliff,.mqxliff,.mxliff",
+  accept = ".xliff,.xlf,.sdlxliff",
   maxSize = 10,
   className,
   title = "Upload File",
@@ -61,7 +62,7 @@ export function FileUpload({
             ? "CSV, XLSX, or XLS"
             : "supported";
       setError(
-        `File ${file.name} is not supported. Please upload ${fileTypeText} files.`
+        `File ${file.name} is not supported. Please upload ${fileTypeText} files.`,
       );
       return false;
     }
@@ -143,7 +144,9 @@ export function FileUpload({
           "border-2 border-dashed transition-colors",
           isDragOver && "border-primary bg-primary/5",
           error && "border-destructive",
-          hasFiles && !error && "border-green-500 bg-green-50 dark:bg-green-950"
+          hasFiles &&
+            !error &&
+            "border-green-500 bg-green-50 dark:bg-green-950",
         )}
         onDrop={handleDrop}
         onDragOver={handleDragOver}
