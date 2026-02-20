@@ -226,7 +226,7 @@ export default function NewProject() {
                 control={form.control}
                 name="projectId"
                 render={({ field }) => (
-                  <FormItem>
+                  <FormItem id="tour-project-id">
                     <FormLabel>Project ID *</FormLabel>
                     <FormControl>
                       <Input placeholder="Enter project ID" {...field} />
@@ -240,7 +240,7 @@ export default function NewProject() {
                 control={form.control}
                 name="clientName"
                 render={({ field }) => (
-                  <FormItem>
+                  <FormItem id="tour-client-select">
                     <FormLabel>Client Name *</FormLabel>
                     <Select
                       onValueChange={(value) => {
@@ -287,7 +287,7 @@ export default function NewProject() {
             <Button variant="outline" asChild>
               <Link to="/projects">Cancel</Link>
             </Button>
-            <Button type="submit" disabled={isLoading} variant="secondary">
+            <Button id="tour-create-project-btn" type="submit" disabled={isLoading} variant="secondary">
               {isLoading ? (
                 <>
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />

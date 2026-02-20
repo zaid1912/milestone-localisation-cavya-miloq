@@ -1451,8 +1451,9 @@ export default function ProjectDetail() {
 
           {/* Tabs */}
           <Tabs value={activeTab} onValueChange={setActiveTab}>
-            <TabsList className="grid w-full grid-cols-5">
+            <TabsList id="tour-project-tabs" className="grid w-full grid-cols-5">
               <TabsTrigger
+                id="tour-tab-assets"
                 value="assets"
                 className="flex items-center gap-1 sm:gap-2 text-xs sm:text-sm"
               >
@@ -1461,6 +1462,7 @@ export default function ProjectDetail() {
                 <span className="xs:hidden">Project Information</span>
               </TabsTrigger>
               <TabsTrigger
+                id="tour-tab-qa"
                 value="qa-analyses"
                 className="flex items-center gap-1 sm:gap-2 text-xs sm:text-sm"
               >
@@ -1477,6 +1479,7 @@ export default function ProjectDetail() {
                 <span className="xs:hidden">Segments</span>
               </TabsTrigger> */}
               <TabsTrigger
+                id="tour-tab-checks"
                 value="qa-checks"
                 className="flex items-center gap-1 sm:gap-2 text-xs sm:text-sm"
               >
@@ -1485,6 +1488,7 @@ export default function ProjectDetail() {
                 <span className="xs:hidden">Traditional Checks</span>
               </TabsTrigger>
               <TabsTrigger
+                id="tour-tab-consistency"
                 value="consistency"
                 className="flex items-center gap-1 sm:gap-2 text-xs sm:text-sm"
               >
@@ -1495,6 +1499,7 @@ export default function ProjectDetail() {
                 <span className="xs:hidden">Consistency Between Files</span>
               </TabsTrigger>
               <TabsTrigger
+                id="tour-tab-report"
                 value="consolidated-report"
                 className="flex items-center gap-1 sm:gap-2 text-xs sm:text-sm"
               >

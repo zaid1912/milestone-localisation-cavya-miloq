@@ -1,5 +1,11 @@
-import React from "react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import React, { useState } from "react";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
@@ -20,8 +26,10 @@ import {
   FileSpreadsheet,
   Sparkles,
   Loader2,
+  HelpCircle,
 } from "lucide-react";
 import { UserAIPreference } from "@/lib/api";
+import Joyride, { CallBackProps, STATUS, Step } from "react-joyride";
 
 interface ProjectFile {
   id: string;
@@ -83,6 +91,90 @@ interface ProjectAssetsTabProps {
   onAIModelChange: (aiMode: string | null) => void;
 }
 
+const TOUR_KEY = "miloq-instructions-tour-seen";
+
+const tourSteps: Step[] = [
+  {
+    target: "#project-instructions-section",
+    title: "Project Instructions",
+    content:
+      "These optional fields guide the AI during QA analysis. The more detail you provide, the more accurate and targeted the results.",
+    placement: "top",
+    disableBeacon: true,
+  },
+  {
+    target: "#tone",
+    title: "Tone",
+    content: (
+      <div>
+        <p>Tell the AI what writing style to enforce in the translation.</p>
+        <p className="mt-2 text-sm italic text-muted-foreground">
+          Example: "The tone must be formal and professional. Avoid
+          colloquialisms and contractions."
+        </p>
+      </div>
+    ),
+    placement: "top",
+  },
+  {
+    target: "#gender-handling",
+    title: "How to Handle Gender",
+    content: (
+      <div>
+        <p>
+          Guide how the AI flags gender-specific language in the translation.
+        </p>
+        <p className="mt-2 text-sm italic text-muted-foreground">
+          Example: "Use gender-neutral language throughout. Avoid gendered
+          pronouns where possible."
+        </p>
+      </div>
+    ),
+    placement: "top",
+  },
+  {
+    target: "#style-guide-highlights",
+    title: "Style Guide Highlights",
+    content: (
+      <div>
+        <p>
+          Paste key rules from your client's style guide — the AI will flag any
+          violations it finds.
+        </p>
+        <p className="mt-2 text-sm italic text-muted-foreground">
+          Example: "Use Oxford comma. Numbers below 10 must be spelled out.
+          Avoid passive voice."
+        </p>
+      </div>
+    ),
+    placement: "top",
+  },
+  {
+    target: "#audience",
+    title: "Audience",
+    content: (
+      <div>
+        <p>
+          Describe who will read the final translation. This helps the AI assess
+          register, clarity, and appropriateness.
+        </p>
+        <p className="mt-2 text-sm italic text-muted-foreground">
+          Example: "End customers, retail stores" or "Medical professionals,
+          native English speakers."
+        </p>
+      </div>
+    ),
+    placement: "top",
+  },
+  {
+    target: ".save-instructions-btn",
+    title: "Save Your Instructions",
+    content:
+      "Always save your instructions before running AI QA. These settings are applied to every analysis run in this project.",
+    placement: "top",
+  },
+];
+
 export const ProjectAssetsTab: React.FC<ProjectAssetsTabProps> = ({
   isLoadingStatus,
   selectedXliffFile,
@@ -123,10 +215,53 @@ export const ProjectAssetsTab: React.FC<ProjectAssetsTabProps> = ({
     };
     return labels[mode] || mode;
   };
+  const [tourRun, setTourRun] = useState(false);
+
+  const handleTourCallback = (data: CallBackProps) => {
+    const { status } = data;
+    if (
+      status === STATUS.FINISHED ||
+      status === STATUS.SKIPPED
+    ) {
+      localStorage.setItem(TOUR_KEY, "true");
+      setTourRun(false);
+    }
+  };
+
   console.log("projectStatus:", projectStatus);
   console.log("projectInstructions:", projectInstructions);
   return (
     <div className="space-y-4 sm:space-y-6">
+      <Joyride
+        steps={tourSteps}
+        run={tourRun}
+        continuous
+        showProgress
+        showSkipButton
+        scrollToFirstStep
+        callback={handleTourCallback}
+        styles={{
+          options: {
+            primaryColor: "hsl(var(--primary))",
+            zIndex: 10000,
+          },
+          tooltipTitle: {
+            fontSize: "0.9rem",
+            fontWeight: 600,
+          },
+          tooltipContent: {
+            fontSize: "0.85rem",
+            paddingTop: "0.5rem",
+          },
+        }}
+        locale={{
+          back: "Back",
+          close: "Close",
+          last: "Done",
+          next: "Next",
+          skip: "Skip tour",
+        }}
+      />
       {isLoadingStatus ? (
         <Card>
           <CardContent className="p-4 sm:p-6">
@@ -418,12 +553,29 @@ export const ProjectAssetsTab: React.FC<ProjectAssetsTabProps> = ({
               )}
             </CardContent>
           </Card>
-          <Card>
+          <Card id="project-instructions-section">
             <CardHeader className="p-4 sm:p-6">
-              <CardTitle className="flex items-center gap-2 text-lg sm:text-xl">
-                <Settings className="h-4 w-4 sm:h-5 sm:w-5" />
-                Project Instructions
-              </CardTitle>
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex-1">
+                  <CardTitle className="flex items-center gap-2 text-lg sm:text-xl">
+                    <Settings className="h-4 w-4 sm:h-5 sm:w-5" />
+                    Project Instructions
+                  </CardTitle>
+                  <CardDescription className="text-sm text-muted-foreground mt-1">
+                    These settings guide the AI during QA analysis. More
+                    specific instructions = more accurate results.
+                  </CardDescription>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setTourRun(true)}
+                  className="shrink-0 gap-1.5 text-xs"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  Guide
+                </Button>
+              </div>
             </CardHeader>
             {projectStatus?.canUpload || projectStatus?.hasFiles ? (
               <CardContent className="space-y-4">
@@ -453,10 +605,29 @@ export const ProjectAssetsTab: React.FC<ProjectAssetsTabProps> = ({
 
                 {/* Tone */}
                 <div className="space-y-2">
-                  <Label htmlFor="tone" className="text-sm font-medium">
-                    Tone{" "}
-                    <span className="text-muted-foreground">(Optional)</span>
-                  </Label>
+                  <div className="flex items-center gap-1.5">
+                    <Label htmlFor="tone" className="text-sm font-medium">
+                      Tone{" "}
+                      <span className="text-muted-foreground">(Optional)</span>
+                    </Label>
+                    <TooltipProvider delayDuration={200}>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <HelpCircle className="h-3.5 w-3.5 text-muted-foreground cursor-help shrink-0" />
+                        </TooltipTrigger>
+                        <TooltipContent side="right" className="max-w-xs">
+                          <p>
+                            Tell the AI what writing style to enforce in the
+                            translation.
+                          </p>
+                          <p className="mt-1 text-muted-foreground italic">
+                            Example: "The tone must be formal and professional.
+                            Avoid colloquialisms and contractions."
+                          </p>
+                        </TooltipContent>
+                      </Tooltip>
+                    </TooltipProvider>
+                  </div>
                   <p className="text-xs text-yellow-800">
                     The character limit is 350
                   </p>
@@ -478,13 +649,32 @@ export const ProjectAssetsTab: React.FC<ProjectAssetsTabProps> = ({
 
                 {/* Gender Handling */}
                 <div className="space-y-2">
-                  <Label
-                    htmlFor="gender-handling"
-                    className="text-sm font-medium"
-                  >
-                    How to Handle Gender{" "}
-                    <span className="text-muted-foreground">(Optional)</span>
-                  </Label>
+                  <div className="flex items-center gap-1.5">
+                    <Label
+                      htmlFor="gender-handling"
+                      className="text-sm font-medium"
+                    >
+                      How to Handle Gender{" "}
+                      <span className="text-muted-foreground">(Optional)</span>
+                    </Label>
+                    <TooltipProvider delayDuration={200}>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <HelpCircle className="h-3.5 w-3.5 text-muted-foreground cursor-help shrink-0" />
+                        </TooltipTrigger>
+                        <TooltipContent side="right" className="max-w-xs">
+                          <p>
+                            Guide how the AI flags gender-specific language in
+                            the translation.
+                          </p>
+                          <p className="mt-1 text-muted-foreground italic">
+                            Example: "Use gender-neutral language throughout.
+                            Avoid gendered pronouns where possible."
+                          </p>
+                        </TooltipContent>
+                      </Tooltip>
+                    </TooltipProvider>
+                  </div>
                   <p className="text-xs text-yellow-800">
                     The character limit is 350
                   </p>
@@ -506,16 +696,36 @@ export const ProjectAssetsTab: React.FC<ProjectAssetsTabProps> = ({
 
                 {/* Style Guide Highlights */}
                 <div className="space-y-2">
-                  <Label
-                    htmlFor="style-guide-highlights"
-                    className="text-sm font-medium"
-                  >
-                    Style Guide Highlights{" "}
-                    <span className="text-muted-foreground">(Optional)</span>{" "}
-                    <br />
-                    For best results, keep these instructions brief and to the
-                    point
-                  </Label>
+                  <div className="flex items-center gap-1.5">
+                    <Label
+                      htmlFor="style-guide-highlights"
+                      className="text-sm font-medium"
+                    >
+                      Style Guide Highlights{" "}
+                      <span className="text-muted-foreground">(Optional)</span>
+                    </Label>
+                    <TooltipProvider delayDuration={200}>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <HelpCircle className="h-3.5 w-3.5 text-muted-foreground cursor-help shrink-0" />
+                        </TooltipTrigger>
+                        <TooltipContent side="right" className="max-w-xs">
+                          <p>
+                            Paste the key rules from your client's style guide.
+                            The AI will flag any violations it finds.
+                          </p>
+                          <p className="mt-1 text-muted-foreground italic">
+                            Example: "Use Oxford comma. Numbers below 10 must be
+                            spelled out. Avoid passive voice."
+                          </p>
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            For best results, keep these instructions brief and
+                            to the point.
+                          </p>
+                        </TooltipContent>
+                      </Tooltip>
+                    </TooltipProvider>
+                  </div>
                   <p className="text-xs text-yellow-800">
                     The character limit is 500
                   </p>
@@ -537,10 +747,30 @@ export const ProjectAssetsTab: React.FC<ProjectAssetsTabProps> = ({
 
                 {/* Audience */}
                 <div className="space-y-2">
-                  <Label htmlFor="audience" className="text-sm font-medium">
-                    Audience{" "}
-                    <span className="text-muted-foreground">(Optional)</span>
-                  </Label>
+                  <div className="flex items-center gap-1.5">
+                    <Label htmlFor="audience" className="text-sm font-medium">
+                      Audience{" "}
+                      <span className="text-muted-foreground">(Optional)</span>
+                    </Label>
+                    <TooltipProvider delayDuration={200}>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <HelpCircle className="h-3.5 w-3.5 text-muted-foreground cursor-help shrink-0" />
+                        </TooltipTrigger>
+                        <TooltipContent side="right" className="max-w-xs">
+                          <p>
+                            Describe who will read the final translation. This
+                            helps the AI assess register, clarity, and
+                            appropriateness.
+                          </p>
+                          <p className="mt-1 text-muted-foreground italic">
+                            Example: "End customers, retail stores" or "Medical
+                            professionals, native English speakers."
+                          </p>
+                        </TooltipContent>
+                      </Tooltip>
+                    </TooltipProvider>
+                  </div>
                   <p className="text-xs text-yellow-800">
                     The character limit is 350
                   </p>
@@ -559,7 +789,7 @@ export const ProjectAssetsTab: React.FC<ProjectAssetsTabProps> = ({
                   <Button
                     onClick={onSaveInstructions}
                     disabled={isRunningQA || isUploading}
-                    className="w-full"
+                    className="w-full save-instructions-btn"
                     size="lg"
                   >
                     <Settings className="mr-2 h-4 w-4" />
