@@ -1,5 +1,11 @@
 import React, { useState } from "react";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import {
   Tooltip,
   TooltipContent,
@@ -219,10 +225,7 @@ export const ProjectAssetsTab: React.FC<ProjectAssetsTabProps> = ({
 
   const handleTourCallback = (data: CallBackProps) => {
     const { status } = data;
-    if (
-      status === STATUS.FINISHED ||
-      status === STATUS.SKIPPED
-    ) {
+    if (status === STATUS.FINISHED || status === STATUS.SKIPPED) {
       localStorage.setItem(TOUR_KEY, "true");
       setTourRun(false);
     }
@@ -406,12 +409,12 @@ export const ProjectAssetsTab: React.FC<ProjectAssetsTabProps> = ({
                     selectedFile={selectedXliffFile}
                     isUploading={isUploading}
                     uploadProgress={uploadProgress}
-                    // accept=".xliff,.xlf,.sdlxliff,.mqxliff,.mxliff"
-                    accept=".xliff,.xlf,.sdlxliff"
+                    accept=".xliff,.xlf,.sdlxliff,.mqxliff,.mxliff"
+                    // accept=".xliff,.xlf,.sdlxliff"
                     maxSize={10}
                     title="Upload XLIFF File(s)"
-                    // description="Drag and drop your XLIFF, SDLXLIFF, MQXLIFF, or MXLIFF file(s) here, or click to browse. You can select multiple files."
-                    description="Drag and drop your XLIFF or SDLXLIFF file(s) here, or click to browse. You can select multiple files."
+                    description="Drag and drop your XLIFF, SDLXLIFF, MQXLIFF, or MXLIFF file(s) here, or click to browse. You can select multiple files."
+                    // description="Drag and drop your XLIFF or SDLXLIFF file(s) here, or click to browse. You can select multiple files."
                     fileType="xliff"
                     multiple={true}
                     infoText="All files must be for the same language pair"

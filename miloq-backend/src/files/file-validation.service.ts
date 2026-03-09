@@ -288,7 +288,7 @@ export class FileValidationService {
 
   /**
    * Parses XLIFF content and extracts segments data
-   * Supports: Standard XLIFF 1.x, XLIFF 2.0, and SDLXLIFF (SDL Trados)
+   * Supports: Standard XLIFF 1.x, XLIFF 2.0, SDLXLIFF (SDL Trados), and MXLIFF (memoQ)
    */
   parseXLIFFContent(content: string): ParsedXliffData {
     const segments: XliffSegment[] = [];
@@ -308,11 +308,26 @@ export class FileValidationService {
     if (sourceLangMatch) sourceLanguage = sourceLangMatch[1];
     if (targetLangMatch) targetLanguage = targetLangMatch[1];
 
-    // Detect SDLXLIFF format (SDL Trados)
+    // Detect mxliff format (memoQ XLIFF or Phrase/Memsource XLIFF)
+    // These formats use standard <trans-unit>/<source>/<target> structure
+    // and should NOT be routed through the SDLXLIFF parser
+    const isMXLIFF =
+      content.includes('xmlns:mq=') || // memoQ XLIFF
+      content.includes('MQXliff') || // memoQ XLIFF alternative
+      content.includes('memsource.com') || // Phrase/Memsource XLIFF
+      content.includes('mxlf/2.0'); // Phrase/Memsource mxlf namespace URI
+
+    // Detect SDLXLIFF format (SDL Trados) - only for genuine SDL files, not mxliff
     const isSDLXLIFF =
-      content.includes('xmlns:sdl="http://sdl.com/FileTypes/SdlXliff/1.0"') ||
-      content.includes('<sdl:seg') ||
-      content.includes('<mrk mtype="seg"');
+      !isMXLIFF &&
+      (content.includes('xmlns:sdl="http://sdl.com/FileTypes/SdlXliff/1.0"') ||
+        content.includes('<sdl:seg') ||
+        content.includes('<mrk mtype="seg"'));
+
+    if (isMXLIFF) {
+      console.log('MXLIFF (memoQ) format detected - using mxliff-specific parser');
+      return this.parseMXLIFFContent(content, sourceLanguage, targetLanguage);
+    }
 
     if (isSDLXLIFF) {
       console.log('SDLXLIFF format detected - using SDL-specific parser');
@@ -383,6 +398,130 @@ export class FileValidationService {
         });
       }
     }
+
+    return {
+      segments,
+      sourceLanguage,
+      targetLanguage,
+    };
+  }
+
+  /**
+   * Parses MXLIFF (memoQ XLIFF) content
+   * memoQ format uses <seg-source> with <mrk mtype="seg"> for source segmentation,
+   * but <target> may be plain text OR also have <mrk> elements.
+   * This parser processes per-trans-unit and handles both cases.
+   */
+  private parseMXLIFFContent(
+    content: string,
+    sourceLanguage: string,
+    targetLanguage: string,
+  ): ParsedXliffData {
+    const segments: XliffSegment[] = [];
+    let segmentCounter = 0;
+
+    // Process each <trans-unit> individually
+    const transUnitRegex = /<trans-unit[^>]*>([\s\S]*?)<\/trans-unit>/gi;
+    let tuMatch: RegExpExecArray | null;
+
+    while ((tuMatch = transUnitRegex.exec(content)) !== null) {
+      const tuContent = tuMatch[1];
+
+      // Get source text - prefer <seg-source> mrk elements, fall back to <source>
+      const segSourceMatch = tuContent.match(
+        /<seg-source[^>]*>([\s\S]*?)<\/seg-source>/i,
+      );
+      const plainSourceMatch = tuContent.match(
+        /<source[^>]*>([\s\S]*?)<\/source>/i,
+      );
+      const targetMatch = tuContent.match(/<target[^>]*>([\s\S]*?)<\/target>/i);
+
+      // Extract target text - clean all XML tags (handles both mrk-wrapped and plain text)
+      const rawTargetContent = targetMatch ? targetMatch[1] : '';
+      const targetText = this.cleanXMLText(rawTargetContent);
+
+      if (segSourceMatch) {
+        // memoQ with <seg-source>: extract individual <mrk mtype="seg"> segments
+        const mrkRegex =
+          /<mrk[^>]+mtype=["']seg["'][^>]*mid=["'](\d+)["'][^>]*>([\s\S]*?)<\/mrk>/gi;
+        let mrkMatch: RegExpExecArray | null;
+        const sourceMrks: Array<{ mid: string; text: string }> = [];
+
+        while ((mrkMatch = mrkRegex.exec(segSourceMatch[1])) !== null) {
+          sourceMrks.push({
+            mid: mrkMatch[1],
+            text: this.cleanXMLText(mrkMatch[2]),
+          });
+        }
+
+        // Also try mtype before mid order
+        if (sourceMrks.length === 0) {
+          const mrkRegex2 =
+            /<mrk[^>]+mid=["'](\d+)["'][^>]*mtype=["']seg["'][^>]*>([\s\S]*?)<\/mrk>/gi;
+          let mrkMatch2: RegExpExecArray | null;
+          while ((mrkMatch2 = mrkRegex2.exec(segSourceMatch[1])) !== null) {
+            sourceMrks.push({
+              mid: mrkMatch2[1],
+              text: this.cleanXMLText(mrkMatch2[2]),
+            });
+          }
+        }
+
+        if (sourceMrks.length > 0) {
+          // Try to find mrk-wrapped targets for each source mrk
+          const targetMrks = new Map<string, string>();
+          if (rawTargetContent) {
+            const targetMrkRegex1 =
+              /<mrk[^>]+mtype=["']seg["'][^>]*mid=["'](\d+)["'][^>]*>([\s\S]*?)<\/mrk>/gi;
+            let tMrkMatch: RegExpExecArray | null;
+            while (
+              (tMrkMatch = targetMrkRegex1.exec(rawTargetContent)) !== null
+            ) {
+              targetMrks.set(tMrkMatch[1], this.cleanXMLText(tMrkMatch[2]));
+            }
+            if (targetMrks.size === 0) {
+              const targetMrkRegex2 =
+                /<mrk[^>]+mid=["'](\d+)["'][^>]*mtype=["']seg["'][^>]*>([\s\S]*?)<\/mrk>/gi;
+              let tMrkMatch2: RegExpExecArray | null;
+              while (
+                (tMrkMatch2 = targetMrkRegex2.exec(rawTargetContent)) !== null
+              ) {
+                targetMrks.set(tMrkMatch2[1], this.cleanXMLText(tMrkMatch2[2]));
+              }
+            }
+          }
+
+          for (const sourceMrk of sourceMrks) {
+            segmentCounter++;
+            // Use mrk-specific target if found, otherwise use full plain target text
+            const segTargetText =
+              targetMrks.get(sourceMrk.mid) ||
+              (sourceMrks.length === 1 ? targetText : '');
+            segments.push({
+              segmentId: sourceMrk.mid,
+              sourceText: sourceMrk.text,
+              targetText: segTargetText,
+            });
+          }
+          continue;
+        }
+      }
+
+      // Fallback: use plain <source> and <target> (standard XLIFF style)
+      if (plainSourceMatch) {
+        const sourceText = this.cleanXMLText(plainSourceMatch[1]);
+        if (sourceText) {
+          segmentCounter++;
+          segments.push({
+            segmentId: String(segmentCounter),
+            sourceText,
+            targetText,
+          });
+        }
+      }
+    }
+
+    console.log(`MXLIFF parser extracted ${segments.length} segments`);
 
     return {
       segments,
@@ -475,11 +614,16 @@ export class FileValidationService {
   }
 
   /**
-   * Cleans XML text by removing tags and normalizing whitespace
+   * Cleans XML text by removing tags, decoding HTML entities, and normalizing whitespace
    */
   private cleanXMLText(text: string): string {
     return text
       .replace(/<[^>]*>/g, '') // Remove all XML tags
+      .replace(/&amp;/g, '&') // Decode HTML entities
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&apos;/g, "'")
       .replace(/\s+/g, ' ') // Normalize whitespace
       .trim();
   }
@@ -634,6 +778,7 @@ XLIFF/SDLXLIFF File Validation Tips:
 Supported Formats:
 - Standard XLIFF (.xliff, .xlf)
 - SDL Trados XLIFF (.sdlxliff) - includes SDL-specific metadata that is preserved
+- .mxliff file
 
 
 Example XLIFF Structure:

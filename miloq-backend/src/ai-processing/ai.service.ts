@@ -867,10 +867,14 @@ Target: ${segment.targetText}`;
         trimmedLine = trimmedLine.replace(/^segment_id:\s*/, '');
       }
 
-      const match = trimmedLine.match(/^(\d+|[a-zA-Z0-9_-]+):\s*(.+)$/);
+      // Use non-greedy match anchored to known result keywords to support segment IDs
+      // that contain colons (e.g. Phrase/Memsource format: "taskId:segmentNum: YES")
+      const match = trimmedLine.match(
+        /^(.+?):\s*(YES|SKIPPED|NOT_SURE|NO:.*)$/,
+      );
       if (match) {
         matchedLines++;
-        let segmentId = match[1];
+        let segmentId = match[1].trim();
         // Handle Gemini returning SEGMENT_ID_ prefix
         if (segmentId.startsWith('SEGMENT_ID_')) {
           segmentId = segmentId.replace('SEGMENT_ID_', '');
