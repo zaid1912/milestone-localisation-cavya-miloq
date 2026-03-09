@@ -172,7 +172,7 @@ function LoginComponent() {
             </div>
 
             {/* Headline */}
-            <div className="mb-8">
+            <div className="mb-10">
               <h1 className="text-4xl lg:text-5xl font-bold leading-tight mb-4 text-foreground">
                 4 AI-Powered Translation Tools,{" "}
                 <br className="hidden lg:block" />
@@ -190,10 +190,10 @@ function LoginComponent() {
               {/* CavyaQA - Yellow */}
               <div className="relative">
                 <span
-                  className="absolute -top-3 left-1/2 -translate-x-1/4 z-10 text-xs font-medium px-3 py-1 text-gray-700 whitespace-nowrap"
+                  className="absolute -top-6 left-1/2 -translate-x-1/4 z-10 text-xs font-medium px-3 py-1 text-gray-700 whitespace-nowrap"
                   style={{
                     background:
-                      "radial-gradient(ellipse at center, rgba(243, 122, 126, 0.45) 0%, rgba(243, 122, 126, 0) 85%)",
+                      "radial-gradient(ellipse at center, rgba(211, 63, 68, 0.45) 0%, rgba(242, 97, 102, 0) 85%)",
                   }}
                 >
                   AI Linguistic QA
@@ -275,7 +275,7 @@ function LoginComponent() {
           </div>
 
           {/* Right: Login form */}
-          <div className="flex items-center justify-center px-8 py-14 lg:px-16 lg:w-[480px] xl:w-[520px]">
+          <div className="flex items-center py-14 lg:w-[520px]">
             <div className="w-full max-w-md">
               {/* Header */}
               <div className="mb-8">
