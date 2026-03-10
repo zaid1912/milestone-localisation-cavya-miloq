@@ -159,7 +159,7 @@ function LoginComponent() {
         {/* Main content */}
         <div className="flex-1 flex flex-col lg:flex-row">
           {/* Left: Marketing panel */}
-          <div className="flex-1 flex flex-col px-10 py-10 lg:px-16 lg:py-14">
+          <div className="w-full lg:w-[58%] flex flex-col px-10 py-10 lg:px-16 lg:py-14">
             {/* Logo */}
             <div className="mb-10">
               <Image
@@ -190,7 +190,7 @@ function LoginComponent() {
               {/* CavyaQA - Yellow */}
               <div className="relative">
                 <span
-                  className="absolute -top-6 left-1/2 -translate-x-1/4 z-10 text-xs font-medium px-3 py-1 text-gray-700 whitespace-nowrap"
+                  className="absolute -top-3 left-1/2 -translate-x-1/4 z-10 text-xs font-medium px-3 py-1 text-gray-700 whitespace-nowrap"
                   style={{
                     background:
                       "radial-gradient(ellipse at center, rgba(211, 63, 68, 0.45) 0%, rgba(242, 97, 102, 0) 85%)",
@@ -275,8 +275,12 @@ function LoginComponent() {
           </div>
 
           {/* Right: Login form */}
-          <div className="flex items-center py-14 lg:w-[520px]">
+          <div className="w-full lg:w-[42%] flex flex-col px-10 py-10 lg:px-16 lg:py-14">
             <div className="w-full max-w-md">
+              {/* Spacer matching logo section height so "Welcome back" aligns with heading */}
+              <div className="hidden lg:block mb-10">
+                <div className="h-10 mb-4" />
+              </div>
               {/* Header */}
               <div className="mb-8">
                 <h2 className="text-3xl font-bold mb-2 text-foreground">

@@ -647,76 +647,65 @@ async function processMultiplePDFsSeparately(params: {
     supabase,
   } = params;
 
-  console.log(`Processing ${file_content.length} files separately...`);
+  console.log(`Processing ${file_content.length} files separately (in parallel)...`);
 
-  const styleGuideResults: string[] = [];
-  let totalInputTokens = 0;
-  let totalOutputTokens = 0;
+  // Process all files in parallel to stay within Vercel's 300s timeout
+  const results = await Promise.all(
+    file_content.map((content, i) => {
+      const fileType = file_types[i];
+      const fileName = file_names?.[i] || `File ${i + 1}`;
+      const fileNote = `Generate style guide for this document: ${fileName}. This is file ${i + 1} of ${file_content.length} total files.`;
 
-  // Process each file individually
-  for (let i = 0; i < file_content.length; i++) {
-    const fileType = file_types[i];
+      console.log(`Processing file ${i + 1}/${file_content.length}: ${fileName}`);
+
+      if (fileType === "application/pdf") {
+        return processSingleFile({
+          pdfUrl: content,
+          fileName,
+          fileIndex: i,
+          totalFiles: file_content.length,
+          target_languages,
+          source_language,
+          documentType,
+          client,
+          audience,
+          isRevision,
+          revision_prompt,
+          previous_style_guide,
+          MODEL,
+          supabase,
+          fileNote,
+        });
+      } else {
+        return processSingleFile({
+          textContent: content,
+          fileName,
+          fileIndex: i,
+          totalFiles: file_content.length,
+          target_languages,
+          source_language,
+          documentType,
+          client,
+          audience,
+          isRevision,
+          revision_prompt,
+          previous_style_guide,
+          MODEL,
+          supabase,
+          fileNote,
+        });
+      }
+    }),
+  );
+
+  const styleGuideResults = results.map((r) => r.styleGuide);
+  const totalInputTokens = results.reduce((sum, r) => sum + r.input_tokens, 0);
+  const totalOutputTokens = results.reduce((sum, r) => sum + r.output_tokens, 0);
+
+  results.forEach((r, i) => {
     const fileName = file_names?.[i] || `File ${i + 1}`;
-    const content = file_content[i];
-
-    console.log(`Processing file ${i + 1}/${file_content.length}: ${fileName}`);
-
-    // Only process PDF files individually
-    if (fileType === "application/pdf") {
-      const result = await processSingleFile({
-        pdfUrl: content,
-        fileName,
-        fileIndex: i,
-        totalFiles: file_content.length,
-        target_languages,
-        source_language,
-        documentType,
-        client,
-        audience,
-        isRevision,
-        revision_prompt,
-        previous_style_guide,
-        MODEL,
-        supabase,
-        fileNote: `Generate style guide for this document: ${fileName}. This is file ${
-          i + 1
-        } of ${file_content.length} total files.`,
-      });
-
-      styleGuideResults.push(result.styleGuide);
-      totalInputTokens += result.input_tokens;
-      totalOutputTokens += result.output_tokens;
-
-      console.log(
-        `Completed ${fileName}: ${result.input_tokens} input tokens, ${result.output_tokens} output tokens`,
-      );
-    } else {
-      // Process non-PDF files
-      const result = await processSingleFile({
-        textContent: content,
-        fileName,
-        fileIndex: i,
-        totalFiles: file_content.length,
-        target_languages,
-        source_language,
-        documentType,
-        client,
-        audience,
-        isRevision,
-        revision_prompt,
-        previous_style_guide,
-        MODEL,
-        supabase,
-        fileNote: `Generate style guide for this document: ${fileName}. This is file ${
-          i + 1
-        } of ${file_content.length} total files.`,
-      });
-
-      styleGuideResults.push(result.styleGuide);
-      totalInputTokens += result.input_tokens;
-      totalOutputTokens += result.output_tokens;
-    }
-  }
+    console.log(`Completed ${fileName}: ${r.input_tokens} input tokens, ${r.output_tokens} output tokens`);
+  });
 
   // Combine all style guides
   console.log(`Combining ${styleGuideResults.length} style guides...`);
