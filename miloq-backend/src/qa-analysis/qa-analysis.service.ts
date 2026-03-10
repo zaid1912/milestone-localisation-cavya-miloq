@@ -2,6 +2,8 @@ import {
   Injectable,
   NotFoundException,
   ForbiddenException,
+  HttpException,
+  HttpStatus,
   Inject,
   forwardRef,
 } from '@nestjs/common';
@@ -22,6 +24,7 @@ import { AIProvidersService } from '../ai-providers/ai-providers.service';
 import { QAChecksService } from '../qa-checks/qa-checks.service';
 import { FileType } from '@prisma/client';
 import { AuthService } from '../auth/auth.service';
+import { CreditsService } from '../credits/credits.service';
 
 @Injectable()
 export class QAAnalysisService {
@@ -35,6 +38,7 @@ export class QAAnalysisService {
     private readonly qaChecksService: QAChecksService,
     @Inject(forwardRef(() => AuthService))
     private readonly authService: AuthService,
+    private readonly creditsService: CreditsService,
   ) {}
 
   // Helper method to get project by ID for filename generation
@@ -1216,6 +1220,29 @@ export class QAAnalysisService {
       throw new NotFoundException('Project not found');
     }
 
+    // Check credits for Cavya users (3 credits per analysis)
+    try {
+      const balance = await this.creditsService.getUserCredits(userId);
+      if (balance < 3) {
+        throw new HttpException(
+          'Insufficient credits to run QA analysis. Please purchase more credits in Cavya.',
+          HttpStatus.PAYMENT_REQUIRED,
+        );
+      }
+    } catch (e) {
+      if (e instanceof HttpException) {
+        throw e; // Re-throw insufficient credits error
+      }
+      if (e instanceof NotFoundException) {
+        // Standalone Miloq user (not in Cavya user_meta) - skip credit check
+        console.log(
+          `User ${userId} not found in Cavya user_meta - standalone user, skipping credit check`,
+        );
+      } else {
+        throw e; // Re-throw unexpected errors
+      }
+    }
+
     // Create job record
     const job = await this.prisma.job.create({
       data: {
@@ -1305,6 +1332,38 @@ export class QAAnalysisService {
           progressCallback,
         );
         console.log(`QA analysis completed successfully for job ${jobId}`);
+
+        // Deduct 3 credits from Cavya user account after successful analysis
+        try {
+          const analysisId = String((qaAnalysis as { id: string }).id);
+          await this.creditsService.deductCreditsForAnalysis(
+            userId,
+            analysisId,
+            3,
+          );
+          console.log(
+            `Credits deducted successfully for user ${userId}, analysis ${analysisId}`,
+          );
+        } catch (creditsError) {
+          if (creditsError instanceof NotFoundException) {
+            // Standalone Miloq user - not in Cavya user_meta, skip
+            console.log(
+              `User ${userId} is a standalone user - skipping credit deduction`,
+            );
+          } else if (
+            creditsError instanceof HttpException &&
+            creditsError.getStatus() === 402
+          ) {
+            console.warn(
+              `Insufficient credits for user ${userId} during deduction (race condition)`,
+            );
+          } else {
+            console.error(
+              `Failed to deduct credits for user ${userId}:`,
+              creditsError,
+            );
+          }
+        }
 
         // Check if automatic rules checks are enabled
         const appSettings = await this.aiProvidersService.getAppSettings();
