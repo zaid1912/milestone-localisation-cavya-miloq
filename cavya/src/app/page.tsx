@@ -155,11 +155,12 @@ function LoginComponent() {
         />
       </Suspense>
 
-      <div className="min-h-screen flex flex-col bg-background">
+      <div className="min-h-screen flex flex-col bg-background pb-14">
         {/* Main content */}
-        <div className="flex-1 flex flex-col lg:flex-row">
+        <div className="flex-1 flex items-center justify-center">
+          <div className="w-full max-w-7xl flex flex-col lg:flex-row px-6 py-10 lg:px-16 lg:py-14">
           {/* Left: Marketing panel */}
-          <div className="w-full lg:w-[58%] flex flex-col px-10 py-10 lg:px-16 lg:py-14">
+          <div className="w-full lg:w-[58%] flex flex-col">
             {/* Logo */}
             <div className="mb-10">
               <Image
@@ -173,12 +174,12 @@ function LoginComponent() {
 
             {/* Headline */}
             <div className="mb-10">
-              <h1 className="text-4xl lg:text-5xl font-bold leading-tight mb-4 text-foreground">
+              <h1 className="text-2xl lg:text-[2rem] font-bold leading-tight mb-4 text-foreground">
                 4 AI-Powered Translation Tools,{" "}
-                <br className="hidden lg:block" />
+                <br />
                 One Platform
               </h1>
-              <p className="text-lg text-gray-600 leading-relaxed">
+              <p className="text-2xl lg:text-[1.25rem] text-gray-600 leading-relaxed">
                 Four powerful AI tools built for translation professionals.
                 <br />
                 10 free credits to try them.
@@ -188,46 +189,44 @@ function LoginComponent() {
             {/* Tool Cards 2x2 */}
             <div className="grid grid-cols-2 gap-4 max-w-xl">
               {/* CavyaQA - Yellow */}
-              <div className="relative">
+              <div
+                className="rounded-2xl p-5 shadow-lg h-full relative"
+                style={{ backgroundColor: "#F9C22E" }}
+              >
                 <span
-                  className="absolute -top-3 left-1/2 -translate-x-1/4 z-10 text-xs font-medium px-3 py-1 text-gray-700 whitespace-nowrap"
+                  className="absolute -top-3 left-1/2 -translate-x-1/2 z-10 text-[13px] font-medium px-3 py-1 text-gray-800 whitespace-nowrap rounded-full"
                   style={{
                     background:
-                      "radial-gradient(ellipse at center, rgba(211, 63, 68, 0.45) 0%, rgba(242, 97, 102, 0) 85%)",
+                      "radial-gradient(ellipse at center, rgba(211, 63, 68, 0.5) 0%, rgba(211, 63, 68, 0.45) 60%, rgba(242, 97, 102, 0) 100%)",
                   }}
                 >
                   AI Linguistic QA
                 </span>
-                <div
-                  className="rounded-2xl p-5 shadow-lg h-full"
-                  style={{ backgroundColor: "#F9C22E" }}
-                >
-                  <div className="flex items-start justify-between mb-2">
-                    <h3 className="text-base font-bold text-foreground">
-                      CavyaQA
-                    </h3>
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center text-black mt-1">
-                      <Languages size={30} />
-                    </div>
+                <div className="flex items-start justify-between mb-2">
+                  <h3 className="text-base font-semibold text-foreground">
+                    CavyaQA
+                  </h3>
+                  <div className="flex absolute right-3 top-2 h-10 w-10 shrink-0 items-center justify-center text-black mt-1">
+                    <Languages size={30} />
                   </div>
-                  <p
-                    className="text-xs leading-relaxed"
-                    style={{ color: "#3a3a2e" }}
-                  >
-                    AI-powered linguistic QA that detects errors, terminology
-                    issues, and inconsistencies before translations are
-                    delivered.
-                  </p>
                 </div>
+                <p
+                  className="text-xs leading-relaxed"
+                  style={{ color: "#3a3a2e" }}
+                >
+                  AI-powered linguistic QA that detects errors, terminology
+                  issues, and inconsistencies before translations are
+                  delivered.
+                </p>
               </div>
 
               {/* Glossary Generator */}
-              <div className="rounded-2xl p-5 bg-gray-200 shadow-lg">
+              <div className="rounded-2xl p-5 relative bg-gray-200 shadow-lg">
                 <div className="flex items-start justify-between mb-2">
-                  <h3 className="text-base font-bold text-foreground">
+                  <h3 className="text-base font-semibold text-foreground">
                     Glossary Generator
                   </h3>
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center text-black mt-1">
+                  <div className="flex absolute right-3 top-2 h-10 w-10 shrink-0 items-center justify-center text-black mt-1">
                     <Book size={30} />
                   </div>
                 </div>
@@ -238,12 +237,12 @@ function LoginComponent() {
               </div>
 
               {/* Style Guide Creator */}
-              <div className="rounded-2xl p-5 bg-gray-200">
+              <div className="rounded-2xl p-5 relative bg-gray-200">
                 <div className="flex items-start justify-between mb-2">
-                  <h3 className="text-base font-bold text-foreground">
+                  <h3 className="text-base font-semibold text-foreground">
                     Style Guide Creator
                   </h3>
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center text-black mt-1">
+                  <div className="flex absolute right-3 top-2 h-10 w-10 shrink-0 items-center justify-center text-black mt-1">
                     <FileText size={30} />
                   </div>
                 </div>
@@ -255,14 +254,14 @@ function LoginComponent() {
 
               {/* Document Analyzer - Teal */}
               <div
-                className="rounded-2xl p-5"
+                className="rounded-2xl p-5 relative"
                 style={{ backgroundColor: "#32746D" }}
               >
                 <div className="flex items-start justify-between mb-2">
-                  <h3 className="text-base font-bold text-white">
+                  <h3 className="text-base font-semibold text-white">
                     Document Analyzer
                   </h3>
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center text-white mt-1">
+                  <div className="flex absolute right-3 top-2 h-10 w-10 shrink-0 items-center justify-center text-white mt-1">
                     <FileSearch size={30} />
                   </div>
                 </div>
@@ -275,11 +274,11 @@ function LoginComponent() {
           </div>
 
           {/* Right: Login form */}
-          <div className="w-full lg:w-[42%] flex flex-col px-10 py-10 lg:px-16 lg:py-14">
+          <div className="w-full mt-10 lg:mt-0 lg:w-[42%] flex flex-col">
             <div className="w-full max-w-md">
-              {/* Spacer matching logo section height so "Welcome back" aligns with heading */}
+              {/* Spacer matching logo height so "Welcome back" aligns with "4 AI-Powered" heading */}
               <div className="hidden lg:block mb-10">
-                <div className="h-10 mb-4" />
+                <div style={{ height: '40px' }} className="mb-4" />
               </div>
               {/* Header */}
               <div className="mb-8">
@@ -290,7 +289,7 @@ function LoginComponent() {
                   New to Cavya?{" "}
                   <Link
                     href="/signup"
-                    className="font-medium hover:underline"
+                    className="font-bold hover:underline"
                     style={{ color: "#F37A7E" }}
                   >
                     Create a free account →
@@ -360,7 +359,7 @@ function LoginComponent() {
                   </div>
                   <Link
                     href="/forgot-password"
-                    className="text-sm font-medium hover:underline"
+                    className="text-sm font-bold hover:underline"
                     style={{ color: "#F37A7E" }}
                   >
                     Reset password
@@ -427,7 +426,7 @@ function LoginComponent() {
                   By signing in you agree to our{" "}
                   <Link
                     href="/terms"
-                    className="hover:underline"
+                    className="hover:underline font-bold"
                     style={{ color: "#F37A7E" }}
                   >
                     Terms
@@ -435,7 +434,7 @@ function LoginComponent() {
                   and{" "}
                   <Link
                     href="/privacy"
-                    className="hover:underline"
+                    className="hover:underline font-bold"
                     style={{ color: "#F37A7E" }}
                   >
                     Privacy Policy
@@ -446,12 +445,13 @@ function LoginComponent() {
             </div>
           </div>
         </div>
+        </div>
 
-        {/* Bottom security bar */}
-        <div className="border-t border-gray-300 py-5 px-8">
-          <p className="text-center text-sm font-medium text-gray-700">
-            End-to-end encrypted · Accessible only to you · Zero AI training on
-            your data · NDA-compliant
+        {/* Bottom security ribbon */}
+        <div className="fixed bottom-0 left-0 right-0 bg-background py-4 px-8 z-50">
+          <p className="text-center text-base font-medium text-gray-900">
+            End-to-end encrypted &middot; Accessible only to you &middot; Zero AI training on
+            your data &middot; NDA-compliant
           </p>
         </div>
       </div>
