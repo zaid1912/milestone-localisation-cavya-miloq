@@ -482,7 +482,7 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
       <div className="min-h-screen flex relative">
         {/* Sidebar: Always visible on desktop */}
         <div
-          className={`hidden lg:flex flex-col fixed h-full text-zinc-900 pl-2 py-2 pr-2 bg-background shadow-sm transition-all duration-300 ${
+          className={`hidden md:flex flex-col fixed h-full text-zinc-900 pl-2 py-2 pr-2 bg-background shadow-sm transition-all duration-300 ${
             isSidebarCollapsed ? "w-20" : "w-64"
           }`}
         >
@@ -524,7 +524,7 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
         </div>
 
         {/* Mobile Header with Menu Trigger - Only on mobile */}
-        <div className="flex lg:hidden fixed w-full items-center bg-white py-3 px-4 border-b z-40">
+        <div className="flex md:hidden fixed w-full items-center bg-white py-3 px-4 border-b z-40">
           <button
             aria-label="Open menu"
             onClick={() => setIsDialogOpen(true)}
@@ -586,20 +586,20 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
 
         {/* Main content area */}
         <div
-          className={`flex-1 mt-[62px] lg:mt-0 bg-background overflow-hidden inset-y-0 lg:fixed right-0 transition-all duration-300 rounded-lg my-4 ${
-            isSidebarCollapsed ? "lg:left-20" : "lg:left-64"
+          className={`flex-1 mt-[62px] md:mt-0 bg-background overflow-hidden inset-y-0 md:fixed right-0 transition-all duration-300 rounded-lg my-4 ${
+            isSidebarCollapsed ? "md:left-20" : "md:left-64"
           } ${
             isDialogOpen
-              ? "opacity-50 pointer-events-none lg:opacity-100 lg:pointer-events-auto"
+              ? "opacity-50 pointer-events-none md:opacity-100 md:pointer-events-auto"
               : ""
           }`}
         >
-          <div className="m-2 h-[calc(100vh-74px)] lg:h-[calc(100vh-16px)] border bg-white rounded-xl flex flex-col overflow-hidden">
+          <div className="m-2 h-[calc(100vh-74px)] md:h-[calc(100vh-16px)] border bg-white rounded-xl flex flex-col overflow-hidden">
             <main
               className={`${
                 isMiloqRoute
                   ? "p-0" // No padding for Miloq
-                  : "p-4 lg:p-6 !pb-0"
+                  : "p-4 md:p-6 !pb-0"
               } overflow-y-auto flex-1 overscroll-contain`}
             >
               {children}
