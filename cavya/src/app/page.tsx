@@ -158,9 +158,9 @@ function LoginComponent() {
       <div className="min-h-screen flex flex-col bg-background pb-14">
         {/* Main content */}
         <div className="flex-1 flex items-center justify-center">
-          <div className="w-full max-w-7xl flex flex-col lg:flex-row px-6 py-10 lg:px-16 lg:py-14">
+          <div className="w-full max-w-7xl flex flex-col md:flex-row px-6 py-10 md:px-16 md:py-14">
           {/* Left: Marketing panel */}
-          <div className="w-full lg:w-[58%] flex flex-col">
+          <div className="w-full md:w-[58%] flex flex-col">
             {/* Logo */}
             <div className="mb-10">
               <Image
@@ -174,12 +174,12 @@ function LoginComponent() {
 
             {/* Headline */}
             <div className="mb-10">
-              <h1 className="text-2xl lg:text-[2rem] font-bold leading-tight mb-4 text-foreground">
+              <h1 className="text-2xl md:text-[2rem] font-bold leading-tight mb-4 text-foreground">
                 4 AI-Powered Translation Tools,{" "}
                 <br />
                 One Platform
               </h1>
-              <p className="text-2xl lg:text-[1.25rem] text-gray-600 leading-relaxed">
+              <p className="text-2xl md:text-[1.25rem] text-gray-600 leading-relaxed">
                 Four powerful AI tools built for translation professionals.
                 <br />
                 10 free credits to try them.
@@ -274,10 +274,10 @@ function LoginComponent() {
           </div>
 
           {/* Right: Login form */}
-          <div className="w-full mt-10 lg:mt-0 lg:w-[42%] flex flex-col">
+          <div className="w-full mt-10 md:mt-0 md:w-[42%] flex flex-col">
             <div className="w-full max-w-md">
               {/* Spacer matching logo height so "Welcome back" aligns with "4 AI-Powered" heading */}
-              <div className="hidden lg:block mb-10">
+              <div className="hidden md:block mb-10">
                 <div style={{ height: '40px' }} className="mb-4" />
               </div>
               {/* Header */}

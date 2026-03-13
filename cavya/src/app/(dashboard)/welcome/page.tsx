@@ -28,7 +28,7 @@ const ToolOption = ({
     >
       <div className="absolute left-0 top-0 h-full w-full -translate-x-full bg-gradient-to-r from-transparent via-[#f37a7e1a] to-transparent transition-all duration-500 hover:translate-x-full"></div>
 
-      <div className="relative z-10 flex flex-col md:flex-row items-center md:gap-4">
+      <div className="relative z-10 flex flex-row items-center gap-4">
         <div
           className={clsx(
             "flex h-14 w-14 flex-shrink-0 items-center justify-center rounded-full text-2xl text-white",
@@ -37,7 +37,7 @@ const ToolOption = ({
         >
           {icon === "Languages" ? <Languages size={32} /> : icon}
         </div>
-        <div className="mt-4 md:mt-0 md:text-left">
+        <div className="text-left">
           <h3 className="text-xl font-semibold flex items-center gap-2">
             {title}
             {badge && (
@@ -48,7 +48,7 @@ const ToolOption = ({
           </h3>
           <p className="text-sm">{summary}</p>
         </div>
-        <div className="ml-auto hidden text-2xl text-[#F37A7E] transition-transform duration-300 group-hover:translate-x-2 md:block">
+        <div className="ml-auto text-2xl text-[#F37A7E] transition-transform duration-300 group-hover:translate-x-2">
           →
         </div>
       </div>
