@@ -19,6 +19,7 @@ import { TranslationMemoryChecker } from '../qa-checks/checkers/translation-memo
 import {
   CreateFileBasedCheckRunDto,
   FileBasedCheckStatsDto,
+  PaginatedFileBasedChecksDto,
 } from './dto/file-based-check.dto';
 
 @Injectable()
@@ -425,8 +426,17 @@ export class FileBasedChecksService {
       severity?: string;
       status?: string;
       fileId?: string;
+      search?: string;
+      isConfirmed?: boolean;
+      page?: number;
+      limit?: number;
     },
-  ) {
+  ): Promise<PaginatedFileBasedChecksDto> {
+    const page = filters?.page && filters.page > 0 ? filters.page : 1;
+    const limit =
+      filters?.limit && filters.limit > 0 ? Math.min(filters.limit, 500) : 100;
+    const skip = (page - 1) * limit;
+
     const where: any = { check_run_id: checkRunId };
 
     if (filters?.category) {
@@ -444,23 +454,46 @@ export class FileBasedChecksService {
     if (filters?.fileId) {
       where.file_id = filters.fileId;
     }
+    if (filters?.isConfirmed !== undefined) {
+      where.is_confirmed = filters.isConfirmed;
+    }
+    if (filters?.search) {
+      const term = filters.search;
+      where.OR = [
+        { description: { contains: term, mode: 'insensitive' } },
+        { source_text: { contains: term, mode: 'insensitive' } },
+        { target_text: { contains: term, mode: 'insensitive' } },
+      ];
+    }
 
-    const checks = await this.prisma.file_based_qa_checks.findMany({
-      where,
-      include: {
-        file_based_check_comments: {
-          orderBy: { created_at: 'desc' },
-        },
-        files: {
-          select: {
-            id: true,
-            fileName: true,
+    const [checks, total] = await Promise.all([
+      this.prisma.file_based_qa_checks.findMany({
+        where,
+        include: {
+          file_based_check_comments: {
+            orderBy: { created_at: 'desc' },
+          },
+          files: {
+            select: {
+              id: true,
+              fileName: true,
+            },
           },
         },
-      },
-      orderBy: [{ severity: 'desc' }, { segment_order: 'asc' }],
-    });
-    return checks.map((check) => this.transformCheck(check));
+        orderBy: [{ files: { fileName: 'asc' } }, { segment_order: 'asc' }],
+        skip,
+        take: limit,
+      }),
+      this.prisma.file_based_qa_checks.count({ where }),
+    ]);
+
+    return {
+      data: checks.map((check) => this.transformCheck(check)),
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
+    };
   }
 
   /**

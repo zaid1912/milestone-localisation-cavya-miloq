@@ -1203,6 +1203,14 @@ export interface FileBasedCheckComment {
   updatedAt: string;
 }
 
+export interface PaginatedFileBasedChecks {
+  data: FileBasedQACheck[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
+
 export interface FileBasedCheckStats {
   total: number;
   byCategory: Record<string, number>;
@@ -1260,17 +1268,26 @@ export const fileBasedChecksApi = {
       status?: QACheckStatus;
       fileId?: string;
       checkType?: string;
+      search?: string;
+      isConfirmed?: boolean;
+      page?: number;
+      limit?: number;
     },
-  ): Promise<FileBasedQACheck[]> => {
+  ): Promise<PaginatedFileBasedChecks> => {
     const params = new URLSearchParams();
     if (filters?.category) params.append("category", filters.category);
     if (filters?.severity) params.append("severity", filters.severity);
     if (filters?.status) params.append("status", filters.status);
     if (filters?.fileId) params.append("fileId", filters.fileId);
     if (filters?.checkType) params.append("checkType", filters.checkType);
+    if (filters?.search) params.append("search", filters.search);
+    if (filters?.isConfirmed !== undefined)
+      params.append("isConfirmed", String(filters.isConfirmed));
+    if (filters?.page) params.append("page", String(filters.page));
+    if (filters?.limit) params.append("limit", String(filters.limit));
 
     const url = `/file-based-checks/runs/${checkRunId}/checks${params.toString() ? `?${params.toString()}` : ""}`;
-    const response = await api.get<FileBasedQACheck[]>(url);
+    const response = await api.get<PaginatedFileBasedChecks>(url);
     return response.data;
   },
 

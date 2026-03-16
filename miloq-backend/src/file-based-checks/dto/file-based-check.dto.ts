@@ -118,6 +118,13 @@ export class FileBasedCheckStatsDto {
   byStatus: Record<string, number>;
   byFile: Array<{ fileId: string; fileName: string; count: number }>;
 }
+export class PaginatedFileBasedChecksDto {
+  data: FileBasedQACheckDto[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
 
 export class UpdateFileBasedCheckStatusDto {
   @ApiProperty({ enum: ['pending', 'reviewed', 'ignored', 'false_positive'] })

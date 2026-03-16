@@ -144,6 +144,27 @@ export class FileBasedChecksController {
     required: false,
     description: 'Filter by file ID',
   })
+  @ApiQuery({
+    name: 'search',
+    required: false,
+    description: 'Search in description, source text, and target text',
+  })
+  @ApiQuery({
+    name: 'isConfirmed',
+    required: false,
+    enum: ['true', 'false'],
+    description: 'Filter by confirmation status',
+  })
+  @ApiQuery({
+    name: 'page',
+    required: false,
+    description: 'Page number (default: 1)',
+  })
+  @ApiQuery({
+    name: 'limit',
+    required: false,
+    description: 'Items per page (default: 100, max: 500)',
+  })
   @ApiResponse({
     status: 200,
     description: 'Checks retrieved successfully',
@@ -155,13 +176,30 @@ export class FileBasedChecksController {
     @Query('severity') severity?: string,
     @Query('status') status?: string,
     @Query('fileId') fileId?: string,
+    @Query('search') search?: string,
+    @Query('isConfirmed') isConfirmedStr?: string,
+    @Query('page') pageStr?: string,
+    @Query('limit') limitStr?: string,
   ) {
+    const isConfirmed =
+      isConfirmedStr === 'true'
+        ? true
+        : isConfirmedStr === 'false'
+          ? false
+          : undefined;
+    const page = pageStr ? parseInt(pageStr, 10) : undefined;
+    const limit = limitStr ? parseInt(limitStr, 10) : undefined;
+
     return this.fileBasedChecksService.getChecksByRunId(checkRunId, {
       category,
       checkType,
       severity,
       status,
       fileId,
+      search,
+      isConfirmed,
+      page,
+      limit,
     });
   }
 

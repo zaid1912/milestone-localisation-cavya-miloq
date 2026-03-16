@@ -1,13 +1,7 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useCallback } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -28,6 +22,8 @@ import {
   Search,
   XCircle,
   Download,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 import { toast } from "sonner";
 import { FileBasedCheckModal } from "./FileBasedCheckModal";
@@ -37,7 +33,7 @@ import {
   projectsApi,
   type FileBasedCheckRun,
   type FileBasedQACheck,
-  type FileBasedCheckStats,
+  type PaginatedFileBasedChecks,
   type CheckCategory,
 } from "@/lib/api";
 import * as XLSX from "xlsx";
@@ -45,6 +41,8 @@ import * as XLSX from "xlsx";
 interface FileBasedChecksTabProps {
   projectId: string;
 }
+
+const PAGE_SIZE = 100;
 
 const categoryLabels: Record<string, string> = {
   TAGS: "Tags",
@@ -163,11 +161,41 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
   const [confirmationFilter, setConfirmationFilter] = useState<
     "all" | "confirmed" | "unconfirmed"
   >("all");
+  const [page, setPage] = useState(1);
   const [selectedCheckIds, setSelectedCheckIds] = useState<string[]>([]);
   const [selectedCheck, setSelectedCheck] = useState<FileBasedQACheck | null>(
     null,
   );
   const [isDetailPanelOpen, setIsDetailPanelOpen] = useState(false);
+
+  const checksQueryKey = useMemo(
+    () => [
+      "file-based-checks",
+      selectedRunId,
+      selectedCategory,
+      selectedCheckType,
+      selectedFileId,
+      searchTerm,
+      confirmationFilter,
+      page,
+    ],
+    [
+      selectedRunId,
+      selectedCategory,
+      selectedCheckType,
+      selectedFileId,
+      searchTerm,
+      confirmationFilter,
+      page,
+    ],
+  );
+
+  const runChecksBaseKey = useMemo(
+    () => ["file-based-checks", selectedRunId],
+    [selectedRunId],
+  );
+
+  const resetPage = useCallback(() => setPage(1), []);
 
   // Fetch check runs for this project
   const { data: checkRuns = [], isLoading: runsLoading } = useQuery({
@@ -182,23 +210,33 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
     },
   });
 
-  // Fetch checks for selected run
-  const { data: checks = [], isLoading: checksLoading } = useQuery({
-    queryKey: [
-      "file-based-checks",
-      selectedRunId,
-      selectedCategory,
-      selectedCheckType,
-      selectedFileId,
-    ],
+  const {
+    data: checksPage,
+    isLoading: checksLoading,
+    isFetching: checksFetching,
+  } = useQuery<PaginatedFileBasedChecks>({
+    queryKey: checksQueryKey,
     queryFn: () =>
       fileBasedChecksApi.getChecksByRunId(selectedRunId, {
         category: selectedCategory || undefined,
         checkType: selectedCheckType || undefined,
         fileId: selectedFileId || undefined,
+        search: searchTerm || undefined,
+        isConfirmed:
+          confirmationFilter === "confirmed"
+            ? true
+            : confirmationFilter === "unconfirmed"
+              ? false
+              : undefined,
+        page,
+        limit: PAGE_SIZE,
       }),
     enabled: !!selectedRunId,
   });
+
+  const checks = checksPage?.data ?? [];
+  const totalItems = checksPage?.total ?? 0;
+  const totalPages = checksPage?.totalPages ?? 1;
 
   // Fetch stats for selected run
   const { data: stats } = useQuery({
@@ -224,7 +262,7 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
     },
   });
 
-  // Individual confirm mutation
+  // Individual confirm mutation with optimistic update
   const confirmMutation = useMutation({
     mutationFn: ({
       checkId,
@@ -233,17 +271,43 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
       checkId: string;
       isConfirmed: boolean;
     }) => fileBasedChecksApi.updateCheckConfirmation(checkId, isConfirmed),
+    onMutate: async ({ checkId, isConfirmed }) => {
+      await queryClient.cancelQueries({ queryKey: checksQueryKey });
+      const previous =
+        queryClient.getQueryData<PaginatedFileBasedChecks>(checksQueryKey);
+      queryClient.setQueryData<PaginatedFileBasedChecks>(
+        checksQueryKey,
+        (old) => {
+          if (!old) return old;
+          return {
+            ...old,
+            data: old.data.map((c) =>
+              c.id === checkId
+                ? {
+                    ...c,
+                    isConfirmed,
+                    status: isConfirmed ? "reviewed" : c.status,
+                  }
+                : c,
+            ),
+          };
+        },
+      );
+      return { previous };
+    },
+    onError: (_err, _vars, context) => {
+      if (context?.previous) {
+        queryClient.setQueryData(checksQueryKey, context.previous);
+      }
+      toast.error("Failed to update check");
+    },
     onSuccess: () => {
-      toast.success("Check updated successfully");
-      queryClient.invalidateQueries({
-        queryKey: ["file-based-checks", selectedRunId],
-      });
       queryClient.invalidateQueries({
         queryKey: ["file-based-check-stats", selectedRunId],
       });
-    },
-    onError: () => {
-      toast.error("Failed to update check");
+      queryClient.invalidateQueries({
+        queryKey: ["file-based-check-runs", projectId],
+      });
     },
   });
 
@@ -256,11 +320,13 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
       ),
     onSuccess: () => {
       toast.success("Checks updated successfully");
-      queryClient.invalidateQueries({
-        queryKey: ["file-based-checks", selectedRunId],
-      });
+      // Invalidate all cached pages for this run
+      queryClient.invalidateQueries({ queryKey: runChecksBaseKey });
       queryClient.invalidateQueries({
         queryKey: ["file-based-check-stats", selectedRunId],
+      });
+      queryClient.invalidateQueries({
+        queryKey: ["file-based-check-runs", projectId],
       });
       setSelectedCheckIds([]);
     },
@@ -269,69 +335,33 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
     },
   });
 
-  // Filter and sort checks
-  const filteredChecks = useMemo(() => {
-    let result = checks;
-
-    if (searchTerm) {
-      const term = searchTerm.toLowerCase();
-      result = result.filter(
-        (check) =>
-          check.description.toLowerCase().includes(term) ||
-          check.sourceText.toLowerCase().includes(term) ||
-          check.targetText.toLowerCase().includes(term),
-      );
-    }
-
-    // Filter by confirmation status
-    if (confirmationFilter === "confirmed") {
-      result = result.filter((check) => check.isConfirmed);
-    } else if (confirmationFilter === "unconfirmed") {
-      result = result.filter((check) => !check.isConfirmed);
-    }
-
-    // Sort by file name, then by segment order
-    result = [...result].sort((a, b) => {
-      const fileA = a.files?.fileName || "";
-      const fileB = b.files?.fileName || "";
-      const fileCompare = fileA.localeCompare(fileB);
-      if (fileCompare !== 0) return fileCompare;
-      return (a.segmentOrder || 0) - (b.segmentOrder || 0);
-    });
-
-    return result;
-  }, [checks, searchTerm, confirmationFilter]);
-
   // Get available check types based on selected category
   const availableCheckTypes = useMemo(() => {
     if (selectedCategory) {
-      // If category is selected, show only check types for that category
       return categoryCheckTypes[selectedCategory] || [];
     }
-    // If no category selected, show all check types
     return Object.keys(checkTypeLabels);
   }, [selectedCategory]);
 
   const selectedRun = checkRuns.find((r) => r.id === selectedRunId);
 
-  // Reset check type when category changes
   const handleCategoryChange = (value: string) => {
     const newCategory = value === "all" ? "" : (value as CheckCategory);
     setSelectedCategory(newCategory);
-    // Reset check type if it's not valid for the new category
     if (newCategory && selectedCheckType) {
       const validCheckTypes = categoryCheckTypes[newCategory] || [];
       if (!validCheckTypes.includes(selectedCheckType)) {
         setSelectedCheckType("");
       }
     }
+    resetPage();
   };
 
   const handleSelectAll = () => {
-    if (selectedCheckIds.length === filteredChecks.length) {
+    if (selectedCheckIds.length === checks.length) {
       setSelectedCheckIds([]);
     } else {
-      setSelectedCheckIds(filteredChecks.map((c) => c.id));
+      setSelectedCheckIds(checks.map((c) => c.id));
     }
   };
 
@@ -349,31 +379,32 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
   };
 
   const handleExportToExcel = async () => {
-    const unconfirmedChecks = filteredChecks.filter((c) => !c.isConfirmed);
-
-    if (unconfirmedChecks.length === 0) {
-      toast.info("No unconfirmed checks to export");
-      return;
-    }
-
-    // Get project details for filename
+    // Fetch ALL unconfirmed checks across all pages for export
     let projectName = "project";
     try {
       const project = await projectsApi.getOne(projectId);
       projectName = project.title.replace(/[^a-zA-Z0-9_-]/g, "_");
-    } catch (error) {
-      console.error("Failed to fetch project details:", error);
+    } catch {
+      // ignore
     }
 
-    // Sort by file name
-    const sortedChecks = [...unconfirmedChecks].sort((a, b) => {
-      const fileA = a.files?.fileName || "";
-      const fileB = b.files?.fileName || "";
-      return fileA.localeCompare(fileB);
-    });
+    const allUnconfirmed = await fileBasedChecksApi.getChecksByRunId(
+      selectedRunId,
+      {
+        category: selectedCategory || undefined,
+        checkType: selectedCheckType || undefined,
+        fileId: selectedFileId || undefined,
+        isConfirmed: false,
+        limit: 10000,
+      },
+    );
 
-    const exportData = sortedChecks.map((check) => {
-      // Format comments
+    if (allUnconfirmed.data.length === 0) {
+      toast.info("No unconfirmed checks to export");
+      return;
+    }
+
+    const exportData = allUnconfirmed.data.map((check) => {
       let commentsText = "";
       if (
         check.file_based_check_comments &&
@@ -398,18 +429,17 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
     });
 
     const worksheet = XLSX.utils.json_to_sheet(exportData);
-    // Set column widths
+
     worksheet["!cols"] = [
-      { wch: 12 }, // Segment Number
-      { wch: 35 }, // Source
-      { wch: 35 }, // Translation
-      { wch: 18 }, // Category
-      { wch: 50 }, // Description
-      { wch: 30 }, // Segment Comments
-      { wch: 30 }, // File Name
+      { wch: 12 },
+      { wch: 35 },
+      { wch: 35 },
+      { wch: 18 },
+      { wch: 50 },
+      { wch: 30 },
+      { wch: 30 },
     ];
 
-    // Apply text wrapping to all cells
     const range = XLSX.utils.decode_range(worksheet["!ref"] || "A1");
     for (let R = range.s.r; R <= range.e.r; ++R) {
       for (let C = range.s.c; C <= range.e.c; ++C) {
@@ -422,6 +452,7 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
         };
       }
     }
+
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, "Rule Based QA");
 
@@ -431,9 +462,11 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
     const filename = `Rule-QA-${projectName}-${runName}-${date}.xlsx`;
 
     XLSX.writeFile(workbook, filename);
-
-    toast.success(`Exported ${unconfirmedChecks.length} unconfirmed checks`);
+    toast.success(`Exported ${allUnconfirmed.data.length} unconfirmed checks`);
   };
+
+  const startItem = totalItems === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
+  const endItem = Math.min(page * PAGE_SIZE, totalItems);
 
   if (runsLoading) {
     return (
@@ -493,7 +526,14 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
           <label className="text-sm font-medium mb-2 block">
             Select Check Run
           </label>
-          <Select value={selectedRunId} onValueChange={setSelectedRunId}>
+          <Select
+            value={selectedRunId}
+            onValueChange={(v) => {
+              setSelectedRunId(v);
+              setPage(1);
+              setSelectedCheckIds([]);
+            }}
+          >
             <SelectTrigger className="w-full sm:w-[400px]">
               <SelectValue placeholder="Select a check run..." />
             </SelectTrigger>
@@ -598,7 +638,10 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
               <Input
                 placeholder="Search checks..."
                 value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
+                onChange={(e) => {
+                  setSearchTerm(e.target.value);
+                  resetPage();
+                }}
                 className="pl-9"
               />
             </div>
@@ -621,7 +664,10 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
 
             <Select
               value={selectedCheckType || "all"}
-              onValueChange={(v) => setSelectedCheckType(v === "all" ? "" : v)}
+              onValueChange={(v) => {
+                setSelectedCheckType(v === "all" ? "" : v);
+                resetPage();
+              }}
               disabled={!selectedCategory}
             >
               <SelectTrigger className="w-full sm:w-[200px]">
@@ -645,9 +691,10 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
 
             <Select
               value={confirmationFilter}
-              onValueChange={(v) =>
-                setConfirmationFilter(v as "all" | "confirmed" | "unconfirmed")
-              }
+              onValueChange={(v) => {
+                setConfirmationFilter(v as "all" | "confirmed" | "unconfirmed");
+                resetPage();
+              }}
             >
               <SelectTrigger className="w-full sm:w-[180px]">
                 <SelectValue placeholder="All Checks" />
@@ -662,7 +709,10 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
             {stats && stats.byFile.length > 1 && (
               <Select
                 value={selectedFileId || "all"}
-                onValueChange={(v) => setSelectedFileId(v === "all" ? "" : v)}
+                onValueChange={(v) => {
+                  setSelectedFileId(v === "all" ? "" : v);
+                  resetPage();
+                }}
               >
                 <SelectTrigger className="w-full sm:w-[200px]">
                   <SelectValue placeholder="All Files" />
@@ -714,26 +764,19 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
           {/* Actions Bar */}
           <div className="flex items-center justify-between">
             <Button size="sm" variant="outline" onClick={handleSelectAll}>
-              {selectedCheckIds.length === filteredChecks.length
+              {selectedCheckIds.length === checks.length && checks.length > 0
                 ? "Deselect All"
                 : "Select All"}
             </Button>
 
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={handleExportToExcel}
-              disabled={
-                filteredChecks.filter((c) => !c.isConfirmed).length === 0
-              }
-            >
+            <Button size="sm" variant="outline" onClick={handleExportToExcel}>
               <Download className="mr-2 h-4 w-4" />
               Export Unconfirmed
             </Button>
           </div>
 
           {/* Checks Table */}
-          {checksLoading ? (
+          {checksLoading || checksFetching ? (
             <Card>
               <CardContent className="py-12 text-center">
                 <Loader2 className="h-8 w-8 mx-auto mb-2 animate-spin text-muted-foreground" />
@@ -742,12 +785,12 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
                 </p>
               </CardContent>
             </Card>
-          ) : filteredChecks.length === 0 ? (
+          ) : checks.length === 0 ? (
             <Card>
               <CardContent className="py-12 text-center">
                 <CheckCircle className="h-12 w-12 mx-auto mb-2 text-green-600 opacity-50" />
                 <p className="text-muted-foreground">
-                  {checks.length === 0
+                  {totalItems === 0
                     ? "No issues found"
                     : "No checks match your current filters"}
                 </p>
@@ -763,9 +806,8 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
                         <th className="w-12 p-3 text-left">
                           <Checkbox
                             checked={
-                              selectedCheckIds.length ===
-                                filteredChecks.length &&
-                              filteredChecks.length > 0
+                              selectedCheckIds.length === checks.length &&
+                              checks.length > 0
                             }
                             onCheckedChange={handleSelectAll}
                           />
@@ -794,7 +836,7 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
                       </tr>
                     </thead>
                     <tbody>
-                      {filteredChecks.map((check) => {
+                      {checks.map((check) => {
                         const isSelected = selectedCheckIds.includes(check.id);
                         return (
                           <tr
@@ -803,7 +845,6 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
                               isSelected ? "bg-muted" : ""
                             }`}
                             onClick={(e) => {
-                              // Don't open detail panel if clicking on checkbox or action button
                               if (
                                 !(e.target as HTMLElement).closest("button") &&
                                 !(e.target as HTMLElement).closest(
@@ -882,6 +923,42 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
                     </tbody>
                   </table>
                 </div>
+
+                {/* Pagination Controls */}
+                {totalPages > 1 && (
+                  <div className="flex items-center justify-between px-4 py-3 border-t">
+                    <span className="text-sm text-muted-foreground">
+                      Showing {startItem}–{endItem} of {totalItems}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setPage((p) => Math.max(1, p - 1))}
+                        disabled={page === 1 || checksLoading || checksFetching}
+                      >
+                        <ChevronLeft className="h-4 w-4" />
+                        Previous
+                      </Button>
+                      <span className="text-sm text-muted-foreground">
+                        Page {page} of {totalPages}
+                      </span>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          setPage((p) => Math.min(totalPages, p + 1))
+                        }
+                        disabled={
+                          page === totalPages || checksLoading || checksFetching
+                        }
+                      >
+                        Next
+                        <ChevronRight className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  </div>
+                )}
               </CardContent>
             </Card>
           )}
@@ -904,10 +981,7 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
         }}
         selectedCheck={selectedCheck}
         onCheckUpdate={() => {
-          // Invalidate queries to refresh the data
-          queryClient.invalidateQueries({
-            queryKey: ["file-based-checks", selectedRunId],
-          });
+          queryClient.invalidateQueries({ queryKey: runChecksBaseKey });
           queryClient.invalidateQueries({
             queryKey: ["file-based-check-stats", selectedRunId],
           });
