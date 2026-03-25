@@ -332,7 +332,7 @@ export async function POST(request: NextRequest) {
       // Generate completion using documents format for PDFs
       completion = await generateCompletion(
         MODEL?.keyname,
-        8192,
+        16384,
         [{ role: "user", content: messageContent }],
         MODEL.temperature_glossary,
         systemPrompt()
@@ -386,7 +386,7 @@ export async function POST(request: NextRequest) {
 
       completion = await generateCompletion(
         MODEL?.keyname,
-        8192, // Increased token limit for multiple files
+        16384, // Increased token limit for multiple files
         [{ role: "user", content: processedPrompt }],
         MODEL.temperature_glossary,
         systemPrompt()
@@ -989,7 +989,7 @@ async function processSingleChunk(params: {
   // Generate completion
   const completion = await generateCompletion(
     MODEL?.keyname,
-    8192,
+    16384,
     [{ role: "user", content: messageContent }],
     MODEL.temperature_glossary,
     systemPrompt()

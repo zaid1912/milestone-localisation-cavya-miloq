@@ -59,17 +59,85 @@ export async function generateCompletion(
   systemPrompt: string,
 ) {
   console.log("Generating completion with model:", model);
-  // console.log("System prompt:", systemPrompt);
-  // console.log("Messages:", messages);
   console.log("Max tokens:", maxTokens);
   console.log("Temperature:", temperature);
-  return await anthropic.messages.create({
+
+  let response = await anthropic.messages.create({
     model,
     system: systemPrompt,
     max_tokens: maxTokens,
     messages,
     temperature: temperature,
   });
+
+  // Handle truncation: if the model hit the token limit, continue generation
+  const MAX_CONTINUATIONS = 3;
+  let continuations = 0;
+
+  while (
+    response.stop_reason === "max_tokens" &&
+    continuations < MAX_CONTINUATIONS
+  ) {
+    continuations++;
+    console.log(
+      `Response truncated (stop_reason: max_tokens). Continuing generation (attempt ${continuations}/${MAX_CONTINUATIONS})...`,
+    );
+
+    // Collect text generated so far
+    const partialText = response.content
+      .map((block) => ("text" in block ? block.text : ""))
+      .join("");
+
+    // Build continuation messages: original messages + assistant's partial response + request to continue
+    const continuationMessages = [
+      ...messages,
+      { role: "assistant" as const, content: partialText },
+      {
+        role: "user" as const,
+        content:
+          "Your previous response was cut off. Please continue EXACTLY where you left off. Do not repeat any content that was already generated. Continue from the exact point of interruption.",
+      },
+    ];
+
+    const continuationResponse = await anthropic.messages.create({
+      model,
+      system: systemPrompt,
+      max_tokens: maxTokens,
+      messages: continuationMessages,
+      temperature: temperature,
+    });
+
+    // Merge the continuation text into the original response
+    const continuationText = continuationResponse.content
+      .map((block) => ("text" in block ? block.text : ""))
+      .join("");
+
+    const mergedText = partialText + continuationText;
+
+    // Update response with merged content and new stop_reason
+    response = {
+      ...continuationResponse,
+      content: [{ type: "text" as const, text: mergedText, citations: null }],
+      usage: {
+        input_tokens:
+          (response.usage?.input_tokens || 0) +
+          (continuationResponse.usage?.input_tokens || 0),
+        output_tokens:
+          (response.usage?.output_tokens || 0) +
+          (continuationResponse.usage?.output_tokens || 0),
+        cache_creation_input_tokens: 0,
+        cache_read_input_tokens: 0,
+      },
+    };
+  }
+
+  if (response.stop_reason === "max_tokens") {
+    console.warn(
+      `Response still truncated after ${MAX_CONTINUATIONS} continuation attempts. Returning partial result.`,
+    );
+  }
+
+  return response;
 }
 
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY!);
@@ -1014,7 +1082,7 @@ export async function processMultipleFiles(
   fileUrls: string,
   processedPrompt: string,
   model: string = MODEL.keyname,
-  maxTokens: number = 8192,
+  maxTokens: number = 16384,
   temperature: number = 0.4,
   systemPrompt?: string,
 ) {

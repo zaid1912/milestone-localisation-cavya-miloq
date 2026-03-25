@@ -382,7 +382,7 @@ export async function POST(request: NextRequest) {
       // Generate completion using documents format for PDFs
       completion = await generateCompletion(
         MODEL.keyname,
-        8192,
+        16384,
         [{ role: "user", content: messageContent }],
         MODEL.temperature,
         systemPrompt(),
@@ -440,7 +440,7 @@ export async function POST(request: NextRequest) {
 
       completion = await generateCompletion(
         MODEL.keyname,
-        8192, // Increased token limit for multiple files
+        16384, // Increased token limit for multiple files
         [
           {
             role: "user",
@@ -883,7 +883,7 @@ async function processSingleFile(params: {
 
     completion = await generateCompletion(
       MODEL.keyname,
-      8192,
+      16384,
       [{ role: "user", content: messageContent }],
       MODEL.temperature,
       systemPrompt(),
@@ -935,7 +935,7 @@ async function processSingleFile(params: {
 
     completion = await generateCompletion(
       MODEL.keyname,
-      8192,
+      16384,
       [{ role: "user", content: finalPrompt }],
       MODEL.temperature,
       systemPrompt(),

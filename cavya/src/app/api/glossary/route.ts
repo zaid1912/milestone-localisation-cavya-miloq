@@ -390,7 +390,7 @@ export async function POST(request: NextRequest) {
 
           const chunkCompletion = await generateCompletion(
             MODEL?.keyname,
-            8192,
+            16384,
             [{ role: "user", content: chunkPrompt + chunkNote }],
             MODEL.temperature_glossary,
             systemPrompt(),
@@ -516,7 +516,7 @@ export async function POST(request: NextRequest) {
 
         completion = await generateCompletion(
           MODEL?.keyname,
-          8192,
+          16384,
           [{ role: "user", content: processedPrompt }],
           MODEL.temperature_glossary,
           systemPrompt(),

@@ -241,7 +241,7 @@ export async function POST(request: NextRequest) {
       );
       completion = await generateCompletion(
         MODEL?.keyname,
-        8192,
+        16384,
         [
           {
             content: [
@@ -418,7 +418,7 @@ export async function POST(request: NextRequest) {
 
           const chunkCompletion = await generateCompletion(
             MODEL?.keyname,
-            8192,
+            16384,
             [
               {
                 role: "user",
@@ -542,7 +542,7 @@ export async function POST(request: NextRequest) {
 
         completion = await generateCompletion(
           MODEL?.keyname,
-          8192,
+          16384,
           [
             {
               role: "user",
