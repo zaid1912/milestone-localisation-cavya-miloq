@@ -34,6 +34,7 @@ import {
   BarChart3,
   PieChart,
   TrendingUp,
+  Download,
 } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
 import { extractErrorMessage } from "@/utils/errorUtils";
@@ -420,6 +421,41 @@ export default function Usage() {
     }
   };
 
+  const exportCSV = () => {
+    const headers = [
+      "Project",
+      "Creator",
+      "Email",
+      "Client",
+      "Cost (USD)",
+      "Tokens",
+      "Files",
+      "Analyses",
+      "Updated",
+    ];
+
+    const rows = filteredAndSortedProjects.map((p) => [
+      `"${p.title.replace(/"/g, '""')}"`,
+      `"${p.creator.replace(/"/g, '""')}"`,
+      `"${p.user?.email || ""}"`,
+      `"${p.clientName.replace(/"/g, '""')}"`,
+      p.metrics.totalCostUSD.toFixed(6),
+      p.metrics.totalTokens,
+      p.metrics.files.total,
+      p.metrics.qaAnalysesCount,
+      formatDate(p.updatedAt),
+    ]);
+
+    const csv = [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `usage-report-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div className="py-6 space-y-6">
       {/* Header */}
@@ -515,15 +551,27 @@ export default function Usage() {
                   </CardDescription>
                 </div>
 
-                {/* Search */}
-                <div className="relative w-full sm:w-auto">
-                  <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                  <Input
-                    placeholder="Search projects..."
-                    value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.target.value)}
-                    className="pl-9 w-full sm:w-[300px]"
-                  />
+                <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 w-full sm:w-auto">
+                  {/* Search */}
+                  <div className="relative w-full sm:w-auto">
+                    <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                    <Input
+                      placeholder="Search projects..."
+                      value={searchTerm}
+                      onChange={(e) => setSearchTerm(e.target.value)}
+                      className="pl-9 w-full sm:w-[300px]"
+                    />
+                  </div>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={exportCSV}
+                    disabled={filteredAndSortedProjects.length === 0}
+                    className="gap-2"
+                  >
+                    <Download className="h-4 w-4" />
+                    Export CSV
+                  </Button>
                 </div>
               </div>
             </CardHeader>
