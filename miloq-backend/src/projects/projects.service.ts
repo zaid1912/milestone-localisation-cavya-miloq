@@ -282,7 +282,7 @@ export class ProjectsService {
 
       // Count files by type
       const filesByType = {
-        xliff: project.files.filter((f) => f.type === 'xliff').length,
+        xliff: project.files.filter((f) => f.type === 'xliff' || f.type === 'csv').length,
         termList: project.files.filter((f) => f.type === 'termList').length,
         styleGuide: project.files.filter((f) => f.type === 'styleGuide')
           .length,

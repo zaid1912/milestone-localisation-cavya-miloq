@@ -74,6 +74,8 @@ export default function ProjectDetail() {
     File | File[] | null
   >(null);
   const [selectedCsvFile, setSelectedCsvFile] = useState<File | null>(null);
+  const [csvSourceLanguage, setCsvSourceLanguage] = useState<string>("");
+  const [csvTargetLanguage, setCsvTargetLanguage] = useState<string>("");
   const [projectInstructions, setProjectInstructions] = useState({
     projectContext: "",
     tone: "",
@@ -1226,11 +1228,21 @@ export default function ProjectDetail() {
         return;
       }
 
+      // Detect if the selected source file is a bilingual CSV
+      const firstSourceFile = Array.isArray(selectedXliffFile)
+        ? selectedXliffFile[0]
+        : selectedXliffFile;
+      const isCsvSource =
+        firstSourceFile && /\.csv$/i.test(firstSourceFile.name);
+
       // Upload files only (no QA analysis)
       const uploadRequest = {
         projectId: project.id,
         xliffFile: selectedXliffFile,
         termListFile: selectedCsvFile || undefined,
+        fileFormat: (isCsvSource ? "csv" : "xliff") as "xliff" | "csv",
+        csvSourceLanguage: isCsvSource ? csvSourceLanguage : undefined,
+        csvTargetLanguage: isCsvSource ? csvTargetLanguage : undefined,
       };
 
       const result = await filesApi.uploadFilesOnly(uploadRequest);
@@ -1249,6 +1261,8 @@ export default function ProjectDetail() {
       // Clear selected files after successful upload
       setSelectedXliffFile(null);
       setSelectedCsvFile(null);
+      setCsvSourceLanguage("");
+      setCsvTargetLanguage("");
 
       // Refresh project status and files
       loadProjectStatus();
@@ -1350,6 +1364,9 @@ export default function ProjectDetail() {
         ? selectedXliffFile[0]
         : selectedXliffFile;
 
+      // Detect if the selected source file is a bilingual CSV
+      const isCsvSourceQA = xliffFileToUse && /\.csv$/i.test(xliffFileToUse.name);
+
       // Prepare the payload for the API (now includes file uploads AND job creation)
       const runQARequest: RunQARequest = {
         projectId: project.id,
@@ -1365,6 +1382,9 @@ export default function ProjectDetail() {
             projectInstructions.styleGuideHighlights.trim() || undefined,
         },
         audience: audience.trim() || undefined,
+        fileFormat: (isCsvSourceQA ? "csv" : "xliff") as "xliff" | "csv",
+        csvSourceLanguage: isCsvSourceQA ? csvSourceLanguage : undefined,
+        csvTargetLanguage: isCsvSourceQA ? csvTargetLanguage : undefined,
       };
 
       // Create the job by uploading files (which now returns a jobId)
@@ -1514,6 +1534,10 @@ export default function ProjectDetail() {
                 isLoadingStatus={isLoadingStatus}
                 selectedXliffFile={selectedXliffFile}
                 selectedCsvFile={selectedCsvFile}
+                csvSourceLanguage={csvSourceLanguage}
+                setCsvSourceLanguage={setCsvSourceLanguage}
+                csvTargetLanguage={csvTargetLanguage}
+                setCsvTargetLanguage={setCsvTargetLanguage}
                 isUploading={isUploading}
                 uploadProgress={uploadProgress}
                 projectFiles={projectFiles}

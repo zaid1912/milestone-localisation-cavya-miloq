@@ -1,5 +1,122 @@
 import { Injectable, BadRequestException } from '@nestjs/common';
 import * as XLSX from 'xlsx';
+import { parse as parseCSV } from 'csv-parse/sync';
+
+// Header keywords used for auto-detecting an optional header row in
+// bilingual CSV files.
+const BILINGUAL_CSV_HEADER_KEYWORDS = new Set<string>([
+  // Generic column labels
+  'source',
+  'target',
+  'original',
+  'translation',
+  'translated',
+  'from',
+  'to',
+  'src',
+  'tgt',
+  // Common language names (lowercase)
+  'english',
+  'spanish',
+  'french',
+  'german',
+  'italian',
+  'portuguese',
+  'dutch',
+  'polish',
+  'russian',
+  'ukrainian',
+  'czech',
+  'slovak',
+  'hungarian',
+  'romanian',
+  'bulgarian',
+  'greek',
+  'turkish',
+  'arabic',
+  'hebrew',
+  'persian',
+  'urdu',
+  'hindi',
+  'bengali',
+  'tamil',
+  'telugu',
+  'punjabi',
+  'gujarati',
+  'marathi',
+  'nepali',
+  'chinese',
+  'japanese',
+  'korean',
+  'thai',
+  'vietnamese',
+  'indonesian',
+  'malay',
+  'tagalog',
+  'swahili',
+  'afrikaans',
+  // ISO 639-1 language codes (commonly used in XLIFF and bilingual CSV headers)
+  'en',
+  'es',
+  'fr',
+  'de',
+  'it',
+  'pt',
+  'nl',
+  'pl',
+  'ru',
+  'uk',
+  'cs',
+  'sk',
+  'hu',
+  'ro',
+  'bg',
+  'el',
+  'tr',
+  'ar',
+  'he',
+  'fa',
+  'ur',
+  'hi',
+  'bn',
+  'ta',
+  'te',
+  'pa',
+  'gu',
+  'mr',
+  'ne',
+  'zh',
+  'ja',
+  'ko',
+  'th',
+  'vi',
+  'id',
+  'ms',
+  'tl',
+  'sw',
+  'af',
+  'da',
+  'sv',
+  'no',
+  'fi',
+  'et',
+  'lv',
+  'lt',
+  'sl',
+  'hr',
+  'sr',
+  'mk',
+  'sq',
+  'ka',
+  'hy',
+  'az',
+  'kk',
+  'uz',
+  'mn',
+  'my',
+  'km',
+  'lo',
+]);
 
 export interface XliffSegment {
   segmentId: string;
@@ -325,7 +442,9 @@ export class FileValidationService {
         content.includes('<mrk mtype="seg"'));
 
     if (isMXLIFF) {
-      console.log('MXLIFF (memoQ) format detected - using mxliff-specific parser');
+      console.log(
+        'MXLIFF (memoQ) format detected - using mxliff-specific parser',
+      );
       return this.parseMXLIFFContent(content, sourceLanguage, targetLanguage);
     }
 
@@ -800,5 +919,153 @@ Common Issues:
 - Missing translation units
 - Invalid file encoding
     `;
+  }
+
+  /**
+   * Lightweight validation of a bilingual CSV file (source/target columns).
+   * This is a different format from term-list CSVs - it represents the source
+   * file for QA analysis and must have exactly 2 columns of segment data.
+   *
+   * Used for CavyaQA CSV uploads as an alternative to XLIFF.
+   */
+  validateBilingualCSVContent(content: string): {
+    isValid: boolean;
+    errors: string[];
+  } {
+    const errors: string[] = [];
+
+    if (!content || content.trim().length === 0) {
+      errors.push('CSV file is empty');
+      return { isValid: false, errors };
+    }
+
+    // Try a parse to surface any structural errors early
+    try {
+      const rows: string[][] = parseCSV(content, {
+        skip_empty_lines: true,
+        relax_column_count: true,
+        bom: true,
+      });
+
+      if (!rows || rows.length === 0) {
+        errors.push('CSV file contains no rows');
+        return { isValid: false, errors };
+      }
+
+      // We need at least 1 data row. If there's exactly 1 row and it looks
+      // like a header, that's also an error (header but no data).
+      if (rows.length === 1 && this.looksLikeBilingualHeader(rows[0])) {
+        errors.push('CSV file contains only a header row, no data');
+        return { isValid: false, errors };
+      }
+
+      // Check at least one row has 2+ non-empty cells
+      const hasValidRow = rows.some(
+        (row) =>
+          row &&
+          row.length >= 2 &&
+          (row[0] || '').trim().length > 0 &&
+          (row[1] || '').trim().length > 0,
+      );
+
+      if (!hasValidRow) {
+        errors.push(
+          'CSV file must contain at least one row with both source and target text',
+        );
+        return { isValid: false, errors };
+      }
+    } catch (error) {
+      errors.push(`CSV parsing error: ${(error as Error).message}`);
+      return { isValid: false, errors };
+    }
+
+    return { isValid: true, errors: [] };
+  }
+
+  /**
+   * Parses a bilingual CSV file (source/target columns) into the same
+   * ParsedXliffData shape that XLIFF parsing produces.
+   *
+   * Format expectations:
+   * - Column 1: source text
+   * - Column 2: target text
+   * - Header row optional (auto-detected and skipped)
+   * - segmentId is assigned by data-row order, starting from 1
+   *
+   * Languages are NOT detected from the file. The caller must provide them
+   * (typically from dropdowns the user selected at upload time).
+   */
+  parseCSVForBilingual(
+    content: string,
+    sourceLanguage: string,
+    targetLanguage: string,
+  ): ParsedXliffData {
+    const rows: string[][] = parseCSV(content, {
+      skip_empty_lines: true,
+      relax_column_count: true,
+      bom: true,
+    });
+
+    if (!rows || rows.length === 0) {
+      throw new BadRequestException('CSV file is empty');
+    }
+
+    // Auto-detect optional header row
+    const startIndex = this.looksLikeBilingualHeader(rows[0]) ? 1 : 0;
+
+    const segments: XliffSegment[] = [];
+    for (let i = startIndex; i < rows.length; i++) {
+      const row = rows[i];
+      if (!row || row.length < 2) continue;
+
+      const sourceText = (row[0] || '').trim();
+      const targetText = (row[1] || '').trim();
+
+      // Skip rows with no source text (no segment to QA)
+      if (!sourceText) continue;
+
+      segments.push({
+        segmentId: String(segments.length + 1),
+        sourceText,
+        targetText,
+      });
+    }
+
+    if (segments.length === 0) {
+      throw new BadRequestException(
+        'CSV contains no valid data rows (need at least one row with non-empty source text)',
+      );
+    }
+
+    return {
+      segments,
+      sourceLanguage,
+      targetLanguage,
+    };
+  }
+
+  /**
+   * Heuristic: does row 1 look like a header rather than data?
+   *
+   * A row is considered a header if both cells are short (<50 chars) and
+   * at least one cell matches a known header keyword (case-insensitive).
+   */
+  private looksLikeBilingualHeader(row: string[]): boolean {
+    if (!row || row.length < 2) return false;
+
+    const cell1 = (row[0] || '').trim();
+    const cell2 = (row[1] || '').trim();
+
+    // Long cells are unlikely to be headers
+    if (cell1.length > 50 || cell2.length > 50) return false;
+    if (cell1.length === 0 && cell2.length === 0) return false;
+
+    const cell1Lower = cell1.toLowerCase();
+    const cell2Lower = cell2.toLowerCase();
+
+    return (
+      BILINGUAL_CSV_HEADER_KEYWORDS.has(cell1Lower) ||
+      BILINGUAL_CSV_HEADER_KEYWORDS.has(cell2Lower)
+    );
   }
 }

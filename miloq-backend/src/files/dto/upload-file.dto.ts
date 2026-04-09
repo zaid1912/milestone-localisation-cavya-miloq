@@ -70,6 +70,40 @@ export class UploadFileDto {
   @IsOptional()
   @IsString({ message: 'Audience must be a string' })
   audience?: string;
+
+  @ApiProperty({
+    description:
+      'Source file format. Defaults to "xliff" for backward compatibility. ' +
+      'Set to "csv" when uploading a bilingual CSV file instead of XLIFF.',
+    example: 'csv',
+    required: false,
+    enum: ['xliff', 'csv'],
+  })
+  @IsOptional()
+  @IsString({ message: 'fileFormat must be a string' })
+  fileFormat?: 'xliff' | 'csv';
+
+  @ApiProperty({
+    description:
+      'Source language for CSV uploads. Required when fileFormat is "csv". ' +
+      'Ignored for XLIFF uploads (where language is parsed from the file).',
+    example: 'English',
+    required: false,
+  })
+  @IsOptional()
+  @IsString({ message: 'csvSourceLanguage must be a string' })
+  csvSourceLanguage?: string;
+
+  @ApiProperty({
+    description:
+      'Target language for CSV uploads. Required when fileFormat is "csv". ' +
+      'Ignored for XLIFF uploads.',
+    example: 'Spanish',
+    required: false,
+  })
+  @IsOptional()
+  @IsString({ message: 'csvTargetLanguage must be a string' })
+  csvTargetLanguage?: string;
 }
 
 export class XLIFFUploadResponseDto {

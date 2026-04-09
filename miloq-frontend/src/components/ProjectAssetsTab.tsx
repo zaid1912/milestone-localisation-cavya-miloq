@@ -35,6 +35,7 @@ import {
   HelpCircle,
 } from "lucide-react";
 import { UserAIPreference } from "@/lib/api";
+import { languageOptions } from "@/constants/languageOptions";
 import Joyride, { CallBackProps, STATUS, Step } from "react-joyride";
 
 interface ProjectFile {
@@ -70,6 +71,10 @@ interface ProjectAssetsTabProps {
   isLoadingStatus: boolean;
   selectedXliffFile: File | File[] | null;
   selectedCsvFile: File | null;
+  csvSourceLanguage: string;
+  setCsvSourceLanguage: (lang: string) => void;
+  csvTargetLanguage: string;
+  setCsvTargetLanguage: (lang: string) => void;
   isUploading: boolean;
   uploadProgress: number;
   projectFiles: ProjectFile[];
@@ -185,6 +190,10 @@ export const ProjectAssetsTab: React.FC<ProjectAssetsTabProps> = ({
   isLoadingStatus,
   selectedXliffFile,
   selectedCsvFile,
+  csvSourceLanguage,
+  setCsvSourceLanguage,
+  csvTargetLanguage,
+  setCsvTargetLanguage,
   isUploading,
   uploadProgress,
   projectFiles,
@@ -395,9 +404,10 @@ export const ProjectAssetsTab: React.FC<ProjectAssetsTabProps> = ({
 
                 <div className="space-y-2">
                   <Label htmlFor="xliff-file" className="text-sm font-medium">
-                    XLIFF File(s){" "}
-                    {projectFiles.filter((f) => f.type === "xliff").length ===
-                    0 ? (
+                    Source File(s){" "}
+                    {projectFiles.filter(
+                      (f) => f.type === "xliff" || f.type === "csv",
+                    ).length === 0 ? (
                       <span className="text-destructive">*</span>
                     ) : (
                       <span className="text-muted-foreground">(Optional)</span>
@@ -409,17 +419,92 @@ export const ProjectAssetsTab: React.FC<ProjectAssetsTabProps> = ({
                     selectedFile={selectedXliffFile}
                     isUploading={isUploading}
                     uploadProgress={uploadProgress}
-                    accept=".xliff,.xlf,.sdlxliff,.mqxliff,.mxliff"
-                    // accept=".xliff,.xlf,.sdlxliff"
+                    accept=".xliff,.xlf,.sdlxliff,.mqxliff,.mxliff,.csv"
                     maxSize={10}
-                    title="Upload XLIFF File(s)"
-                    description="Drag and drop your XLIFF, SDLXLIFF, MQXLIFF, or MXLIFF file(s) here, or click to browse. You can select multiple files."
-                    // description="Drag and drop your XLIFF or SDLXLIFF file(s) here, or click to browse. You can select multiple files."
+                    title="Upload Source File(s)"
+                    description="Drag and drop your XLIFF, SDLXLIFF, MQXLIFF, MXLIFF, or bilingual CSV file(s) here, or click to browse."
                     fileType="xliff"
                     multiple={true}
                     infoText="All files must be for the same language pair"
                   />
                 </div>
+
+                {(() => {
+                  const firstFile = Array.isArray(selectedXliffFile)
+                    ? selectedXliffFile[0]
+                    : selectedXliffFile;
+                  const isCsvFile = firstFile && /\.csv$/i.test(firstFile.name);
+                  if (!isCsvFile) return null;
+                  return (
+                    <div className="space-y-3 p-4 border border-white-200 bg-white-50 dark:bg-white-950/20 rounded-lg">
+                      <div className="text-sm">
+                        <p className="font-semibold mb-1">
+                          Bilingual CSV format:
+                        </p>
+                        <ul className="list-disc pl-5 space-y-0.5 text-xs text-muted-foreground">
+                          <li>Column 1: source text</li>
+                          <li>Column 2: target text</li>
+                          <li>
+                            A header row is optional and will be auto-detected
+                          </li>
+                          <li>Segment numbers are assigned by row order</li>
+                        </ul>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="space-y-1">
+                          <Label
+                            htmlFor="csv-source-lang"
+                            className="text-xs font-medium"
+                          >
+                            Source Language{" "}
+                            <span className="text-destructive">*</span>
+                          </Label>
+                          <Select
+                            value={csvSourceLanguage}
+                            onValueChange={setCsvSourceLanguage}
+                          >
+                            <SelectTrigger id="csv-source-lang">
+                              <SelectValue placeholder="Select source language" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {languageOptions.map((opt) => (
+                                <SelectItem key={opt.value} value={opt.value}>
+                                  {opt.label}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+
+                        <div className="space-y-1">
+                          <Label
+                            htmlFor="csv-target-lang"
+                            className="text-xs font-medium"
+                          >
+                            Target Language{" "}
+                            <span className="text-destructive">*</span>
+                          </Label>
+                          <Select
+                            value={csvTargetLanguage}
+                            onValueChange={setCsvTargetLanguage}
+                          >
+                            <SelectTrigger id="csv-target-lang">
+                              <SelectValue placeholder="Select target language" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {languageOptions.map((opt) => (
+                                <SelectItem key={opt.value} value={opt.value}>
+                                  {opt.label}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 <div className="space-y-2">
                   <Label htmlFor="csv-file" className="text-sm font-medium">
@@ -444,7 +529,17 @@ export const ProjectAssetsTab: React.FC<ProjectAssetsTabProps> = ({
                 <div className="pt-2 sm:pt-4">
                   <Button
                     onClick={onUploadFiles}
-                    disabled={isUploading}
+                    disabled={(() => {
+                      if (isUploading) return true;
+                      const firstFile = Array.isArray(selectedXliffFile)
+                        ? selectedXliffFile[0]
+                        : selectedXliffFile;
+                      const isCsv = firstFile && /\.csv$/i.test(firstFile.name);
+                      if (isCsv && (!csvSourceLanguage || !csvTargetLanguage)) {
+                        return true;
+                      }
+                      return false;
+                    })()}
                     className="w-full"
                     size="lg"
                   >
@@ -522,6 +617,8 @@ export const ProjectAssetsTab: React.FC<ProjectAssetsTabProps> = ({
                         <div className="p-2 bg-gray-100 dark:bg-gray-800 rounded-lg">
                           {file.type === "xliff" ? (
                             <FileText className="h-6 w-6 text-primary" />
+                          ) : file.type === "csv" ? (
+                            <FileSpreadsheet className="h-6 w-6 text-purple-600" />
                           ) : file.type === "termList" ? (
                             <FileSpreadsheet className="h-6 w-6 text-green-600" />
                           ) : (

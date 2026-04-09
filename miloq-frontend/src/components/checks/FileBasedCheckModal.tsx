@@ -73,7 +73,9 @@ export function FileBasedCheckModal({
 
   // Filter files by type
   const xliffFiles =
-    allFiles?.filter((file: any) => file.type === "xliff") || [];
+    allFiles?.filter(
+      (file: any) => file.type === "xliff" || file.type === "csv",
+    ) || [];
   const termListFiles =
     allFiles?.filter((file: any) => file.type === "termList") || [];
 
@@ -220,8 +222,8 @@ export function FileBasedCheckModal({
         <DialogHeader>
           <DialogTitle>Run QA Checks on Files</DialogTitle>
           <DialogDescription>
-            Select XLIFF files and choose which quality checks to run directly
-            on the files without AI analysis.
+            Select XLIFF/CSV files and choose which quality checks to run
+            directly on the files without AI analysis.
           </DialogDescription>
         </DialogHeader>
 

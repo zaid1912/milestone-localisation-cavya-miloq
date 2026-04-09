@@ -53,50 +53,84 @@ export class FilesService {
 
     await progressCallback(20);
 
-    // Validate XLIFF file content (only if provided)
+    // Validate source file content (XLIFF or CSV)
     let sourceLanguage: string | undefined;
     let targetLanguage: string | undefined;
+    const isCsvUpload = uploadDto.fileFormat === 'csv';
 
     if (xliffFile) {
-      const xliffContent = xliffFile.buffer.toString('utf-8');
-      const xliffValidation =
-        this.fileValidationService.validateXLIFFContent(xliffContent);
+      if (isCsvUpload) {
+        // Bilingual CSV upload — languages come from the DTO (dropdowns)
+        if (!uploadDto.csvSourceLanguage || !uploadDto.csvTargetLanguage) {
+          throw new BadRequestException(
+            'csvSourceLanguage and csvTargetLanguage are required when fileFormat is "csv"',
+          );
+        }
 
-      if (!xliffValidation.isValid) {
-        throw new BadRequestException(
-          `XLIFF file validation failed: ${xliffValidation.errors.join(', ')}`,
-        );
+        const csvContent = xliffFile.buffer.toString('utf-8');
+        const csvValidation =
+          this.fileValidationService.validateBilingualCSVContent(csvContent);
+
+        if (!csvValidation.isValid) {
+          throw new BadRequestException(
+            `CSV file validation failed: ${csvValidation.errors.join(', ')}`,
+          );
+        }
+
+        sourceLanguage = uploadDto.csvSourceLanguage;
+        targetLanguage = uploadDto.csvTargetLanguage;
+      } else {
+        // XLIFF upload — language parsed from file (existing behavior)
+        const xliffContent = xliffFile.buffer.toString('utf-8');
+        const xliffValidation =
+          this.fileValidationService.validateXLIFFContent(xliffContent);
+
+        if (!xliffValidation.isValid) {
+          throw new BadRequestException(
+            `XLIFF file validation failed: ${xliffValidation.errors.join(', ')}`,
+          );
+        }
+
+        sourceLanguage = xliffValidation.sourceLanguage;
+        targetLanguage = xliffValidation.targetLanguage;
       }
-
-      sourceLanguage = xliffValidation.sourceLanguage;
-      targetLanguage = xliffValidation.targetLanguage;
     }
 
-    // Update project name to include language codes if both are available
+    // Update project metadata with language pair when known.
+
     if (
       sourceLanguage &&
       targetLanguage &&
       sourceLanguage !== 'auto-detected' &&
       targetLanguage !== 'auto-detected'
     ) {
-      const currentProjectName = project.title;
+      if (isCsvUpload) {
+        await this.prisma.project.update({
+          where: { id: uploadDto.projectId },
+          data: {
+            sourceLanguage,
+            targetLanguage,
+          },
+        });
+      } else {
+        const currentProjectName = project.title;
 
-      // Pattern to match language codes: _xx_to_yy or _xx-XX_to_yy-YY
-      // This pattern matches all occurrences, not just the last one
-      const languagePattern =
-        /_[a-z]{2,3}(-[A-Z]{2})?_to_[a-z]{2,3}(-[A-Z]{2})?/gi;
+        // Pattern to match language codes: _xx_to_yy or _xx-XX_to_yy-YY
+        // This pattern matches all occurrences, not just the last one
+        const languagePattern =
+          /_[a-z]{2,3}(-[A-Z]{2})?_to_[a-z]{2,3}(-[A-Z]{2})?/gi;
 
-      // Remove ALL existing language codes from the project name
-      const baseProjectName = currentProjectName.replace(languagePattern, '');
+        // Remove ALL existing language codes from the project name
+        const baseProjectName = currentProjectName.replace(languagePattern, '');
 
-      // Append the new language codes
-      const newProjectName = `${baseProjectName}_${sourceLanguage}_to_${targetLanguage}`;
+        // Append the new language codes
+        const newProjectName = `${baseProjectName}_${sourceLanguage}_to_${targetLanguage}`;
 
-      // Update the project name in the database
-      await this.prisma.project.update({
-        where: { id: uploadDto.projectId },
-        data: { title: newProjectName },
-      });
+        await this.prisma.project.update({
+          where: { id: uploadDto.projectId },
+          data: { title: newProjectName },
+        });
+      }
     }
 
     // Validate Term List file content (only if provided)
@@ -155,7 +189,7 @@ export class FilesService {
         data: {
           projectId: uploadDto.projectId,
           userId,
-          type: FileType.xliff,
+          type: isCsvUpload ? FileType.csv : FileType.xliff,
           fileName: xliffFile.originalname,
           fileUrl: xliffFileUrl,
           fileSize: xliffFile.size,
@@ -698,7 +732,7 @@ export class FilesService {
       where: {
         projectId: uploadDto.projectId,
         userId,
-        type: { in: [FileType.xliff, FileType.termList] },
+        type: { in: [FileType.xliff, FileType.csv, FileType.termList] },
       },
     });
 
@@ -1138,7 +1172,9 @@ export class FilesService {
       audience = qaAnalysis.audience;
     }
 
-    const hasXliff = files.some((file) => file.type === FileType.xliff);
+    const hasXliff = files.some(
+      (file) => file.type === FileType.xliff || file.type === FileType.csv,
+    );
     const hasTermList = files.some((file) => file.type === FileType.termList);
     const hasResult = files.some((file) => file.type === FileType.result);
 

@@ -1,6 +1,7 @@
 import {
   Injectable,
   NotFoundException,
+  BadRequestException,
   ForbiddenException,
   HttpException,
   HttpStatus,
@@ -1045,17 +1046,19 @@ export class QAAnalysisService {
       throw new NotFoundException('Project not found');
     }
 
-    // Verify source file exists and belongs to project
+    // Verify source file exists and belongs to project.
     const sourceFile = await this.prisma.file.findFirst({
       where: {
         id: sourceFileId,
         projectId,
-        type: FileType.xliff,
+        type: { in: [FileType.xliff, FileType.csv] },
       },
     });
 
     if (!sourceFile) {
-      throw new NotFoundException('Source XLIFF file not found');
+      throw new NotFoundException(
+        'Source file not found (must be XLIFF or CSV)',
+      );
     }
 
     // Verify term list file exists if provided
@@ -1076,12 +1079,32 @@ export class QAAnalysisService {
 
     if (progressCallback) await progressCallback(10);
 
-    // Download and parse XLIFF file
-    const xliffContent = await this.supabaseService.downloadFileAsString(
+    // Download source file and parse into ParsedXliffData (the shape consumed
+
+    const sourceContent = await this.supabaseService.downloadFileAsString(
       sourceFile.fileUrl,
     );
-    const xliffData =
-      this.fileValidationService.parseXLIFFContent(xliffContent);
+
+    let xliffData: ReturnType<
+      typeof this.fileValidationService.parseXLIFFContent
+    >;
+    if (sourceFile.type === FileType.csv) {
+      const csvSourceLang = project.sourceLanguage;
+      const csvTargetLang = project.targetLanguage;
+      if (!csvSourceLang || !csvTargetLang) {
+        throw new BadRequestException(
+          'CSV source file requires sourceLanguage and targetLanguage on the project. ' +
+            'These should have been set at upload time.',
+        );
+      }
+      xliffData = this.fileValidationService.parseCSVForBilingual(
+        sourceContent,
+        csvSourceLang,
+        csvTargetLang,
+      );
+    } else {
+      xliffData = this.fileValidationService.parseXLIFFContent(sourceContent);
+    }
 
     // Download and parse term list file if provided
     let glossaryPairs: any[] = [];
