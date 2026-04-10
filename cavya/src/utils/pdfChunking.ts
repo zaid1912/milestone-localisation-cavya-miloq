@@ -2,26 +2,31 @@
  * PDF and Text Chunking Utilities
  *
  * This module provides utilities for splitting large PDF documents and text files into
- * smaller chunks to process within Claude's 200k token limit, especially
- * for non-Latin scripts like Russian, Chinese, Arabic, etc.
+ * smaller chunks to process within Claude's 1M token context window. Most documents
+ * will fit in a single chunk; this chunker only triggers for documents that exceed
+ * ~450k tokens, leaving headroom for prompts and output.
  */
 
-import { estimateTokensFromFileSize, estimateTokensFromText } from "./tokenEstimation";
+import {
+  estimateTokensFromFileSize,
+  estimateTokensFromText,
+} from "./tokenEstimation";
 
 /**
  * Configuration for PDF chunking
  */
 export const CHUNKING_CONFIG = {
-  // Target token limit per chunk (with safety buffer for prompts)
-  // Reduced from 150k to 90k to account for:
+  // Target token limit per chunk (with safety buffer for prompts and output)
+  // Set to 450k of the 1M context budget. The remaining ~550k is reserved for:
   // - System prompt (~1k tokens)
   // - User prompt template (~5-10k tokens)
-  // - Chunk context note
+  // - Document type description and glossary template
+  // - Output tokens (glossary/style guide can be large)
   // - Safety buffer for token estimation variations
-  TARGET_TOKENS_PER_CHUNK: 90000, // 90k tokens (leaves ~110k for prompts and safety)
+  TARGET_TOKENS_PER_CHUNK: 450000, // 450k tokens (leaves ~550k for prompts and output)
 
-  // Claude's absolute maximum
-  CLAUDE_MAX_TOKENS: 200000,
+  // Claude's absolute maximum (1M context window)
+  CLAUDE_MAX_TOKENS: 1000000,
 
   // Minimum chunk size (don't split if smaller)
   MIN_CHUNK_SIZE_BYTES: 100 * 1024, // 100KB
@@ -50,12 +55,12 @@ export interface ChunkPlan {
  */
 export function createChunkPlan(
   fileSizeBytes: number,
-  sourceLanguage: string = "English"
+  sourceLanguage: string = "English",
 ): ChunkPlan {
   // Estimate total tokens for the PDF
   const estimatedTotalTokens = estimateTokensFromFileSize(
     fileSizeBytes,
-    sourceLanguage
+    sourceLanguage,
   );
 
   // Check if chunking is needed
@@ -71,7 +76,7 @@ export function createChunkPlan(
 
   // Calculate number of chunks needed
   const chunksNeeded = Math.ceil(
-    estimatedTotalTokens / CHUNKING_CONFIG.TARGET_TOKENS_PER_CHUNK
+    estimatedTotalTokens / CHUNKING_CONFIG.TARGET_TOKENS_PER_CHUNK,
   );
 
   // Cap at maximum chunks
@@ -83,7 +88,7 @@ export function createChunkPlan(
   // Recalculate tokens per chunk
   const tokensPerChunk = estimateTokensFromFileSize(
     chunkSizeBytes,
-    sourceLanguage
+    sourceLanguage,
   );
 
   return {
@@ -124,7 +129,7 @@ export function createMultiFileChunkPlan(
     fileType: string;
     fileSizeBytes: number;
   }>,
-  sourceLanguage: string = "English"
+  sourceLanguage: string = "English",
 ): MultiFileChunkPlan {
   const filePlans = files.map((file) => {
     // Only chunk PDF files
@@ -149,7 +154,7 @@ export function createMultiFileChunkPlan(
 
   const totalChunks = filePlans.reduce(
     (sum, fp) => sum + fp.plan.totalChunks,
-    0
+    0,
   );
   const requiresChunking = filePlans.some((fp) => fp.plan.shouldChunk);
 
@@ -192,7 +197,7 @@ export function generateChunkMetadata(
   fileIndex: number,
   fileName: string,
   fileSizeBytes: number,
-  totalChunks: number
+  totalChunks: number,
 ): ChunkMetadata[] {
   const chunks: ChunkMetadata[] = [];
   const chunkSizeBytes = Math.ceil(fileSizeBytes / totalChunks);
@@ -229,12 +234,15 @@ export function mergeGlossaries(
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   _sourceLanguage: string,
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  _targetLanguages: string[]
+  _targetLanguages: string[],
 ): string {
   if (glossaries.length === 0) return "";
   if (glossaries.length === 1) return glossaries[0];
 
-  console.log("Merging glossaries - input lengths:", glossaries.map(g => g.length));
+  console.log(
+    "Merging glossaries - input lengths:",
+    glossaries.map((g) => g.length),
+  );
 
   // For Markdown tables, extract table rows and merge
   const allTableRows: string[] = [];
@@ -245,7 +253,9 @@ export function mergeGlossaries(
 
   for (let i = 0; i < glossaries.length; i++) {
     const glossary = glossaries[i];
-    console.log(`Processing glossary ${i + 1}, length: ${glossary.length} chars`);
+    console.log(
+      `Processing glossary ${i + 1}, length: ${glossary.length} chars`,
+    );
 
     // Extract preamble (text before the table)
     const tableStart = glossary.indexOf("|");
@@ -284,7 +294,10 @@ export function mergeGlossaries(
         }
 
         // This is a data row
-        const columns = trimmedLine.split("|").map(c => c.trim()).filter(c => c);
+        const columns = trimmedLine
+          .split("|")
+          .map((c) => c.trim())
+          .filter((c) => c);
 
         // Skip if not enough columns
         if (columns.length < 2) continue;
@@ -295,11 +308,13 @@ export function mergeGlossaries(
         const term = columns[termIndex]?.toLowerCase().trim();
 
         // Skip header-like rows, empty terms, and bold markers
-        if (!term ||
-            term === 'term' ||
-            term === 'type of term' ||
-            term.includes('**') ||
-            term.length < 2) {
+        if (
+          !term ||
+          term === "term" ||
+          term === "type of term" ||
+          term.includes("**") ||
+          term.length < 2
+        ) {
           continue;
         }
 
@@ -311,8 +326,10 @@ export function mergeGlossaries(
         }
       } else if (inTable && trimmedLine && !trimmedLine.startsWith("|")) {
         // End of table - capture footer
-        if (trimmedLine.includes("This glossary was generated") ||
-            trimmedLine.includes("Cavya.ai")) {
+        if (
+          trimmedLine.includes("This glossary was generated") ||
+          trimmedLine.includes("Cavya.ai")
+        ) {
           footerText = trimmedLine;
         }
       }
@@ -321,21 +338,33 @@ export function mergeGlossaries(
     console.log(`Extracted ${rowCount} rows from glossary ${i + 1}`);
   }
 
-  console.log(`Merged ${allTableRows.length} unique table rows from ${glossaries.length} glossaries`);
+  console.log(
+    `Merged ${allTableRows.length} unique table rows from ${glossaries.length} glossaries`,
+  );
 
   // Reconstruct the merged glossary
   if (allTableRows.length === 0) {
-    console.warn("No table rows found in any glossary - returning first glossary as-is");
+    console.warn(
+      "No table rows found in any glossary - returning first glossary as-is",
+    );
     return glossaries[0];
   }
 
   // Generate separator line dynamically based on header column count
-  const headerToUse = commonHeader || "| Type of Term | Term | Meaning/Context |";
+  const headerToUse =
+    commonHeader || "| Type of Term | Term | Meaning/Context |";
   const columnCount = (headerToUse.match(/\|/g) || []).length - 1;
-  const separatorLine = "|" + Array(columnCount).fill("---").map(() => "--------------|").join("");
+  const separatorLine =
+    "|" +
+    Array(columnCount)
+      .fill("---")
+      .map(() => "--------------|")
+      .join("");
 
   console.log(`Using header: ${headerToUse}`);
-  console.log(`Generated separator for ${columnCount} columns: ${separatorLine}`);
+  console.log(
+    `Generated separator for ${columnCount} columns: ${separatorLine}`,
+  );
 
   const mergedGlossary = [
     preambleText,
@@ -346,7 +375,7 @@ export function mergeGlossaries(
     "",
     footerText || "1. This glossary was generated by Cavya.ai",
   ]
-    .filter(line => line !== undefined && line !== null)
+    .filter((line) => line !== undefined && line !== null)
     .join("\n");
 
   console.log("Merged glossary length:", mergedGlossary.length);
@@ -364,7 +393,7 @@ export function mergeGlossaries(
 export function getChunkingProgressMessage(
   currentChunk: number,
   totalChunks: number,
-  fileName?: string
+  fileName?: string,
 ): string {
   const percentage = Math.round((currentChunk / totalChunks) * 100);
   const fileMsg = fileName ? ` (${fileName})` : "";
@@ -387,7 +416,7 @@ export function getChunkingProgressMessage(
  */
 export function estimateChunkingTime(
   totalChunks: number,
-  avgSecondsPerChunk: number = 30
+  avgSecondsPerChunk: number = 30,
 ): number {
   // Add overhead for merging and deduplication
   const processingTime = totalChunks * avgSecondsPerChunk;
@@ -405,7 +434,7 @@ export function estimateChunkingTime(
  */
 export function shouldChunkTextContent(
   content: string,
-  sourceLanguage: string = "English"
+  sourceLanguage: string = "English",
 ): {
   shouldChunk: boolean;
   estimatedTokens: number;
@@ -424,7 +453,7 @@ export function shouldChunkTextContent(
 
   // Calculate number of chunks needed
   const totalChunks = Math.ceil(
-    estimatedTokens / CHUNKING_CONFIG.TARGET_TOKENS_PER_CHUNK
+    estimatedTokens / CHUNKING_CONFIG.TARGET_TOKENS_PER_CHUNK,
   );
 
   return {
@@ -446,7 +475,7 @@ export function shouldChunkTextContent(
 export function splitTextIntoChunks(
   content: string,
   sourceLanguage: string = "English",
-  targetChunks: number
+  targetChunks: number,
 ): string[] {
   if (targetChunks === 1) {
     return [content];
@@ -462,12 +491,16 @@ export function splitTextIntoChunks(
 
   for (const paragraph of paragraphs) {
     const paragraphWithNewline = paragraph + "\n\n";
-    const paragraphTokens = estimateTokensFromText(paragraphWithNewline, sourceLanguage);
+    const paragraphTokens = estimateTokensFromText(
+      paragraphWithNewline,
+      sourceLanguage,
+    );
 
     // If adding this paragraph would exceed the target, start a new chunk
     if (
       currentChunkTokens > 0 &&
-      currentChunkTokens + paragraphTokens > CHUNKING_CONFIG.TARGET_TOKENS_PER_CHUNK
+      currentChunkTokens + paragraphTokens >
+        CHUNKING_CONFIG.TARGET_TOKENS_PER_CHUNK
     ) {
       chunks.push(currentChunk.trim());
       currentChunk = paragraphWithNewline;
@@ -504,8 +537,14 @@ export function splitTextIntoChunks(
     let splitPoint = midpoint;
 
     // Look for paragraph break near midpoint
-    const beforeMidpoint = largeChunk.substring(Math.max(0, midpoint - 500), midpoint);
-    const afterMidpoint = largeChunk.substring(midpoint, Math.min(largeChunk.length, midpoint + 500));
+    const beforeMidpoint = largeChunk.substring(
+      Math.max(0, midpoint - 500),
+      midpoint,
+    );
+    const afterMidpoint = largeChunk.substring(
+      midpoint,
+      Math.min(largeChunk.length, midpoint + 500),
+    );
 
     const paragraphBreakBefore = beforeMidpoint.lastIndexOf("\n\n");
     const paragraphBreakAfter = afterMidpoint.indexOf("\n\n");
@@ -523,7 +562,10 @@ export function splitTextIntoChunks(
     chunks.splice(maxIndex + 1, 0, secondHalf);
   }
 
-  console.log(`Split text into ${chunks.length} chunks with sizes:`, chunks.map(c => c.length));
+  console.log(
+    `Split text into ${chunks.length} chunks with sizes:`,
+    chunks.map((c) => c.length),
+  );
 
   return chunks;
 }

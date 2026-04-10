@@ -85,7 +85,9 @@ export function CrossFileConsistencyTab({
   );
 
   // Get XLIFF files and term list files
-  const xliffFiles = projectFiles.filter((file) => file.type === "xliff");
+  const xliffFiles = projectFiles.filter(
+    (file) => file.type === "xliff" || file.type === "csv",
+  );
   const termListFiles = projectFiles.filter((file) => file.type === "termList");
 
   // Load analyses on component mount
@@ -336,7 +338,7 @@ export function CrossFileConsistencyTab({
           {/* File Selection */}
           <div className="space-y-2">
             <div className="flex flex-col gap-3">
-              <Label>Select XLIFF Files (minimum 2)</Label>
+              <Label>Select XLIFF/CSV Files (minimum 2)</Label>
               {xliffFiles.length > 0 && (
                 <div className="flex items-center space-x-2">
                   <Checkbox

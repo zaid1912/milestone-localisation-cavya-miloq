@@ -58,8 +58,11 @@ export class FilesController {
           type: 'string',
           format: 'binary',
           description:
-            'XLIFF file (.xliff, .xlf, .sdlxliff, .mqxliff, .mxliff, or .xml) for translation quality assurance. Required only if project has no XLIFF files yet.',
-          // 'XLIFF file (.xliff, .xlf, .sdlxliff, or .xml) for translation quality assurance. Required only if project has no XLIFF files yet.',
+            'Source file for QA analysis. Either an XLIFF-family file ' +
+            '(.xliff, .xlf, .sdlxliff, .mqxliff, .mxliff, .xml) OR a bilingual ' +
+            '.csv file. When uploading CSV, set fileFormat=csv and provide ' +
+            'csvSourceLanguage and csvTargetLanguage. Required only if the ' +
+            'project has no source files yet.',
         },
         termListFile: {
           type: 'string',
@@ -204,8 +207,10 @@ export class FilesController {
           type: 'string',
           format: 'binary',
           description:
-            'XLIFF file (.xliff, .xlf, .sdlxliff, .mqxliff, .mxliff, or .xml) for translation quality assurance',
-          // 'XLIFF file (.xliff, .xlf, .sdlxliff or .xml) for translation quality assurance',
+            'Source file for QA analysis. Either an XLIFF-family file ' +
+            '(.xliff, .xlf, .sdlxliff, .mqxliff, .mxliff, .xml) OR a bilingual ' +
+            '.csv file. When uploading CSV, set fileFormat=csv and provide ' +
+            'csvSourceLanguage and csvTargetLanguage.',
         },
         termListFile: {
           type: 'string',
@@ -225,6 +230,22 @@ export class FilesController {
         audience: {
           type: 'string',
           description: 'Target audience for the translations (optional)',
+        },
+        fileFormat: {
+          type: 'string',
+          enum: ['xliff', 'csv'],
+          description:
+            'Source file format. Defaults to xliff. Set to "csv" when uploading a bilingual CSV.',
+        },
+        csvSourceLanguage: {
+          type: 'string',
+          description:
+            'Source language for CSV uploads (e.g. "English"). Required when fileFormat=csv.',
+        },
+        csvTargetLanguage: {
+          type: 'string',
+          description:
+            'Target language for CSV uploads (e.g. "Spanish"). Required when fileFormat=csv.',
         },
       },
     },

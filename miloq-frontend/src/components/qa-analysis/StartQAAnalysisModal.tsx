@@ -357,7 +357,9 @@ export function StartQAAnalysisModal({
     }
   };
 
-  const xliffFiles = files.filter((file) => file.type === "xliff");
+  const xliffFiles = files.filter(
+    (file) => file.type === "xliff" || file.type === "csv",
+  );
   const termListFiles = files.filter((file) => file.type === "termList");
 
   // Calculate total required credits

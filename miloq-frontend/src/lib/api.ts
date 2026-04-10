@@ -221,6 +221,9 @@ export interface RunQARequest {
     styleGuideHighlights?: string;
   };
   audience?: string;
+  fileFormat?: 'xliff' | 'csv';
+  csvSourceLanguage?: string;
+  csvTargetLanguage?: string;
 }
 
 export interface RunQAResponse {
@@ -264,6 +267,9 @@ export interface UploadFilesOnlyRequest {
   projectId: string;
   xliffFile: File | File[];
   termListFile?: File;
+  fileFormat?: 'xliff' | 'csv';
+  csvSourceLanguage?: string;
+  csvTargetLanguage?: string;
 }
 
 export interface UploadFilesOnlyResponse {
@@ -306,6 +312,16 @@ export const filesApi = {
       formData.append("termListFile", data.termListFile);
     }
 
+    if (data.fileFormat) {
+      formData.append("fileFormat", data.fileFormat);
+    }
+    if (data.csvSourceLanguage) {
+      formData.append("csvSourceLanguage", data.csvSourceLanguage);
+    }
+    if (data.csvTargetLanguage) {
+      formData.append("csvTargetLanguage", data.csvTargetLanguage);
+    }
+
     const response = await api.post<UploadFilesOnlyResponse>(
       "/files/upload-only",
       formData,
@@ -333,6 +349,16 @@ export const filesApi = {
     }
     if (data.audience) {
       formData.append("audience", data.audience);
+    }
+
+    if (data.fileFormat) {
+      formData.append("fileFormat", data.fileFormat);
+    }
+    if (data.csvSourceLanguage) {
+      formData.append("csvSourceLanguage", data.csvSourceLanguage);
+    }
+    if (data.csvTargetLanguage) {
+      formData.append("csvTargetLanguage", data.csvTargetLanguage);
     }
 
     const response = await api.post<RunQAResponse>("/files/upload", formData, {

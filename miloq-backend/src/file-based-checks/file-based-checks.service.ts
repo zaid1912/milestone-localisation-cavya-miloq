@@ -40,18 +40,17 @@ export class FileBasedChecksService {
   ) {
     console.log(`[FileBasedChecks] Starting check run: ${dto.runName}`);
 
-    // Verify all selected files exist and are XLIFF files
     const files = await this.prisma.file.findMany({
       where: {
         id: { in: dto.selectedFileIds },
         projectId,
-        type: 'xliff',
+        type: { in: ['xliff', 'csv'] },
       },
     });
 
     if (files.length !== dto.selectedFileIds.length) {
       throw new NotFoundException(
-        'One or more selected files not found or are not XLIFF files',
+        'One or more selected files not found or are not source files (XLIFF or CSV)',
       );
     }
 
@@ -106,6 +105,18 @@ export class FileBasedChecksService {
     );
 
     try {
+      // All files in a check run belong to the same project. Fetch the project
+      // once so we can read its source/target language for any CSV files
+      // encountered below (CSV parser needs languages passed in — they're set
+      // on the Project row at upload time).
+      const projectForLanguages =
+        files.length > 0
+          ? await this.prisma.project.findUnique({
+              where: { id: files[0].projectId },
+              select: { sourceLanguage: true, targetLanguage: true },
+            })
+          : null;
+
       let termList: Array<{ source: string; target: string }> | null = null;
 
       // Load term list if provided
@@ -165,12 +176,33 @@ export class FileBasedChecksService {
       for (const file of files) {
         console.log(`[FileBasedChecks] Processing file: ${file.fileName}`);
 
-        // Download and parse XLIFF file
-        const xliffContent = await this.supabaseService.downloadFileAsString(
+        // Download source file and parse into ParsedXliffData.
+
+        const sourceContent = await this.supabaseService.downloadFileAsString(
           file.fileUrl,
         );
-        const parsedData =
-          this.fileValidationService.parseXLIFFContent(xliffContent);
+
+        let parsedData: ReturnType<
+          typeof this.fileValidationService.parseXLIFFContent
+        >;
+        if (file.type === 'csv') {
+          const csvSourceLang = projectForLanguages?.sourceLanguage;
+          const csvTargetLang = projectForLanguages?.targetLanguage;
+          if (!csvSourceLang || !csvTargetLang) {
+            console.warn(
+              `[FileBasedChecks] CSV file ${file.fileName} requires sourceLanguage and targetLanguage on the project. Skipping.`,
+            );
+            continue;
+          }
+          parsedData = this.fileValidationService.parseCSVForBilingual(
+            sourceContent,
+            csvSourceLang,
+            csvTargetLang,
+          );
+        } else {
+          parsedData =
+            this.fileValidationService.parseXLIFFContent(sourceContent);
+        }
 
         if (!parsedData.segments || parsedData.segments.length === 0) {
           console.warn(

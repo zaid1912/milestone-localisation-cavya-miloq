@@ -426,6 +426,7 @@ model file_based_qa_checks {
 
 enum FileType {
   xliff
+  csv
   termList
   styleGuide
   result

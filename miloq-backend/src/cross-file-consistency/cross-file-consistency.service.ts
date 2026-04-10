@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  BadRequestException,
+} from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
 import { SupabaseService } from '../supabase/supabase.service';
 import { FileValidationService } from '../files/file-validation.service';
@@ -43,12 +47,14 @@ export class CrossFileConsistencyService {
       where: {
         id: { in: dto.selectedFileIds },
         projectId,
-        type: 'xliff',
+        type: { in: ['xliff', 'csv'] },
       },
     });
 
     if (files.length !== dto.selectedFileIds.length) {
-      throw new BadRequestException('One or more selected files not found or are not XLIFF files');
+      throw new BadRequestException(
+        'One or more selected files not found or are not source files (XLIFF or CSV)',
+      );
     }
 
     // If term list is provided, validate it exists
@@ -80,14 +86,16 @@ export class CrossFileConsistencyService {
     });
 
     // Run the consistency checks asynchronously
-    this.runConsistencyChecks(analysis.id, files, termListFile).catch((error) => {
-      console.error('Error running consistency checks:', error);
-      // Update analysis status to failed
-      this.prisma.crossFileConsistencyAnalysis.update({
-        where: { id: analysis.id },
-        data: { status: 'failed' },
-      });
-    });
+    this.runConsistencyChecks(analysis.id, files, termListFile).catch(
+      (error) => {
+        console.error('Error running consistency checks:', error);
+        // Update analysis status to failed
+        this.prisma.crossFileConsistencyAnalysis.update({
+          where: { id: analysis.id },
+          data: { status: 'failed' },
+        });
+      },
+    );
 
     return analysis;
   }
@@ -101,11 +109,44 @@ export class CrossFileConsistencyService {
     termListFile: any | null,
   ) {
     try {
-      // Parse all XLIFF files
+      // Fetch project languages once (needed for any CSV files)
+      const projectForLanguages =
+        files.length > 0
+          ? await this.prisma.project.findUnique({
+              where: { id: files[0].projectId },
+              select: { sourceLanguage: true, targetLanguage: true },
+            })
+          : null;
+
+      // Parse all source files (XLIFF or CSV)
       const xliffFilesData: XLIFFFileData[] = await Promise.all(
         files.map(async (file) => {
           const content = await this.downloadFileContent(file.fileUrl);
-          const parsed = this.fileValidationService.parseXLIFFContent(content);
+
+          let parsed: ReturnType<
+            typeof this.fileValidationService.parseXLIFFContent
+          >;
+          if (file.type === 'csv') {
+            const csvSourceLang = projectForLanguages?.sourceLanguage;
+            const csvTargetLang = projectForLanguages?.targetLanguage;
+            if (!csvSourceLang || !csvTargetLang) {
+              console.warn(
+                `[CrossFileConsistency] CSV file ${file.fileName} requires languages on project. Skipping.`,
+              );
+              return {
+                fileId: file.id,
+                fileName: file.fileName,
+                segments: [],
+              };
+            }
+            parsed = this.fileValidationService.parseCSVForBilingual(
+              content,
+              csvSourceLang,
+              csvTargetLang,
+            );
+          } else {
+            parsed = this.fileValidationService.parseXLIFFContent(content);
+          }
 
           // Add segment order to parsed segments
           const segmentsWithOrder = parsed.segments.map((seg, index) => ({
@@ -126,23 +167,32 @@ export class CrossFileConsistencyService {
       // Parse term list if provided
       let termsList: TermListEntry[] = [];
       if (termListFile) {
-        const termListContent = await this.downloadFileContent(termListFile.fileUrl);
-        termsList = this.fileValidationService.parseTermListToJSON(termListContent);
+        const termListContent = await this.downloadFileContent(
+          termListFile.fileUrl,
+        );
+        termsList =
+          this.fileValidationService.parseTermListToJSON(termListContent);
       }
 
       // Run the three types of consistency checks
       const checkResults: CheckResult[] = [];
 
       // Check 1: Cross-file target inconsistency
-      checkResults.push(...this.checkCrossFileTargetInconsistency(xliffFilesData));
+      checkResults.push(
+        ...this.checkCrossFileTargetInconsistency(xliffFilesData),
+      );
 
       // Check 2: Terms list violations
       if (termsList.length > 0) {
-        checkResults.push(...this.checkTermsListViolations(xliffFilesData, termsList));
+        checkResults.push(
+          ...this.checkTermsListViolations(xliffFilesData, termsList),
+        );
       }
 
       // Check 3: Cross-file source inconsistency
-      checkResults.push(...this.checkCrossFileSourceInconsistency(xliffFilesData));
+      checkResults.push(
+        ...this.checkCrossFileSourceInconsistency(xliffFilesData),
+      );
 
       // Save all check results to the database
       await this.saveCheckResults(analysisId, checkResults);
@@ -169,7 +219,9 @@ export class CrossFileConsistencyService {
    * Check for cross-file target inconsistencies
    * Same source text has different target translations across files
    */
-  private checkCrossFileTargetInconsistency(xliffFilesData: XLIFFFileData[]): CheckResult[] {
+  private checkCrossFileTargetInconsistency(
+    xliffFilesData: XLIFFFileData[],
+  ): CheckResult[] {
     const results: CheckResult[] = [];
     const sourceTextMap = new Map<string, AffectedFileInfo[]>();
 
@@ -195,19 +247,25 @@ export class CrossFileConsistencyService {
     // Check for inconsistencies
     sourceTextMap.forEach((occurrences, sourceKey) => {
       // Only check if this source text appears in multiple files
-      const uniqueFileIds = new Set(occurrences.map(o => o.fileId));
+      const uniqueFileIds = new Set(occurrences.map((o) => o.fileId));
       if (uniqueFileIds.size < 2) {
         return;
       }
 
       // Get unique target translations
       const uniqueTargets = new Set(
-        occurrences.map(o => o.targetText.toLowerCase().trim()).filter(t => t.length > 0)
+        occurrences
+          .map((o) => o.targetText.toLowerCase().trim())
+          .filter((t) => t.length > 0),
       );
 
       // If there are multiple different targets, it's an inconsistency
       if (uniqueTargets.size > 1) {
-        const allVariants = Array.from(new Set(occurrences.map(o => o.targetText).filter(t => t.length > 0)));
+        const allVariants = Array.from(
+          new Set(
+            occurrences.map((o) => o.targetText).filter((t) => t.length > 0),
+          ),
+        );
 
         results.push({
           checkType: CrossFileCheckType.CROSS_FILE_TARGET_INCONSISTENCY,
@@ -285,7 +343,9 @@ export class CrossFileConsistencyService {
    * Check for cross-file source inconsistencies
    * Different source texts have the same target translation across files
    */
-  private checkCrossFileSourceInconsistency(xliffFilesData: XLIFFFileData[]): CheckResult[] {
+  private checkCrossFileSourceInconsistency(
+    xliffFilesData: XLIFFFileData[],
+  ): CheckResult[] {
     const results: CheckResult[] = [];
     const targetTextMap = new Map<string, AffectedFileInfo[]>();
 
@@ -316,24 +376,28 @@ export class CrossFileConsistencyService {
     // Check for inconsistencies
     targetTextMap.forEach((occurrences, targetKey) => {
       // Only check if this target text appears in multiple files
-      const uniqueFileIds = new Set(occurrences.map(o => o.fileId));
+      const uniqueFileIds = new Set(occurrences.map((o) => o.fileId));
       if (uniqueFileIds.size < 2) {
         return;
       }
 
       // Get unique source texts
       const uniqueSources = new Set(
-        occurrences.map(o => o.targetText.toLowerCase().trim())
+        occurrences.map((o) => o.targetText.toLowerCase().trim()),
       );
 
       // If there are multiple different sources, it's an inconsistency
       if (uniqueSources.size > 1) {
-        const allVariants = Array.from(new Set(occurrences.map(o => o.targetText)));
+        const allVariants = Array.from(
+          new Set(occurrences.map((o) => o.targetText)),
+        );
 
         // Find the first occurrence to get the original target text
-        const targetText = xliffFilesData
-          .flatMap(f => f.segments)
-          .find(s => s.targetText.toLowerCase().trim() === targetKey)?.targetText || targetKey;
+        const targetText =
+          xliffFilesData
+            .flatMap((f) => f.segments)
+            .find((s) => s.targetText.toLowerCase().trim() === targetKey)
+            ?.targetText || targetKey;
 
         results.push({
           checkType: CrossFileCheckType.CROSS_FILE_SOURCE_INCONSISTENCY,
@@ -357,7 +421,10 @@ export class CrossFileConsistencyService {
   /**
    * Save check results to the database
    */
-  private async saveCheckResults(analysisId: string, checkResults: CheckResult[]) {
+  private async saveCheckResults(
+    analysisId: string,
+    checkResults: CheckResult[],
+  ) {
     if (checkResults.length === 0) {
       return;
     }
@@ -386,10 +453,12 @@ export class CrossFileConsistencyService {
     return {
       total: checkResults.length,
       targetInconsistencies: checkResults.filter(
-        (r) => r.checkType === CrossFileCheckType.CROSS_FILE_TARGET_INCONSISTENCY,
+        (r) =>
+          r.checkType === CrossFileCheckType.CROSS_FILE_TARGET_INCONSISTENCY,
       ).length,
       sourceInconsistencies: checkResults.filter(
-        (r) => r.checkType === CrossFileCheckType.CROSS_FILE_SOURCE_INCONSISTENCY,
+        (r) =>
+          r.checkType === CrossFileCheckType.CROSS_FILE_SOURCE_INCONSISTENCY,
       ).length,
       termListViolations: checkResults.filter(
         (r) => r.checkType === CrossFileCheckType.TERMS_LIST_VIOLATION,
@@ -612,18 +681,21 @@ export class CrossFileConsistencyService {
       pending: checks.filter((c) => c.status === 'pending').length,
       reviewed: checks.filter((c) => c.status === 'reviewed').length,
       ignored: checks.filter((c) => c.status === 'ignored').length,
-      false_positive: checks.filter((c) => c.status === 'false_positive').length,
+      false_positive: checks.filter((c) => c.status === 'false_positive')
+        .length,
     };
 
     const byCheckType = {
       cross_file_target_inconsistency: checks.filter(
-        (c) => c.checkType === CrossFileCheckType.CROSS_FILE_TARGET_INCONSISTENCY,
+        (c) =>
+          c.checkType === CrossFileCheckType.CROSS_FILE_TARGET_INCONSISTENCY,
       ).length,
       terms_list_violation: checks.filter(
         (c) => c.checkType === CrossFileCheckType.TERMS_LIST_VIOLATION,
       ).length,
       cross_file_source_inconsistency: checks.filter(
-        (c) => c.checkType === CrossFileCheckType.CROSS_FILE_SOURCE_INCONSISTENCY,
+        (c) =>
+          c.checkType === CrossFileCheckType.CROSS_FILE_SOURCE_INCONSISTENCY,
       ).length,
     };
 
