@@ -140,31 +140,6 @@ export async function generateCompletion(
   return response;
 }
 
-/**
- * Create a streaming completion from Claude.
- * Returns a MessageStream that can be iterated with `for await`.
- */
-export function createCompletionStream(
-  model: string,
-  maxTokens: number,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  messages: any[],
-  temperature = 0.2,
-  systemPromptText: string,
-) {
-  console.log("Creating streaming completion with model:", model);
-  console.log("Max tokens:", maxTokens);
-  console.log("Temperature:", temperature);
-
-  return anthropic.messages.stream({
-    model,
-    system: systemPromptText,
-    max_tokens: maxTokens,
-    messages,
-    temperature,
-  });
-}
-
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY!);
 
 async function uploadFileToGemini(fileBlob: Blob, apiKey: string) {
