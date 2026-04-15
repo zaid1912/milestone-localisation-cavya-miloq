@@ -20,7 +20,7 @@ import {
 } from "@/utils/pdfChunking";
 
 // Match Vercel project-level Function Max Duration setting
-export const maxDuration = 500;
+export const maxDuration = 800;
 
 export async function POST(request: NextRequest) {
   try {
@@ -212,7 +212,7 @@ export async function POST(request: NextRequest) {
 
       completion = await generateCompletion(
         MODEL?.keyname,
-        16000,
+        16384,
         [
           {
             content: [
@@ -230,6 +230,7 @@ export async function POST(request: NextRequest) {
         ],
         MODEL.temperature_glossary,
         systemPrompt(),
+        0, // No continuations for glossary — a term table doesn't need 16K+ tokens
       );
 
       input_tokens = completion?.usage?.input_tokens;
@@ -394,6 +395,7 @@ export async function POST(request: NextRequest) {
             [{ role: "user", content: chunkPrompt + chunkNote }],
             MODEL.temperature_glossary,
             systemPrompt(),
+            0, // No continuations for glossary chunks
           );
 
           const chunkResult = chunkCompletion?.content
@@ -520,6 +522,7 @@ export async function POST(request: NextRequest) {
           [{ role: "user", content: processedPrompt }],
           MODEL.temperature_glossary,
           systemPrompt(),
+          0, // No continuations for glossary — a term table doesn't need 16K+ tokens
         );
 
         input_tokens = completion?.usage?.input_tokens;

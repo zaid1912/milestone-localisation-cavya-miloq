@@ -16,9 +16,10 @@ import {
 } from "@/utils/encryption";
 import { createAdminClient } from "@/utils/supabase/admin";
 import {
-  createMultiFileChunkPlan,
   generateChunkMetadata,
   mergeGlossaries,
+  shouldChunkTextContent,
+  splitTextIntoChunks,
   type MultiFileChunkPlan,
 } from "@/utils/pdfChunking";
 
@@ -51,7 +52,7 @@ export async function POST(request: NextRequest) {
     ) {
       return NextResponse.json(
         { error: "File content is required and must be an array" },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
@@ -66,7 +67,7 @@ export async function POST(request: NextRequest) {
     if (!user_id) {
       return NextResponse.json(
         { error: "User ID is required for encryption" },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
@@ -116,7 +117,7 @@ export async function POST(request: NextRequest) {
         console.error("Error creating placeholder glossary:", placeholderError);
         return NextResponse.json(
           { error: "Failed to initialize glossary creation" },
-          { status: 500 }
+          { status: 500 },
         );
       }
 
@@ -130,7 +131,7 @@ export async function POST(request: NextRequest) {
           p_user_id: user_id,
           p_glossary_id: glossaryId,
           p_credits_to_deduct: 1,
-        }
+        },
       );
 
       if (creditError) {
@@ -144,13 +145,13 @@ export async function POST(request: NextRequest) {
               error:
                 "You don't have enough credits to generate a glossary. Please purchase more credits.",
             },
-            { status: 400 }
+            { status: 400 },
           );
         }
 
         return NextResponse.json(
           { error: "Failed to process credits. Please try again later." },
-          { status: 500 }
+          { status: 500 },
         );
       }
 
@@ -174,40 +175,26 @@ export async function POST(request: NextRequest) {
         console.error("Error fetching revision count:", glossaryError);
         return NextResponse.json(
           { error: glossaryError.message },
-          { status: 500 }
+          { status: 500 },
         );
       }
 
       if (glossaryData.revision_count + 1 > MAX_NUMBER_OF_REVISIONS) {
         return NextResponse.json(
           { error: "Maximum number of revisions reached" },
-          { status: 400 }
+          { status: 400 },
         );
       }
     }
 
     const docTypeDescription = await getDocDescriptionByValue(documentType);
 
-    // STEP 2: CHECK IF CHUNKING IS NEEDED FOR LARGE PDFS
-    // For multiple files, process each file separately and merge results
-    // This avoids the 200k token limit issue with large Russian PDFs
-    const fileMetadata = file_content.map((_, index) => ({
-      index,
-      fileName: file_names?.[index] || `File ${index + 1}`,
-      fileType: file_types?.[index] || "",
-      fileSizeBytes: totalFileSize / file_content.length, // Approximate per file
-    }));
-
-    const chunkPlan = createMultiFileChunkPlan(fileMetadata, source_language);
-
-    // If we have multiple PDF files, process each one separately and merge
-    const pdfCount = file_types.filter(
-      (type: string) => type === "application/pdf"
-    ).length;
-
-    if (pdfCount > 1 && chunkPlan.requiresChunking) {
+    // STEP 2: Process multiple files separately (in parallel) when there are 2+ files.
+    // This avoids combining all content into one massive prompt that hits token limits
+    // and causes timeouts. Each file gets its own Claude API call, running in parallel.
+    if (file_content.length > 1 && !isRevision) {
       console.log(
-        `Processing ${pdfCount} PDF files separately to avoid token limits...`
+        `Processing ${file_content.length} files separately in parallel to avoid timeout...`,
       );
       return await processMultiplePDFsSeparately({
         file_content,
@@ -270,7 +257,7 @@ export async function POST(request: NextRequest) {
     if (pdfFiles.length > 0) {
       const promptTemplate = await fetchPromptFromDB(
         supabase,
-        isRevision ? "revised_glossary_pdf_prompt" : "glossary_pdf_prompt"
+        isRevision ? "revised_glossary_pdf_prompt" : "glossary_pdf_prompt",
       );
 
       const payload = isRevision
@@ -297,20 +284,20 @@ export async function POST(request: NextRequest) {
 
       // Ensure all properties are strings
       const sanitizedPayload = Object.fromEntries(
-        Object.entries(payload).map(([key, value]) => [key, value ?? ""])
+        Object.entries(payload).map(([key, value]) => [key, value ?? ""]),
       );
 
       const processedPrompt = isRevision
         ? processPromptTemplate(
             promptTemplate.preprompt_text,
             promptTemplate.prompt_text,
-            sanitizedPayload
+            sanitizedPayload,
           )
         : processPromptTemplate(
             promptTemplate.preprompt_text,
             promptTemplate.prompt_text,
             sanitizedPayload,
-            docTypeDescription
+            docTypeDescription,
           );
 
       // Create message content with documents for PDFs
@@ -335,7 +322,8 @@ export async function POST(request: NextRequest) {
         16384,
         [{ role: "user", content: messageContent }],
         MODEL.temperature_glossary,
-        systemPrompt()
+        systemPrompt(),
+        0, // No continuations for glossary
       );
       input_tokens = completion?.usage?.input_tokens;
       output_tokens = completion?.usage?.output_tokens;
@@ -343,7 +331,7 @@ export async function POST(request: NextRequest) {
       // For regular text files only
       const promptTemplate = await fetchPromptFromDB(
         supabase,
-        isRevision ? "revised_glossary_prompt" : "glossary_prompt"
+        isRevision ? "revised_glossary_prompt" : "glossary_prompt",
       );
 
       const payload = isRevision
@@ -368,28 +356,29 @@ export async function POST(request: NextRequest) {
           };
 
       const sanitizedPayload = Object.fromEntries(
-        Object.entries(payload).map(([key, value]) => [key, value ?? ""])
+        Object.entries(payload).map(([key, value]) => [key, value ?? ""]),
       );
 
       const processedPrompt = isRevision
         ? processPromptTemplate(
             promptTemplate.preprompt_text,
             promptTemplate.prompt_text,
-            sanitizedPayload
+            sanitizedPayload,
           )
         : processPromptTemplate(
             promptTemplate.preprompt_text,
             promptTemplate.prompt_text,
             sanitizedPayload,
-            docTypeDescription
+            docTypeDescription,
           );
 
       completion = await generateCompletion(
         MODEL?.keyname,
-        16384, // Increased token limit for multiple files
+        16384,
         [{ role: "user", content: processedPrompt }],
         MODEL.temperature_glossary,
-        systemPrompt()
+        systemPrompt(),
+        0, // No continuations for glossary
       );
     }
 
@@ -403,7 +392,7 @@ export async function POST(request: NextRequest) {
     if (isRevision) {
       const encryptedRevisionText = encryptGlossaryOrStyleguide(
         resultText,
-        user_id
+        user_id,
       );
       const { data: revisionData, error: revisionError } = await supabase
         .from("glossary_revisions")
@@ -423,7 +412,7 @@ export async function POST(request: NextRequest) {
         console.error("Error inserting revision:", revisionError);
         return NextResponse.json(
           { error: revisionError.message },
-          { status: 500 }
+          { status: 500 },
         );
       }
       // Directly increment the revision count
@@ -437,7 +426,7 @@ export async function POST(request: NextRequest) {
         console.error("Error updating glossary revision count:", updateError);
         return NextResponse.json(
           { error: updateError.message },
-          { status: 500 }
+          { status: 500 },
         );
       }
 
@@ -451,7 +440,7 @@ export async function POST(request: NextRequest) {
     } else {
       const encryptedGlossary = encryptGlossaryOrStyleguide(
         resultText,
-        user_id
+        user_id,
       );
 
       // Update the placeholder glossary with actual generated content
@@ -468,7 +457,7 @@ export async function POST(request: NextRequest) {
         console.error("Error updating glossary:", updateError);
         return NextResponse.json(
           { error: "Failed to save generated glossary" },
-          { status: 500 }
+          { status: 500 },
         );
       }
 
@@ -529,7 +518,7 @@ export async function POST(request: NextRequest) {
             ? error.message
             : "Failed to generate glossary from multiple files",
       },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }
@@ -574,21 +563,16 @@ async function processMultiplePDFsSeparately(params: {
     supabase,
   } = params;
 
-  console.log(`Processing ${file_content.length} files separately...`);
+  console.log(`Processing ${file_content.length} files in parallel...`);
 
-  const glossaryResults: string[] = [];
-  let totalInputTokens = 0;
-  let totalOutputTokens = 0;
-
-  // Process each file individually
-  for (let i = 0; i < file_content.length; i++) {
+  // Build an array of promises — one per file. Large files are split into chunks
+  // internally but each file's chunks run sequentially (to avoid too many parallel calls).
+  const filePromises = file_content.map(async (content, i) => {
     const fileType = file_types[i];
     const fileName = file_names?.[i] || `File ${i + 1}`;
-    const content = file_content[i];
 
     console.log(`Processing file ${i + 1}/${file_content.length}: ${fileName}`);
 
-    // Only process PDF files individually
     if (fileType === "application/pdf") {
       const result = await processSingleChunk({
         pdfUrl: content,
@@ -609,47 +593,119 @@ async function processMultiplePDFsSeparately(params: {
         } of ${file_content.length} total files.`,
       });
 
-      glossaryResults.push(result.glossary);
-      totalInputTokens += result.input_tokens;
-      totalOutputTokens += result.output_tokens;
-
       console.log(
-        `Completed ${fileName}: ${result.input_tokens} input tokens, ${result.output_tokens} output tokens`
+        `Completed ${fileName}: ${result.input_tokens} input tokens, ${result.output_tokens} output tokens`,
       );
-      console.log(
-        `Glossary preview (first 500 chars): ${result.glossary.substring(
-          0,
-          500
-        )}...`
-      );
+      return [result];
     }
-  }
+
+    // Text file (DOCX, TXT, CSV, etc.) — chunk if large
+    const chunkCheck = shouldChunkTextContent(content, source_language);
+
+    if (chunkCheck.shouldChunk) {
+      console.log(
+        `  File "${fileName}" is large (${chunkCheck.estimatedTokens} tokens), splitting into ${chunkCheck.totalChunks} chunks...`,
+      );
+
+      const textChunks = splitTextIntoChunks(
+        content,
+        source_language,
+        chunkCheck.totalChunks,
+      );
+
+      // Process chunks of this file sequentially (to avoid too many parallel API calls)
+      const chunkResults = [];
+      for (let j = 0; j < textChunks.length; j++) {
+        const chunkResult = await processSingleChunk({
+          textContent: textChunks[j],
+          fileName,
+          chunkIndex: j,
+          totalChunks: textChunks.length,
+          source_language,
+          target_languages,
+          documentType,
+          docTypeDescription,
+          isRevision,
+          revision_prompt,
+          previous_glossary,
+          MODEL,
+          supabase,
+          chunkNote: `Extract glossary terms from this section of "${fileName}". This is part ${
+            j + 1
+          } of ${textChunks.length}.`,
+        });
+        chunkResults.push(chunkResult);
+      }
+
+      console.log(`Completed ${fileName} (${chunkResults.length} chunks)`);
+      return chunkResults;
+    }
+
+    // Small text file — single call
+    const result = await processSingleChunk({
+      textContent: content,
+      fileName,
+      chunkIndex: i,
+      totalChunks: file_content.length,
+      source_language,
+      target_languages,
+      documentType,
+      docTypeDescription,
+      isRevision,
+      revision_prompt,
+      previous_glossary,
+      MODEL,
+      supabase,
+      chunkNote: `Extract a comprehensive glossary from this document: ${fileName}. This is file ${
+        i + 1
+      } of ${file_content.length} total files.`,
+    });
+
+    console.log(
+      `Completed ${fileName}: ${result.input_tokens} input tokens, ${result.output_tokens} output tokens`,
+    );
+    return [result];
+  });
+
+  // Run all files in parallel, flatten results
+  const fileResults = await Promise.all(filePromises);
+  const allResults = fileResults.flat();
+
+  const glossaryResults = allResults.map((r) => r.glossary);
+  const totalInputTokens = allResults.reduce(
+    (sum, r) => sum + r.input_tokens,
+    0,
+  );
+  const totalOutputTokens = allResults.reduce(
+    (sum, r) => sum + r.output_tokens,
+    0,
+  );
 
   // Merge all glossaries
   console.log(`Merging ${glossaryResults.length} glossaries...`);
   console.log(
     `Individual glossary lengths:`,
-    glossaryResults.map((g) => g.length)
+    glossaryResults.map((g) => g.length),
   );
 
   const mergedGlossary = mergeGlossaries(
     glossaryResults,
     source_language,
-    target_languages
+    target_languages,
   );
 
   console.log(`Merged glossary length: ${mergedGlossary.length} characters`);
   console.log(
     `Merged glossary preview (first 1000 chars): ${mergedGlossary.substring(
       0,
-      1000
-    )}...`
+      1000,
+    )}...`,
   );
 
   // Encrypt and save
   const encryptedGlossary = encryptGlossaryOrStyleguide(
     mergedGlossary,
-    user_id
+    user_id,
   );
 
   const { error: updateError } = await supabase
@@ -665,7 +721,7 @@ async function processMultiplePDFsSeparately(params: {
     console.error("Error updating glossary:", updateError);
     return NextResponse.json(
       { error: "Failed to save generated glossary" },
-      { status: 500 }
+      { status: 500 },
     );
   }
 
@@ -780,14 +836,14 @@ async function processChunkedRequest(params: {
         filePlan.index,
         filePlan.fileName,
         filePlan.fileSizeBytes,
-        filePlan.plan.totalChunks
+        filePlan.plan.totalChunks,
       );
 
       for (const chunk of chunks) {
         console.log(
           `Processing ${filePlan.fileName} chunk ${chunk.chunkIndex + 1}/${
             chunk.totalChunks
-          }...`
+          }...`,
         );
 
         // For now, we'll process the whole PDF but indicate it's chunked
@@ -834,13 +890,13 @@ async function processChunkedRequest(params: {
   const mergedGlossary = mergeGlossaries(
     glossaryChunks,
     source_language,
-    target_languages
+    target_languages,
   );
 
   // Encrypt and save
   const encryptedGlossary = encryptGlossaryOrStyleguide(
     mergedGlossary,
-    user_id
+    user_id,
   );
 
   const { error: updateError } = await supabase
@@ -856,7 +912,7 @@ async function processChunkedRequest(params: {
     console.error("Error updating glossary:", updateError);
     return NextResponse.json(
       { error: "Failed to save generated glossary" },
-      { status: 500 }
+      { status: 500 },
     );
   }
 
@@ -889,10 +945,11 @@ async function processChunkedRequest(params: {
 }
 
 /**
- * Process a single chunk of a PDF
+ * Process a single chunk (PDF or text content)
  */
 async function processSingleChunk(params: {
-  pdfUrl: string;
+  pdfUrl?: string;
+  textContent?: string;
   fileName: string;
   chunkIndex: number;
   totalChunks: number;
@@ -915,6 +972,7 @@ async function processSingleChunk(params: {
 }> {
   const {
     pdfUrl,
+    textContent,
     source_language,
     target_languages,
     documentType,
@@ -927,13 +985,19 @@ async function processSingleChunk(params: {
     chunkNote,
   } = params;
 
-  // Fetch prompt template
-  const promptTemplate = await fetchPromptFromDB(
-    supabase,
-    isRevision ? "revised_glossary_pdf_prompt" : "glossary_pdf_prompt"
-  );
+  // Determine prompt key based on file type and revision status
+  const isPdf = Boolean(pdfUrl);
+  const promptKey = isRevision
+    ? isPdf
+      ? "revised_glossary_pdf_prompt"
+      : "revised_glossary_prompt"
+    : isPdf
+      ? "glossary_pdf_prompt"
+      : "glossary_prompt";
 
-  // Build payload - don't include chunk note in content field as it's added to the message
+  const promptTemplate = await fetchPromptFromDB(supabase, promptKey);
+
+  // Build payload
   const payload = isRevision
     ? {
         documentType: String(documentType),
@@ -943,11 +1007,11 @@ async function processSingleChunk(params: {
           ? target_languages.join(", ")
           : String(target_languages),
         source_language: String(source_language),
-        content: "",
+        content: textContent || "",
       }
     : {
         documentType: String(documentType),
-        content: "",
+        content: textContent || "",
         source_language: String(source_language),
         target_languages: Array.isArray(target_languages)
           ? target_languages.join(", ")
@@ -955,45 +1019,63 @@ async function processSingleChunk(params: {
       };
 
   const sanitizedPayload = Object.fromEntries(
-    Object.entries(payload).map(([key, value]) => [key, value ?? ""])
+    Object.entries(payload).map(([key, value]) => [key, value ?? ""]),
   );
 
   const processedPrompt = isRevision
     ? processPromptTemplate(
         promptTemplate.preprompt_text,
         promptTemplate.prompt_text,
-        sanitizedPayload
+        sanitizedPayload,
       )
     : processPromptTemplate(
         promptTemplate.preprompt_text,
         promptTemplate.prompt_text,
         sanitizedPayload,
-        docTypeDescription
+        docTypeDescription,
       );
 
-  // Create message content with PDF document
-  const messageContent = [
-    {
-      type: "document",
-      source: {
-        type: "url",
-        url: pdfUrl,
-      },
-    },
-    {
-      type: "text",
-      text: chunkNote ? `${chunkNote}\n\n${processedPrompt}` : processedPrompt,
-    },
-  ];
+  const promptWithNote = chunkNote
+    ? `${chunkNote}\n\n${processedPrompt}`
+    : processedPrompt;
 
-  // Generate completion
-  const completion = await generateCompletion(
-    MODEL?.keyname,
-    16384,
-    [{ role: "user", content: messageContent }],
-    MODEL.temperature_glossary,
-    systemPrompt()
-  );
+  let completion;
+
+  if (isPdf) {
+    // PDF: use document URL format
+    const messageContent = [
+      {
+        type: "document",
+        source: {
+          type: "url",
+          url: pdfUrl,
+        },
+      },
+      {
+        type: "text",
+        text: promptWithNote,
+      },
+    ];
+
+    completion = await generateCompletion(
+      MODEL?.keyname,
+      16384,
+      [{ role: "user", content: messageContent }],
+      MODEL.temperature_glossary,
+      systemPrompt(),
+      0, // No continuations for glossary
+    );
+  } else {
+    // Text: content is already embedded in the prompt via ${content} variable
+    completion = await generateCompletion(
+      MODEL?.keyname,
+      16384,
+      [{ role: "user", content: promptWithNote }],
+      MODEL.temperature_glossary,
+      systemPrompt(),
+      0, // No continuations for glossary
+    );
+  }
 
   const resultText = completion?.content
     // eslint-disable-next-line @typescript-eslint/no-explicit-any

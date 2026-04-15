@@ -14,7 +14,10 @@ import {
   encryptGlossaryOrStyleguide,
 } from "@/utils/encryption";
 import { createAdminClient } from "@/utils/supabase/admin";
-import { createMultiFileChunkPlan } from "@/utils/pdfChunking";
+import {
+  shouldChunkTextContent,
+  splitTextIntoChunks,
+} from "@/utils/pdfChunking";
 
 interface StyleGuideMultipleFilesRequest {
   file_content: string[];
@@ -35,7 +38,7 @@ interface StyleGuideMultipleFilesRequest {
 }
 
 // Match Vercel project-level Function Max Duration setting
-export const maxDuration = 500;
+export const maxDuration = 800;
 
 export async function POST(request: NextRequest) {
   try {
@@ -206,26 +209,12 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // STEP 2: CHECK IF CHUNKING IS NEEDED FOR LARGE PDFS
-    // For multiple files, process each file separately and merge results
-    // This avoids the 200k token limit issue with large PDFs
-    const fileMetadata = file_content.map((_, index) => ({
-      index,
-      fileName: file_names?.[index] || `File ${index + 1}`,
-      fileType: file_types?.[index] || "",
-      fileSizeBytes: (totalFileSize || 0) / file_content.length, // Approximate per file
-    }));
-
-    const chunkPlan = createMultiFileChunkPlan(fileMetadata, source_language);
-
-    // If we have multiple PDF files, process each one separately and merge
-    const pdfCount = file_types.filter(
-      (type: string) => type === "application/pdf",
-    ).length;
-
-    if (pdfCount > 1 && chunkPlan.requiresChunking) {
+    // STEP 2: Process multiple files separately (in parallel) when there are 2+ files.
+    // This avoids combining all content into one massive prompt that hits token limits
+    // and causes timeouts. Each file gets its own Claude API call, running in parallel.
+    if (file_content.length > 1 && !isRevision) {
       console.log(
-        `Processing ${pdfCount} PDF files separately to avoid token limits...`,
+        `Processing ${file_content.length} files separately in parallel to avoid timeout...`,
       );
       return await processMultiplePDFsSeparately({
         file_content,
@@ -281,6 +270,11 @@ export async function POST(request: NextRequest) {
     const combinedTextContent = textFiles
       .map((file) => `===== FILE: ${file.name} =====\n\n${file.content}\n\n`)
       .join("\n");
+
+    const estimatedTokens = Math.ceil(combinedTextContent.length * 0.25);
+    console.log(
+      `Style Guide (multiple-files) - ${textFiles.length} text file(s), ${pdfFiles.length} PDF(s), combined text: ${combinedTextContent.length} chars, ~${estimatedTokens} tokens, target languages: ${target_languages.join(", ")}`,
+    );
 
     let completion;
     const styleGuideTemplate = await fetchPromptFromDB(
@@ -386,6 +380,7 @@ export async function POST(request: NextRequest) {
         [{ role: "user", content: messageContent }],
         MODEL.temperature,
         systemPrompt(),
+        1, // Allow 1 continuation max for multi-file style guides (prevents 500s timeout)
       );
       input_tokens = completion?.usage?.input_tokens;
       output_tokens = completion?.usage?.output_tokens;
@@ -440,7 +435,7 @@ export async function POST(request: NextRequest) {
 
       completion = await generateCompletion(
         MODEL.keyname,
-        16384, // Increased token limit for multiple files
+        16384,
         [
           {
             role: "user",
@@ -451,6 +446,7 @@ export async function POST(request: NextRequest) {
         ],
         MODEL.temperature,
         systemPrompt(),
+        1, // Allow 1 continuation max for multi-file style guides (prevents 500s timeout)
       );
     }
 
@@ -647,7 +643,9 @@ async function processMultiplePDFsSeparately(params: {
     supabase,
   } = params;
 
-  console.log(`Processing ${file_content.length} files separately (in parallel)...`);
+  console.log(
+    `Processing ${file_content.length} files separately (in parallel)...`,
+  );
 
   // Process all files in parallel to stay within Vercel's 300s timeout
   const results = await Promise.all(
@@ -656,7 +654,9 @@ async function processMultiplePDFsSeparately(params: {
       const fileName = file_names?.[i] || `File ${i + 1}`;
       const fileNote = `Generate style guide for this document: ${fileName}. This is file ${i + 1} of ${file_content.length} total files.`;
 
-      console.log(`Processing file ${i + 1}/${file_content.length}: ${fileName}`);
+      console.log(
+        `Processing file ${i + 1}/${file_content.length}: ${fileName}`,
+      );
 
       if (fileType === "application/pdf") {
         return processSingleFile({
@@ -700,11 +700,16 @@ async function processMultiplePDFsSeparately(params: {
 
   const styleGuideResults = results.map((r) => r.styleGuide);
   const totalInputTokens = results.reduce((sum, r) => sum + r.input_tokens, 0);
-  const totalOutputTokens = results.reduce((sum, r) => sum + r.output_tokens, 0);
+  const totalOutputTokens = results.reduce(
+    (sum, r) => sum + r.output_tokens,
+    0,
+  );
 
   results.forEach((r, i) => {
     const fileName = file_names?.[i] || `File ${i + 1}`;
-    console.log(`Completed ${fileName}: ${r.input_tokens} input tokens, ${r.output_tokens} output tokens`);
+    console.log(
+      `Completed ${fileName}: ${r.input_tokens} input tokens, ${r.output_tokens} output tokens`,
+    );
   });
 
   // Combine all style guides
@@ -887,9 +892,87 @@ async function processSingleFile(params: {
       [{ role: "user", content: messageContent }],
       MODEL.temperature,
       systemPrompt(),
+      1, // Max 1 continuation per file
     );
   } else if (textContent) {
-    // Process text file
+    // Process text file — chunk if it's too large
+    const chunkCheck = shouldChunkTextContent(textContent, source_language);
+
+    if (chunkCheck.shouldChunk) {
+      console.log(
+        `  File "${params.fileName}" is large (${chunkCheck.estimatedTokens} tokens), splitting into ${chunkCheck.totalChunks} chunks...`,
+      );
+
+      const textChunks = splitTextIntoChunks(
+        textContent,
+        source_language,
+        chunkCheck.totalChunks,
+      );
+
+      const chunkResults: string[] = [];
+      let totalIn = 0;
+      let totalOut = 0;
+
+      for (let i = 0; i < textChunks.length; i++) {
+        const promptTemplate = await fetchPromptFromDB(
+          supabase,
+          "style_guide_prompt",
+        );
+
+        const chunkPayload: Record<string, string> = {
+          content: textChunks[i],
+          source_language: source_language || "",
+          target_languages: Array.isArray(target_languages)
+            ? target_languages.join(", ")
+            : String(target_languages),
+          documentType: documentType || "",
+          client: client || "",
+          audience: audience || "",
+        };
+
+        const processedPrompt = processPromptTemplate(
+          promptTemplate.preprompt_text,
+          promptTemplate.prompt_text,
+          chunkPayload,
+        );
+
+        const chunkNote = `Note: This is part ${i + 1} of ${textChunks.length} of the file "${params.fileName}". Generate style guide recommendations for this section.`;
+
+        const chunkCompletion = await generateCompletion(
+          MODEL.keyname,
+          16384,
+          [
+            {
+              role: "user",
+              content:
+                chunkNote +
+                "\n\n" +
+                processedPrompt +
+                styleGuideTemplate.prompt_text,
+            },
+          ],
+          MODEL.temperature,
+          systemPrompt(),
+          1, // Max 1 continuation per chunk
+        );
+
+        const chunkText = chunkCompletion?.content
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          .map((block: any) => ("text" in block ? block.text : ""))
+          .join("\n");
+        chunkResults.push(chunkText);
+        totalIn += chunkCompletion?.usage?.input_tokens || 0;
+        totalOut += chunkCompletion?.usage?.output_tokens || 0;
+      }
+
+      return {
+        styleGuide: chunkResults.join("\n\n---\n\n"),
+        input_tokens: totalIn,
+        output_tokens: totalOut,
+      };
+    }
+
+    // Normal (non-chunked) text file
     const promptTemplate = await fetchPromptFromDB(
       supabase,
       isRevision ? "style_guide_revision_prompt" : "style_guide_prompt",
@@ -939,6 +1022,7 @@ async function processSingleFile(params: {
       [{ role: "user", content: finalPrompt }],
       MODEL.temperature,
       systemPrompt(),
+      1, // Max 1 continuation per file
     );
   } else {
     throw new Error("Either pdfUrl or textContent must be provided");

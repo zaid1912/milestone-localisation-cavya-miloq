@@ -31,7 +31,7 @@ interface StyleGuideRequest {
 }
 
 // Match Vercel project-level Function Max Duration setting
-export const maxDuration = 500;
+export const maxDuration = 800;
 
 export async function POST(request: NextRequest) {
   try {

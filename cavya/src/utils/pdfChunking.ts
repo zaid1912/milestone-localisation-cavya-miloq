@@ -16,20 +16,17 @@ import {
  * Configuration for PDF chunking
  */
 export const CHUNKING_CONFIG = {
-  // Target token limit per chunk (with safety buffer for prompts and output)
-  // Set to 450k of the 1M context budget. The remaining ~550k is reserved for:
-  // - System prompt (~1k tokens)
-  // - User prompt template (~5-10k tokens)
-  // - Document type description and glossary template
-  // - Output tokens (glossary/style guide can be large)
-  // - Safety buffer for token estimation variations
-  TARGET_TOKENS_PER_CHUNK: 450000, // 450k tokens (leaves ~550k for prompts and output)
+  // Target token limit per chunk.
+  // Lower threshold ensures each chunk completes in ~2-5 min instead of 15-25 min.
+  // A 50K token chunk is still large enough for Claude to extract meaningful terms/content,
+  // but small enough to avoid very long API call times.
+  TARGET_TOKENS_PER_CHUNK: 50000, // 50k tokens per chunk
 
-  // Claude's absolute maximum (1M context window)
-  CLAUDE_MAX_TOKENS: 1000000,
+  // Claude's absolute maximum (1M context window) - but for Sonnet 4 and 4.5 max is 200k
+  CLAUDE_MAX_TOKENS: 200000,
 
   // Minimum chunk size (don't split if smaller)
-  MIN_CHUNK_SIZE_BYTES: 100 * 1024, // 100KB
+  MIN_CHUNK_SIZE_BYTES: 50 * 1024, // 50KB
 
   // Maximum chunks per request
   MAX_CHUNKS: 10,

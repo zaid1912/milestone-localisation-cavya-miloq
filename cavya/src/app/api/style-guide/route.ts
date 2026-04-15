@@ -35,7 +35,7 @@ interface StyleGuideRequest {
 }
 
 // Match Vercel project-level Function Max Duration setting
-export const maxDuration = 500;
+export const maxDuration = 800;
 
 export async function POST(request: NextRequest) {
   try {
@@ -264,6 +264,7 @@ export async function POST(request: NextRequest) {
         ],
         MODEL.temperature,
         systemPrompt(),
+        1, // Allow 1 continuation max (prevents Vercel timeout)
       );
 
       const resultText = completion?.content
@@ -428,6 +429,7 @@ export async function POST(request: NextRequest) {
             ],
             MODEL.temperature,
             systemPrompt(),
+            1, // Allow 1 continuation max per chunk
           );
 
           const chunkResult = chunkCompletion?.content
@@ -553,6 +555,7 @@ export async function POST(request: NextRequest) {
           ],
           MODEL.temperature,
           systemPrompt(),
+          1, // Allow 1 continuation max (prevents Vercel timeout)
         );
 
         const resultText = completion?.content
