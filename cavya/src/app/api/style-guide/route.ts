@@ -734,9 +734,7 @@ async function handleStreamingGeneration(
 
   const sendEvent = async (data: Record<string, unknown>) => {
     try {
-      await writer.write(
-        encoder.encode(`data: ${JSON.stringify(data)}\n\n`),
-      );
+      await writer.write(encoder.encode(`data: ${JSON.stringify(data)}\n\n`));
     } catch {
       // Writer may be closed if client disconnected
     }
@@ -745,6 +743,11 @@ async function handleStreamingGeneration(
   // Background processing (runs while response is already streaming to client)
   (async () => {
     let styleGuideId = "";
+    let creditsDeducted = false;
+    let fullText = "";
+    let totalInputTokens = 0;
+    let totalOutputTokens = 0;
+
     try {
       // 1. Create placeholder record
       const { data: placeholderData, error: placeholderError } = await supabase
@@ -775,16 +778,43 @@ async function handleStreamingGeneration(
       }
 
       styleGuideId = placeholderData.style_guide_id;
+
+      // Send styleGuideId to the client early so partial results can be associated
       await sendEvent({
-        type: "status",
+        type: "started",
+        styleGuideId,
         message: "Starting style guide generation...",
       });
 
-      // 2. Generate style guide (streaming)
-      let fullText = "";
-      let totalInputTokens = 0;
-      let totalOutputTokens = 0;
+      const onFirstChunk = async () => {
+        const { error: creditError } = await adminClient.rpc(
+          "deduct_credits_and_record_style_guide_usage",
+          {
+            p_user_id: user_id,
+            p_style_guide_id: styleGuideId,
+            p_credits_to_deduct: 2,
+          },
+        );
 
+        if (creditError) {
+          console.error("Early credit deduction failed:", creditError);
+          // Don't throw — we still want to complete the generation.
+        } else {
+          creditsDeducted = true;
+        }
+
+        const { data: updatedCreditData } = await adminClient
+          .from("user_meta")
+          .select("credits")
+          .eq("id", user_id)
+          .single();
+        await sendEvent({
+          type: "credits_deducted",
+          remainingCredits: updatedCreditData?.credits,
+        });
+      };
+
+      // 2. Generate style guide (streaming)
       if (file_type === "application/pdf") {
         // --- PDF path ---
         const payload: Record<string, string> = {
@@ -822,6 +852,7 @@ async function handleStreamingGeneration(
           MODEL,
           messages,
           sendEvent,
+          onFirstChunk,
         );
         fullText = result.fullText;
         totalInputTokens = result.inputTokens;
@@ -829,10 +860,7 @@ async function handleStreamingGeneration(
       } else {
         // --- Non-PDF path ---
         const textContent = content ? String(content) : "";
-        const chunkCheck = shouldChunkTextContent(
-          textContent,
-          source_language,
-        );
+        const chunkCheck = shouldChunkTextContent(textContent, source_language);
 
         console.log(
           `Streaming - Text content analysis: ${chunkCheck.estimatedTokens} tokens, shouldChunk: ${chunkCheck.shouldChunk}, chunks needed: ${chunkCheck.totalChunks}`,
@@ -877,16 +905,16 @@ async function handleStreamingGeneration(
               {
                 role: "user" as const,
                 content:
-                  chunkPrompt +
-                  styleGuideTemplate.prompt_text +
-                  chunkNote,
+                  chunkPrompt + styleGuideTemplate.prompt_text + chunkNote,
               },
             ];
 
+            // Only pass onFirstChunk for the first chunk's streaming call
             const result = await streamClaudeResponse(
               MODEL,
               messages,
               sendEvent,
+              i === 0 ? onFirstChunk : undefined,
             );
             chunkResults.push(result.fullText);
             totalInputTokens += result.inputTokens;
@@ -915,8 +943,7 @@ async function handleStreamingGeneration(
           const messages = [
             {
               role: "user" as const,
-              content:
-                processedPrompt + styleGuideTemplate.prompt_text,
+              content: processedPrompt + styleGuideTemplate.prompt_text,
             },
           ];
 
@@ -924,6 +951,7 @@ async function handleStreamingGeneration(
             MODEL,
             messages,
             sendEvent,
+            onFirstChunk,
           );
           fullText = result.fullText;
           totalInputTokens = result.inputTokens;
@@ -951,26 +979,7 @@ async function handleStreamingGeneration(
         throw new Error("Failed to save generated style guide");
       }
 
-      // 4. Deduct credits AFTER successful generation (Fix #2)
-      const { error: creditError } = await adminClient.rpc(
-        "deduct_credits_and_record_style_guide_usage",
-        {
-          p_user_id: user_id,
-          p_style_guide_id: styleGuideId,
-          p_credits_to_deduct: 2,
-        },
-      );
-
-      if (creditError) {
-        console.error(
-          "Credit deduction failed after successful generation:",
-          creditError,
-        );
-        // Don't throw — the style guide was generated successfully.
-        // A failed credit deduction is better than charging for a failed generation.
-      }
-
-      // 5. Get final data for the client
+      // 4. Get final data for the client
       const { data: finalData } = await supabase
         .from("style_guides")
         .select()
@@ -989,17 +998,33 @@ async function handleStreamingGeneration(
         data: [finalData],
         revision_count: 0,
         remainingCredits: updatedUserData?.credits,
+        styleGuideId,
       });
     } catch (error) {
       console.error("Streaming generation error:", error);
-      // Clean up the placeholder if it was created (no credits were deducted)
-      if (styleGuideId) {
+
+      if (styleGuideId && !creditsDeducted) {
         await supabase
           .from("style_guides")
           .delete()
           .eq("style_guide_id", styleGuideId)
           .catch(() => {});
+      } else if (styleGuideId && creditsDeducted && fullText.length > 0) {
+        console.log(
+          `Saving partial result (${fullText.length} chars) for style guide ${styleGuideId}`,
+        );
+        const encryptedPartial = encryptGlossaryOrStyleguide(fullText, user_id);
+        await supabase
+          .from("style_guides")
+          .update({
+            generated_text: encryptedPartial,
+            input_tokens: totalInputTokens,
+            output_tokens: totalOutputTokens,
+          })
+          .eq("style_guide_id", styleGuideId)
+          .catch(() => {});
       }
+
       await sendEvent({
         type: "error",
         message:
@@ -1021,6 +1046,8 @@ async function handleStreamingGeneration(
       "Content-Type": "text/event-stream",
       "Cache-Control": "no-cache, no-transform",
       Connection: "keep-alive",
+      // Prevent Vercel's nginx proxy from buffering the stream
+      "X-Accel-Buffering": "no",
     },
   });
 }
@@ -1028,6 +1055,9 @@ async function handleStreamingGeneration(
 /**
  * Stream a Claude completion, handling continuation if the response is truncated.
  * Sends text chunks via SSE as they arrive.
+ *
+ * @param onFirstChunk - Optional callback fired once after the first text chunk arrives.
+ *                       Used to deduct credits once we know Claude is generating content.
  */
 async function streamClaudeResponse(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -1035,10 +1065,12 @@ async function streamClaudeResponse(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   messages: any[],
   sendEvent: (data: Record<string, unknown>) => Promise<void>,
+  onFirstChunk?: () => Promise<void>,
 ): Promise<{ fullText: string; inputTokens: number; outputTokens: number }> {
   let fullText = "";
   let totalInputTokens = 0;
   let totalOutputTokens = 0;
+  let firstChunkFired = false;
 
   const MAX_CONTINUATIONS = 3;
   let continuations = 0;
@@ -1061,6 +1093,11 @@ async function streamClaudeResponse(
       ) {
         fullText += event.delta.text;
         await sendEvent({ type: "chunk", text: event.delta.text });
+
+        if (!firstChunkFired && onFirstChunk) {
+          firstChunkFired = true;
+          await onFirstChunk();
+        }
       }
     }
 
@@ -1070,10 +1107,7 @@ async function streamClaudeResponse(
     stopReason = finalMessage.stop_reason || "";
 
     // If truncated, continue generation
-    if (
-      stopReason === "max_tokens" &&
-      continuations < MAX_CONTINUATIONS
-    ) {
+    if (stopReason === "max_tokens" && continuations < MAX_CONTINUATIONS) {
       continuations++;
       console.log(
         `Streaming: Response truncated, continuing (${continuations}/${MAX_CONTINUATIONS})...`,
@@ -1088,10 +1122,7 @@ async function streamClaudeResponse(
         },
       ];
     }
-  } while (
-    stopReason === "max_tokens" &&
-    continuations <= MAX_CONTINUATIONS
-  );
+  } while (stopReason === "max_tokens" && continuations <= MAX_CONTINUATIONS);
 
   if (stopReason === "max_tokens") {
     console.warn(

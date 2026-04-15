@@ -54,10 +54,17 @@ export async function apiRequest<TResponse, TBody = unknown>({
  * @param onChunk - Callback invoked with each text chunk as it arrives
  * @returns The final "done" event data with metadata (styleGuideId, credits, etc.)
  */
+
+export interface StreamMeta {
+  styleGuideId?: string;
+  remainingCredits?: number;
+}
+
 export async function fetchSSE<TBody = unknown>(
   url: string,
   body: TBody,
   onChunk: (text: string) => void,
+  meta?: StreamMeta,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
 ): Promise<Record<string, any>> {
   const response = await fetch(url, {
@@ -113,12 +120,14 @@ export async function fetchSSE<TBody = unknown>(
           const event = JSON.parse(line.slice(6));
           if (event.type === "chunk") {
             onChunk(event.text);
+          } else if (event.type === "started" && meta) {
+            meta.styleGuideId = event.styleGuideId;
+          } else if (event.type === "credits_deducted" && meta) {
+            meta.remainingCredits = event.remainingCredits;
           } else if (event.type === "done") {
             result = event;
           } else if (event.type === "error") {
-            throw new Error(
-              event.message || "Style guide generation failed",
-            );
+            throw new Error(event.message || "Style guide generation failed");
           }
           // "status" events are informational
         } catch (e) {
