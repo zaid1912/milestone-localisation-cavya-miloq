@@ -19,6 +19,7 @@ import {
 } from "@/utils/constants";
 import FullPageSpinner from "../shared/FullPageSpinner";
 import { styleGuideService } from "@/app/services/styleguide.service";
+import { fetchSSE, StreamMeta } from "@/lib/api";
 import { useUser } from "@/contexts/UserContext";
 import { useCredits } from "@/contexts/CreditsContext"; // Import the credits context
 import { toast } from "sonner";
@@ -54,9 +55,7 @@ const StyleGuideForm = () => {
     keyname: string;
     provider_id: number;
   } | null>(null);
-  const [, setLastLoadedSampleIndex] = useState<
-    number | null
-  >(null);
+  const [, setLastLoadedSampleIndex] = useState<number | null>(null);
 
   const revisionLimitText =
     "You have used all the change requests available in this session: Start a new session now!";
@@ -89,7 +88,7 @@ const StyleGuideForm = () => {
 
     if (!hasEnoughCredits) {
       toast.error(
-        "You don't have enough credits to generate a style guide. Please purchase more credits."
+        "You don't have enough credits to generate a style guide. Please purchase more credits.",
       );
       return;
     }
@@ -118,7 +117,7 @@ const StyleGuideForm = () => {
           await createAdminClient(),
           file,
           user!.id,
-          "style-guides"
+          "style-guides",
         );
         fileUrls.push(fileUrl);
         types.push(file.type);
@@ -159,8 +158,8 @@ const StyleGuideForm = () => {
           provider_id: modelParams.provider_id,
           totalFileSize: totalFileSize,
         });
-      } else {
-        // Use single file endpoint
+      } else if (modelParams.provider_id === 3) {
+        // Gemini single file - use non-streaming endpoint
         response = await styleGuideService.generateOrRevise({
           content: contents[0],
           fileUrl: fileUrls[0],
@@ -169,11 +168,59 @@ const StyleGuideForm = () => {
           user_id: user!.id,
           file_name: names[0],
           file_type: types[0],
-          // previous_style_guide: "",
           MODEL: modelParams.keyname,
           provider_id: modelParams.provider_id,
           totalFileSize: totalFileSize,
         });
+      } else {
+        // Claude single file - use streaming to keep connection alive & prevent 504
+        let fullText = "";
+        const streamMeta: StreamMeta = {};
+        try {
+          const streamResult = await fetchSSE(
+            "/api/style-guide",
+            {
+              content: contents[0],
+              fileUrl: fileUrls[0],
+              target_languages: languages,
+              source_language: sourceLanguage,
+              user_id: user!.id,
+              file_name: names[0],
+              file_type: types[0],
+              MODEL: modelParams.keyname,
+              provider_id: modelParams.provider_id,
+              totalFileSize: totalFileSize,
+            },
+            (text) => {
+              fullText += text;
+            },
+            streamMeta,
+          );
+          response = streamResult;
+        } catch (streamError) {
+          // If the stream was cut off (e.g., Vercel 300s timeout) but we
+          // already received substantial text, show it as a partial result
+          // rather than throwing everything away.
+          // Credits were already deducted server-side after the first chunk.
+          if (fullText.length > 200) {
+            console.warn(
+              "Stream interrupted but partial result available:",
+              streamError,
+            );
+            toast(
+              "Generation was interrupted, but a partial style guide was recovered. You may request changes to complete it.",
+            );
+            setResponseHistory([fullText]);
+            setCurrentVersionIndex(0);
+            if (streamMeta.styleGuideId) {
+              setStyleGuideId(streamMeta.styleGuideId);
+            }
+            await refetchCredits();
+            setIsLoading(false);
+            return;
+          }
+          throw streamError;
+        }
       }
 
       if (response.data[0].style_guide_id) {
@@ -183,7 +230,7 @@ const StyleGuideForm = () => {
         // Optional: inform user about credit usage
         if (response.remainingCredits !== undefined) {
           toast.success(
-            `Generated style guide. ${response.remainingCredits} credits remaining.`
+            `Generated style guide. ${response.remainingCredits} credits remaining.`,
           );
         } else {
           toast.success("Generated style guide successfully.");
@@ -200,7 +247,7 @@ const StyleGuideForm = () => {
       toast(
         error instanceof Error
           ? error.message
-          : "Failed to generate style guide"
+          : "Failed to generate style guide",
       );
     } finally {
       setIsLoading(false);
@@ -278,7 +325,7 @@ const StyleGuideForm = () => {
     } catch (error) {
       console.error("Error:", error);
       toast(
-        error instanceof Error ? error.message : "Failed to update style guide"
+        error instanceof Error ? error.message : "Failed to update style guide",
       );
     } finally {
       setIsLoading(false);
@@ -400,7 +447,7 @@ const StyleGuideForm = () => {
                             setLanguages(sampleFile.targetLanguages);
                             setLastLoadedSampleIndex(index);
                             toast.success(
-                              `Loaded sample file: ${sampleFile.name}`
+                              `Loaded sample file: ${sampleFile.name}`,
                             );
                           } catch (error) {
                             console.error("Error loading sample file:", error);
