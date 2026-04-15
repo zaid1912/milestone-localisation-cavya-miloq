@@ -19,6 +19,7 @@ import {
 } from "@/utils/constants";
 import FullPageSpinner from "../shared/FullPageSpinner";
 import { styleGuideService } from "@/app/services/styleguide.service";
+import { fetchSSE } from "@/lib/api";
 import { useUser } from "@/contexts/UserContext";
 import { useCredits } from "@/contexts/CreditsContext"; // Import the credits context
 import { toast } from "sonner";
@@ -57,6 +58,7 @@ const StyleGuideForm = () => {
   const [, setLastLoadedSampleIndex] = useState<
     number | null
   >(null);
+  const [streamingText, setStreamingText] = useState("");
 
   const revisionLimitText =
     "You have used all the change requests available in this session: Start a new session now!";
@@ -159,8 +161,8 @@ const StyleGuideForm = () => {
           provider_id: modelParams.provider_id,
           totalFileSize: totalFileSize,
         });
-      } else {
-        // Use single file endpoint
+      } else if (modelParams.provider_id === 3) {
+        // Gemini single file - use non-streaming endpoint
         response = await styleGuideService.generateOrRevise({
           content: contents[0],
           fileUrl: fileUrls[0],
@@ -169,11 +171,34 @@ const StyleGuideForm = () => {
           user_id: user!.id,
           file_name: names[0],
           file_type: types[0],
-          // previous_style_guide: "",
           MODEL: modelParams.keyname,
           provider_id: modelParams.provider_id,
           totalFileSize: totalFileSize,
         });
+      } else {
+        // Claude single file - use streaming for live preview & timeout prevention
+        let fullText = "";
+        const streamResult = await fetchSSE(
+          "/api/style-guide",
+          {
+            content: contents[0],
+            fileUrl: fileUrls[0],
+            target_languages: languages,
+            source_language: sourceLanguage,
+            user_id: user!.id,
+            file_name: names[0],
+            file_type: types[0],
+            MODEL: modelParams.keyname,
+            provider_id: modelParams.provider_id,
+            totalFileSize: totalFileSize,
+          },
+          (text) => {
+            fullText += text;
+            setStreamingText(fullText);
+          },
+        );
+        setStreamingText("");
+        response = streamResult;
       }
 
       if (response.data[0].style_guide_id) {
@@ -197,6 +222,7 @@ const StyleGuideForm = () => {
       setThreadId(response.thread_id);
     } catch (error) {
       console.error("Error:", error);
+      setStreamingText("");
       toast(
         error instanceof Error
           ? error.message
@@ -421,11 +447,28 @@ const StyleGuideForm = () => {
             )}
           </CardContent>
         </Card>
-        {isLoading && (
+        {isLoading && !streamingText && (
           <FullPageSpinner
             message="Generating style guide..."
             isRevision={isRevision}
           />
+        )}
+        {isLoading && streamingText && (
+          <div className="w-full max-w-4xl mx-auto">
+            <div className="flex items-center mb-3">
+              <span className="inline-block w-2 h-2 bg-primary rounded-full animate-pulse mr-2" />
+              <h2 className="font-bold text-lg">
+                Generating style guide...
+              </h2>
+            </div>
+            <div className="max-h-[500px] overflow-y-auto p-4 border border-gray-300 rounded-lg bg-white">
+              <div className="markdown-body prose prose-sm leading-relaxed break-words">
+                <Markdown remarkPlugins={[remarkGfm]}>
+                  {streamingText}
+                </Markdown>
+              </div>
+            </div>
+          </div>
         )}
         {responseHistory.length > 0 && !isLoading && (
           <div className="w-full max-w-4xl mx-auto">

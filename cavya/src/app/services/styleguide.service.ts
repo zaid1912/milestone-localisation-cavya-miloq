@@ -1,9 +1,28 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // app/services/styleGuide.service.ts
 
-import { apiRequest } from "@/lib/api";
+import { apiRequest, fetchSSE } from "@/lib/api";
 
 export const styleGuideService = {
+  // Stream a new style guide generation via SSE (Claude only, prevents 504 timeouts)
+  generateStream: async (
+    payload: {
+      content: string;
+      fileUrl: string;
+      target_languages: string[];
+      source_language: string;
+      user_id: string;
+      file_type: string;
+      file_name?: string;
+      MODEL: string;
+      provider_id: number;
+      totalFileSize: number;
+    },
+    onChunk: (text: string) => void,
+  ) => {
+    return fetchSSE("/api/style-guide", payload, onChunk);
+  },
+
   // Generate initial style guide or request a revision
   generateOrRevise: async (payload: {
     content: string;
