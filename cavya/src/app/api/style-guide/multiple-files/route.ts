@@ -34,8 +34,8 @@ interface StyleGuideMultipleFilesRequest {
   totalFileSize?: number;
 }
 
-// Increase timeout for style guide generation (5 minutes)
-export const maxDuration = 300;
+// Match Vercel project-level Function Max Duration setting
+export const maxDuration = 500;
 
 export async function POST(request: NextRequest) {
   try {

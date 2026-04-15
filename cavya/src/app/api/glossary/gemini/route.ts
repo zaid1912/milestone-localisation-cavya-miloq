@@ -12,8 +12,8 @@ import { createClient } from "@/utils/supabase/server";
 import { encryptGlossaryOrStyleguide } from "@/utils/encryption";
 import { createAdminClient } from "@/utils/supabase/admin";
 
-// Increase timeout for glossary generation (5 minutes)
-export const maxDuration = 300;
+// Match Vercel project-level Function Max Duration setting
+export const maxDuration = 500;
 
 export async function POST(request: NextRequest) {
   try {
