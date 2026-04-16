@@ -732,9 +732,6 @@ export class FileValidationService {
     };
   }
 
-  /**
-   * Cleans XML text by removing tags, decoding HTML entities, and normalizing whitespace
-   */
   private cleanXMLText(text: string): string {
     return text
       .replace(/<[^>]*>/g, '') // Remove all XML tags
@@ -742,9 +739,7 @@ export class FileValidationService {
       .replace(/&lt;/g, '<')
       .replace(/&gt;/g, '>')
       .replace(/&quot;/g, '"')
-      .replace(/&apos;/g, "'")
-      .replace(/\s+/g, ' ') // Normalize whitespace
-      .trim();
+      .replace(/&apos;/g, "'");
   }
 
   /**
