@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useBeforeUnloadWarning } from "@/hooks/useBeforeUnloadWarning";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -57,6 +58,14 @@ const StyleGuideForm = () => {
   const [, setLastLoadedSampleIndex] = useState<
     number | null
   >(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  useBeforeUnloadWarning(isLoading);
+
+  useEffect(() => {
+    return () => {
+      abortControllerRef.current?.abort();
+    };
+  }, []);
 
   const revisionLimitText =
     "You have used all the change requests available in this session: Start a new session now!";
@@ -98,6 +107,8 @@ const StyleGuideForm = () => {
       setIsLoading(true);
       setIsRevision(false);
       setChangeRequest("");
+      abortControllerRef.current = new AbortController();
+      const { signal } = abortControllerRef.current;
       const contents: string[] = [];
       const fileUrls: string[] = [];
       const types: string[] = [];
@@ -146,34 +157,40 @@ const StyleGuideForm = () => {
       let response;
       if (isMultipleFiles) {
         // Use multiple files endpoint
-        response = await styleGuideService.generateOrReviseMultipleFiles({
-          file_content: contents,
-          file_urls: fileUrls,
-          target_languages: languages,
-          user_id: user!.id,
-          file_types: types,
-          file_names: names,
-          // previous_style_guide: "",
-          source_language: sourceLanguage,
-          MODEL: modelParams.keyname,
-          provider_id: modelParams.provider_id,
-          totalFileSize: totalFileSize,
-        });
+        response = await styleGuideService.generateOrReviseMultipleFiles(
+          {
+            file_content: contents,
+            file_urls: fileUrls,
+            target_languages: languages,
+            user_id: user!.id,
+            file_types: types,
+            file_names: names,
+            // previous_style_guide: "",
+            source_language: sourceLanguage,
+            MODEL: modelParams.keyname,
+            provider_id: modelParams.provider_id,
+            totalFileSize: totalFileSize,
+          },
+          { signal },
+        );
       } else {
         // Use single file endpoint
-        response = await styleGuideService.generateOrRevise({
-          content: contents[0],
-          fileUrl: fileUrls[0],
-          target_languages: languages,
-          source_language: sourceLanguage,
-          user_id: user!.id,
-          file_name: names[0],
-          file_type: types[0],
-          // previous_style_guide: "",
-          MODEL: modelParams.keyname,
-          provider_id: modelParams.provider_id,
-          totalFileSize: totalFileSize,
-        });
+        response = await styleGuideService.generateOrRevise(
+          {
+            content: contents[0],
+            fileUrl: fileUrls[0],
+            target_languages: languages,
+            source_language: sourceLanguage,
+            user_id: user!.id,
+            file_name: names[0],
+            file_type: types[0],
+            // previous_style_guide: "",
+            MODEL: modelParams.keyname,
+            provider_id: modelParams.provider_id,
+            totalFileSize: totalFileSize,
+          },
+          { signal },
+        );
       }
 
       if (response.data[0].style_guide_id) {
@@ -196,6 +213,7 @@ const StyleGuideForm = () => {
       setNumberOfRevisions(response.revision_count || 0);
       setThreadId(response.thread_id);
     } catch (error) {
+      if ((error as Error | undefined)?.name === "AbortError") return;
       console.error("Error:", error);
       toast(
         error instanceof Error
@@ -223,6 +241,9 @@ const StyleGuideForm = () => {
       setIsRevision(true);
       // let useGptModel = false;
 
+      abortControllerRef.current = new AbortController();
+      const { signal } = abortControllerRef.current;
+
       // Calculate total file size to determine model usage
       const totalFileSize = files.reduce((sum, file) => sum + file.size, 0);
       const useGeminiModel = totalFileSize > 10 * 1024 * 1024; // 10MB in bytes
@@ -235,40 +256,46 @@ const StyleGuideForm = () => {
       let result;
       if (isMultipleFiles) {
         // Use multiple files revision endpoint
-        result = await styleGuideService.generateOrReviseMultipleFiles({
-          file_content: fileContents,
-          target_languages: languages,
-          user_id: user!.id,
-          file_types: fileTypes,
-          file_names: fileNames,
-          style_guide_id: styleGuideId,
-          revision_prompt: changeRequest,
-          previous_style_guide: responseHistory[currentVersionIndex],
-          thread_id: threadId,
-          source_language: sourceLanguage,
-          file_urls: [],
-          MODEL: modelParams.keyname,
-          provider_id: modelParams.provider_id,
-          totalFileSize: totalFileSize,
-        });
+        result = await styleGuideService.generateOrReviseMultipleFiles(
+          {
+            file_content: fileContents,
+            target_languages: languages,
+            user_id: user!.id,
+            file_types: fileTypes,
+            file_names: fileNames,
+            style_guide_id: styleGuideId,
+            revision_prompt: changeRequest,
+            previous_style_guide: responseHistory[currentVersionIndex],
+            thread_id: threadId,
+            source_language: sourceLanguage,
+            file_urls: [],
+            MODEL: modelParams.keyname,
+            provider_id: modelParams.provider_id,
+            totalFileSize: totalFileSize,
+          },
+          { signal },
+        );
       } else {
         // Use single file revision endpoint
-        result = await styleGuideService.generateOrRevise({
-          content: fileContents[0],
-          fileUrl: "",
-          target_languages: languages,
-          user_id: user!.id,
-          file_type: fileTypes[0],
-          file_name: fileNames[0],
-          style_guide_id: styleGuideId,
-          revision_prompt: changeRequest,
-          previous_style_guide: responseHistory[currentVersionIndex],
-          thread_id: threadId,
-          source_language: sourceLanguage,
-          MODEL: modelParams.keyname,
-          provider_id: modelParams.provider_id,
-          totalFileSize: totalFileSize,
-        });
+        result = await styleGuideService.generateOrRevise(
+          {
+            content: fileContents[0],
+            fileUrl: "",
+            target_languages: languages,
+            user_id: user!.id,
+            file_type: fileTypes[0],
+            file_name: fileNames[0],
+            style_guide_id: styleGuideId,
+            revision_prompt: changeRequest,
+            previous_style_guide: responseHistory[currentVersionIndex],
+            thread_id: threadId,
+            source_language: sourceLanguage,
+            MODEL: modelParams.keyname,
+            provider_id: modelParams.provider_id,
+            totalFileSize: totalFileSize,
+          },
+          { signal },
+        );
       }
 
       setResponseHistory((prev) => [...prev, result.result]);
@@ -276,6 +303,7 @@ const StyleGuideForm = () => {
       setChangeRequest("");
       setNumberOfRevisions(result.revision_count);
     } catch (error) {
+      if ((error as Error | undefined)?.name === "AbortError") return;
       console.error("Error:", error);
       toast(
         error instanceof Error ? error.message : "Failed to update style guide"

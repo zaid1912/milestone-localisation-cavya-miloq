@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useBeforeUnloadWarning } from "@/hooks/useBeforeUnloadWarning";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import Markdown from "react-markdown";
@@ -65,6 +66,15 @@ const GlossaryForm = () => {
   const [, setLastLoadedSampleIndex] = useState<
     number | null
   >(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  useBeforeUnloadWarning(isLoading);
+
+  useEffect(() => {
+    return () => {
+      abortControllerRef.current?.abort();
+    };
+  }, []);
+
   const revisionLimitText =
     "You have used all the change requests available in this session: Start a new session now!";
   // Current response is derived from history and current index
@@ -132,6 +142,9 @@ const GlossaryForm = () => {
       setIsRevision(false);
       setChangeRequest("");
 
+      abortControllerRef.current = new AbortController();
+      const { signal } = abortControllerRef.current;
+
       const client = createAdminClient();
 
       const contents: string[] = [];
@@ -191,35 +204,41 @@ const GlossaryForm = () => {
 
       let response;
       if (isMultipleFiles) {
-        response = await glossaryService.generateOrReviseMultipleFiles({
-          file_content: contents,
-          documentType,
-          target_languages: languages,
-          source_language: sourceLanguage,
-          user_id: user!.id,
-          file_types: types,
-          file_names: names,
-          // previous_glossary: "",
-          file_urls: fileUrls,
-          MODEL: modelParams.keyname,
-          provider_id: modelParams.provider_id,
-          totalFileSize: totalFileSize,
-        });
+        response = await glossaryService.generateOrReviseMultipleFiles(
+          {
+            file_content: contents,
+            documentType,
+            target_languages: languages,
+            source_language: sourceLanguage,
+            user_id: user!.id,
+            file_types: types,
+            file_names: names,
+            // previous_glossary: "",
+            file_urls: fileUrls,
+            MODEL: modelParams.keyname,
+            provider_id: modelParams.provider_id,
+            totalFileSize: totalFileSize,
+          },
+          { signal },
+        );
       } else {
-        response = await glossaryService.generateOrRevise({
-          content: contents[0],
-          fileUrl: fileUrls[0],
-          documentType,
-          target_languages: languages,
-          user_id: user!.id,
-          file_name: names[0],
-          file_type: types[0],
-          // previous_glossary: "",
-          source_language: sourceLanguage,
-          MODEL: modelParams.keyname,
-          provider_id: modelParams.provider_id,
-          totalFileSize: totalFileSize,
-        });
+        response = await glossaryService.generateOrRevise(
+          {
+            content: contents[0],
+            fileUrl: fileUrls[0],
+            documentType,
+            target_languages: languages,
+            user_id: user!.id,
+            file_name: names[0],
+            file_type: types[0],
+            // previous_glossary: "",
+            source_language: sourceLanguage,
+            MODEL: modelParams.keyname,
+            provider_id: modelParams.provider_id,
+            totalFileSize: totalFileSize,
+          },
+          { signal },
+        );
       }
       if (response.data[0].id) {
         // Update credits using context since credits are now deducted in the API
@@ -240,6 +259,7 @@ const GlossaryForm = () => {
       setNumberOfRevisions(response.revision_count || 0);
       setThreadId(response.thread_id);
     } catch (error) {
+      if ((error as Error | undefined)?.name === "AbortError") return;
       console.error("Error:", error);
       toast(
         error instanceof Error ? error.message : "Failed to generate glossary"
@@ -263,6 +283,9 @@ const GlossaryForm = () => {
       setIsLoading(true);
       setIsRevision(true);
 
+      abortControllerRef.current = new AbortController();
+      const { signal } = abortControllerRef.current;
+
       // Calculate total file size to determine model usage
       const totalFileSize = files.reduce((sum, file) => sum + file.size, 0);
       const useGeminiModel = totalFileSize > 10 * 1024 * 1024; // 10MB in bytes
@@ -275,41 +298,47 @@ const GlossaryForm = () => {
       let result;
 
       if (isMultipleFiles) {
-        result = await glossaryService.generateOrReviseMultipleFiles({
-          file_content: fileContents,
-          documentType,
-          target_languages: languages,
-          user_id: user!.id,
-          file_types: fileTypes,
-          file_names: fileNames,
-          glossary_id: glossaryId,
-          revision_prompt: changeRequest,
-          previous_glossary: responseHistory[currentVersionIndex],
-          thread_id: threadId,
-          source_language: sourceLanguage,
-          file_urls: [],
-          MODEL: modelParams.keyname,
-          provider_id: modelParams.provider_id,
-          totalFileSize: totalFileSize,
-        });
+        result = await glossaryService.generateOrReviseMultipleFiles(
+          {
+            file_content: fileContents,
+            documentType,
+            target_languages: languages,
+            user_id: user!.id,
+            file_types: fileTypes,
+            file_names: fileNames,
+            glossary_id: glossaryId,
+            revision_prompt: changeRequest,
+            previous_glossary: responseHistory[currentVersionIndex],
+            thread_id: threadId,
+            source_language: sourceLanguage,
+            file_urls: [],
+            MODEL: modelParams.keyname,
+            provider_id: modelParams.provider_id,
+            totalFileSize: totalFileSize,
+          },
+          { signal },
+        );
       } else {
-        result = await glossaryService.generateOrRevise({
-          content: fileContents[0],
-          fileUrl: "",
-          documentType,
-          target_languages: languages,
-          user_id: user!.id,
-          file_type: fileTypes[0],
-          file_name: fileNames[0],
-          glossary_id: glossaryId,
-          revision_prompt: changeRequest,
-          previous_glossary: responseHistory[currentVersionIndex],
-          thread_id: threadId,
-          source_language: sourceLanguage,
-          MODEL: modelParams.keyname,
-          provider_id: modelParams.provider_id,
-          totalFileSize: totalFileSize,
-        });
+        result = await glossaryService.generateOrRevise(
+          {
+            content: fileContents[0],
+            fileUrl: "",
+            documentType,
+            target_languages: languages,
+            user_id: user!.id,
+            file_type: fileTypes[0],
+            file_name: fileNames[0],
+            glossary_id: glossaryId,
+            revision_prompt: changeRequest,
+            previous_glossary: responseHistory[currentVersionIndex],
+            thread_id: threadId,
+            source_language: sourceLanguage,
+            MODEL: modelParams.keyname,
+            provider_id: modelParams.provider_id,
+            totalFileSize: totalFileSize,
+          },
+          { signal },
+        );
       }
       setResponseHistory((prev) => [...prev, result.result]);
       setCurrentVersionIndex((prev) => prev + 1);
@@ -319,6 +348,7 @@ const GlossaryForm = () => {
         setThreadId(result.thread_id);
       }
     } catch (error) {
+      if ((error as Error | undefined)?.name === "AbortError") return;
       console.error("Error:", error);
       toast(
         error instanceof Error ? error.message : "Failed to update glossary"

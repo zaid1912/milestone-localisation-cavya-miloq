@@ -6,18 +6,21 @@ interface ApiRequestOptions<TBody> {
   method: ApiMethod;
   url: string;
   body?: TBody;
+  signal?: AbortSignal;
 }
 
 export async function apiRequest<TResponse, TBody = unknown>({
   method,
   url,
   body,
+  signal,
 }: ApiRequestOptions<TBody>): Promise<TResponse> {
   try {
     const response = await fetch(url, {
       method,
       headers: { "Content-Type": "application/json" },
       ...(body ? { body: JSON.stringify(body) } : {}),
+      ...(signal ? { signal } : {}),
     });
 
     const json = await response.json();
@@ -29,7 +32,9 @@ export async function apiRequest<TResponse, TBody = unknown>({
 
     return json as TResponse;
   } catch (error) {
-    console.error(`API error on ${method} ${url}:`, error);
+    if ((error as Error | undefined)?.name !== "AbortError") {
+      console.error(`API error on ${method} ${url}:`, error);
+    }
     throw error;
   }
 }

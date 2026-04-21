@@ -48,7 +48,10 @@ type UpdateDocumentOption = DocumentOption & {
 };
 
 export const glossaryService = {
-  generateOrRevise: async (payload: GlossaryPayload) => {
+  generateOrRevise: async (
+    payload: GlossaryPayload,
+    options?: { signal?: AbortSignal },
+  ) => {
     console.log("payload", payload);
     // Determine the endpoint based on provider_id
     const endpoint =
@@ -60,11 +63,13 @@ export const glossaryService = {
       method: "POST",
       url: endpoint,
       body: payload,
+      signal: options?.signal,
     });
   },
 
   generateOrReviseMultipleFiles: async (
     payload: GlossaryMultipleFilesPayload,
+    options?: { signal?: AbortSignal },
   ) => {
     // Determine the endpoint based on provider_id
     const endpoint =
@@ -78,6 +83,7 @@ export const glossaryService = {
       method: "POST",
       url: endpoint,
       body: payload,
+      signal: options?.signal,
     });
   },
 };

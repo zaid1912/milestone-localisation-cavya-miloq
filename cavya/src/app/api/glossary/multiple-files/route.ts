@@ -24,6 +24,10 @@ import {
 } from "@/utils/pdfChunking";
 
 export async function POST(request: NextRequest) {
+  // Hoisted so the outer catch can clean up the placeholder row if the AI call throws.
+  let placeholderGlossaryId: string | null = null;
+  let supabaseForCleanup: Awaited<ReturnType<typeof createClient>> | null = null;
+
   try {
     const MODEL = await getActiveModel();
     // Extract data from request
@@ -59,6 +63,8 @@ export async function POST(request: NextRequest) {
     // Check if this is a revision or initial creation
     const isRevision = Boolean(glossary_id && revision_prompt);
     const supabase = await createClient();
+    supabaseForCleanup = supabase;
+    const adminClient = createAdminClient();
     const {
       data: { user },
     } = await supabase.auth.getUser();
@@ -71,11 +77,36 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // STEP 1: DEDUCT CREDITS FIRST (for new glossary creation only)
+    // STEP 1: Pre-flight credit check and placeholder creation (no deduction yet)
     let glossaryId = glossary_id;
     let remainingCredits;
 
     if (!isRevision) {
+      // Pre-flight balance check before creating the placeholder row.
+      const { data: balanceRow, error: balanceError } = await adminClient
+        .from("user_meta")
+        .select("credits")
+        .eq("id", user_id)
+        .single();
+
+      if (balanceError || !balanceRow) {
+        console.error("Error verifying credits:", balanceError);
+        return NextResponse.json(
+          { error: "Failed to verify credits" },
+          { status: 500 },
+        );
+      }
+
+      if ((balanceRow.credits ?? 0) < 1) {
+        return NextResponse.json(
+          {
+            error:
+              "You don't have enough credits to generate a glossary. Please purchase more credits.",
+          },
+          { status: 400 },
+        );
+      }
+
       // Pick the primary file to represent the glossary
       const primaryFileName =
         Array.isArray(file_names) && file_names.length > 0
@@ -88,7 +119,7 @@ export async function POST(request: NextRequest) {
       const primaryFileUrl =
         file_urls && file_urls.length > 0 ? file_urls[0] : "";
 
-      // For new glossary creation, create a placeholder entry and deduct credits immediately
+      // For new glossary creation, create a placeholder entry; credits are deducted AFTER generation succeeds.
       const { data: placeholderData, error: placeholderError } = await supabase
         .from("glossaries")
         .insert([
@@ -122,47 +153,7 @@ export async function POST(request: NextRequest) {
       }
 
       glossaryId = placeholderData.id;
-
-      // Now deduct credits using RPC - THIS HAPPENS BEFORE ANY AI GENERATION
-      const adminClient = createAdminClient();
-      const { error: creditError } = await adminClient.rpc(
-        "deduct_credits_and_record_usage",
-        {
-          p_user_id: user_id,
-          p_glossary_id: glossaryId,
-          p_credits_to_deduct: 1,
-        },
-      );
-
-      if (creditError) {
-        console.error("Credit deduction error:", creditError);
-        // Delete the placeholder glossary since credit deduction failed
-        await supabase.from("glossaries").delete().eq("id", glossaryId);
-
-        if (creditError.message.includes("insufficient credits")) {
-          return NextResponse.json(
-            {
-              error:
-                "You don't have enough credits to generate a glossary. Please purchase more credits.",
-            },
-            { status: 400 },
-          );
-        }
-
-        return NextResponse.json(
-          { error: "Failed to process credits. Please try again later." },
-          { status: 500 },
-        );
-      }
-
-      // Get updated credit balance
-      const { data: userData } = await adminClient
-        .from("user_meta")
-        .select("credits")
-        .eq("id", user_id)
-        .single();
-
-      remainingCredits = userData?.credits;
+      placeholderGlossaryId = glossaryId;
     } else {
       // For revisions, check the revision count
       const { data: glossaryData, error: glossaryError } = await supabase
@@ -186,6 +177,34 @@ export async function POST(request: NextRequest) {
         );
       }
     }
+
+    const deductGlossaryCredits = async (): Promise<{
+      error: string | null;
+      remainingCredits?: number;
+    }> => {
+      const { error: creditError } = await adminClient.rpc(
+        "deduct_credits_and_record_usage",
+        {
+          p_user_id: user_id,
+          p_glossary_id: glossaryId,
+          p_credits_to_deduct: 1,
+        },
+      );
+      if (creditError) {
+        console.error("Post-generation credit deduction failed:", creditError);
+        return {
+          error: creditError.message.includes("insufficient credits")
+            ? "You don't have enough credits to generate a glossary. Please purchase more credits."
+            : "Generation completed but credit processing failed. Please contact support.",
+        };
+      }
+      const { data: userData } = await adminClient
+        .from("user_meta")
+        .select("credits")
+        .eq("id", user_id)
+        .single();
+      return { error: null, remainingCredits: userData?.credits };
+    };
 
     const docTypeDescription = await getDocDescriptionByValue(documentType);
 
@@ -212,6 +231,20 @@ export async function POST(request: NextRequest) {
         user_id,
         MODEL,
         supabase,
+        deductGlossaryCredits,
+        onSaveSuccess: () => {
+          // Row now holds real content; don't clean it up on later failures.
+          placeholderGlossaryId = null;
+        },
+        onSaveError: async () => {
+          if (placeholderGlossaryId) {
+            await supabase
+              .from("glossaries")
+              .delete()
+              .eq("id", placeholderGlossaryId);
+            placeholderGlossaryId = null;
+          }
+        },
       });
     }
 
@@ -455,11 +488,29 @@ export async function POST(request: NextRequest) {
 
       if (updateError) {
         console.error("Error updating glossary:", updateError);
+        if (placeholderGlossaryId) {
+          await supabase
+            .from("glossaries")
+            .delete()
+            .eq("id", placeholderGlossaryId);
+          placeholderGlossaryId = null;
+        }
         return NextResponse.json(
           { error: "Failed to save generated glossary" },
           { status: 500 },
         );
       }
+      // Row now holds real content; don't clean it up on later failures.
+      placeholderGlossaryId = null;
+
+      const creditResult = await deductGlossaryCredits();
+      if (creditResult.error) {
+        return NextResponse.json(
+          { error: creditResult.error },
+          { status: 500 },
+        );
+      }
+      remainingCredits = creditResult.remainingCredits;
 
       // Insert file entries for each file
       const fileEntries = [];
@@ -511,6 +562,18 @@ export async function POST(request: NextRequest) {
     }
   } catch (error) {
     console.error("Error:", error);
+    // Clean up orphan placeholder row when AI generation or save throws.
+    // Credits have NOT been deducted yet in this flow, so nothing to refund.
+    if (placeholderGlossaryId && supabaseForCleanup) {
+      try {
+        await supabaseForCleanup
+          .from("glossaries")
+          .delete()
+          .eq("id", placeholderGlossaryId);
+      } catch (cleanupErr) {
+        console.error("Failed to clean up placeholder glossary:", cleanupErr);
+      }
+    }
     return NextResponse.json(
       {
         error:
@@ -545,6 +608,12 @@ async function processMultiplePDFsSeparately(params: {
   MODEL: any;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   supabase: any;
+  deductGlossaryCredits: () => Promise<{
+    error: string | null;
+    remainingCredits?: number;
+  }>;
+  onSaveSuccess: () => void;
+  onSaveError: () => Promise<void>;
 }): Promise<NextResponse> {
   const {
     file_content,
@@ -561,6 +630,9 @@ async function processMultiplePDFsSeparately(params: {
     user_id,
     MODEL,
     supabase,
+    deductGlossaryCredits,
+    onSaveSuccess,
+    onSaveError,
   } = params;
 
   console.log(`Processing ${file_content.length} files in parallel...`);
@@ -719,8 +791,18 @@ async function processMultiplePDFsSeparately(params: {
 
   if (updateError) {
     console.error("Error updating glossary:", updateError);
+    await onSaveError();
     return NextResponse.json(
       { error: "Failed to save generated glossary" },
+      { status: 500 },
+    );
+  }
+  onSaveSuccess();
+
+  const creditResult = await deductGlossaryCredits();
+  if (creditResult.error) {
+    return NextResponse.json(
+      { error: creditResult.error },
       { status: 500 },
     );
   }
@@ -732,19 +814,11 @@ async function processMultiplePDFsSeparately(params: {
     .eq("id", glossaryId)
     .single();
 
-  // Get updated credit balance
-  const adminClient = createAdminClient();
-  const { data: userData } = await adminClient
-    .from("user_meta")
-    .select("credits")
-    .eq("id", user_id)
-    .single();
-
   return NextResponse.json({
     result: mergedGlossary,
     data: [finalData],
     revision_count: 0,
-    remainingCredits: userData?.credits,
+    remainingCredits: creditResult.remainingCredits,
     chunking: {
       totalFiles: file_content.length,
       mergedFrom: glossaryResults.length,
