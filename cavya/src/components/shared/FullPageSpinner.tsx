@@ -48,6 +48,16 @@ const FullPageSpinner = ({
             <strong>Please keep this window open.</strong>
           </p>
         </div>
+        <div className="bg-amber-50 border border-amber-200 rounded-md p-3 text-left">
+          <p className="text-amber-900 font-semibold text-sm">
+            Please don&apos;t refresh or close this tab.
+          </p>
+          <p className="text-amber-800 text-sm mt-1">
+            {isRevision
+              ? "If you leave now, the result may be lost."
+              : "If you leave now, your credits will still be deducted and the result may be lost."}
+          </p>
+        </div>
       </div>
     </div>
   );

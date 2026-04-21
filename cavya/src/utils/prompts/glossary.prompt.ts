@@ -6,11 +6,13 @@ export function systemPrompt() {
 
 INITIAL GENERATION MODE:
 When creating a new glossary:
-- Scan EVERY page of the document thoroughly
-- Extract all relevant terms based on the document type-specific criteria
+- Scan the entire document thoroughly
+- Extract terms that are specific and relevant to the document's subject matter and domain
+- Focus on domain-specific terminology, technical terms, proper nouns, acronyms, and specialized vocabulary that a translator would need guidance on
+- Do NOT include common everyday words (e.g., "time", "period", "duration", "area", "level") unless they have a specialized meaning within the document's context
+- Aim for quality over quantity — a focused glossary of 50-150 key terms is more useful than an exhaustive list of every noun in the document
 - Categorize terms into three columns: Type of Term, Term, and Meaning/Context
 - Group similar types of terms together (e.g., all acronyms listed consecutively)
-- Confirm the number of pages scanned and that the entire document was analyzed
 - Include the standard disclaimer note about manual verification
 
 The document types and their extraction criteria are:

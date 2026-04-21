@@ -57,6 +57,7 @@ export async function generateCompletion(
   messages: any[],
   temperature = 0.2,
   systemPrompt: string,
+  maxContinuations = 3,
 ) {
   console.log("Generating completion with model:", model);
   console.log("Max tokens:", maxTokens);
@@ -71,16 +72,15 @@ export async function generateCompletion(
   });
 
   // Handle truncation: if the model hit the token limit, continue generation
-  const MAX_CONTINUATIONS = 3;
   let continuations = 0;
 
   while (
     response.stop_reason === "max_tokens" &&
-    continuations < MAX_CONTINUATIONS
+    continuations < maxContinuations
   ) {
     continuations++;
     console.log(
-      `Response truncated (stop_reason: max_tokens). Continuing generation (attempt ${continuations}/${MAX_CONTINUATIONS})...`,
+      `Response truncated (stop_reason: max_tokens). Continuing generation (attempt ${continuations}/${maxContinuations})...`,
     );
 
     // Collect text generated so far
@@ -133,7 +133,7 @@ export async function generateCompletion(
 
   if (response.stop_reason === "max_tokens") {
     console.warn(
-      `Response still truncated after ${MAX_CONTINUATIONS} continuation attempts. Returning partial result.`,
+      `Response still truncated after ${maxContinuations} continuation attempts. Returning partial result.`,
     );
   }
 
