@@ -8,6 +8,10 @@ import { GoogleGenerativeAI } from '@google/generative-ai';
 import { ParsedXliffData } from '../files/file-validation.service';
 import { AIProvidersService } from '../ai-providers/ai-providers.service';
 import { PromptsService } from '../prompts/prompts.service';
+import {
+  assembleFinalResults,
+  prefilterAndDedupeSegments,
+} from './segment-prefilter';
 
 export interface IndividualAIResult {
   result: 'YES' | 'NO' | 'SKIPPED';
@@ -234,65 +238,92 @@ export class AIService {
         `Processing ${xliffData.segments.length} segments with AI mode: ${mode}`,
       );
 
-      // Build tag parameters from project instructions and audience
-      const processedTagParams = this.buildTagParams(
-        projectInstructions,
-        audience,
-        tagParams,
-      );
-
-      // Build batched prompts for all segments
-      const { prompts, segmentBatches } = await this.buildBatchPrompts(
-        xliffData,
-        glossaryPairs,
-        project,
-        projectInstructions,
-        audience,
-        20, // maxSegmentsPerBatch - aggressively reduced to avoid token limit
-        processedTagParams,
-      );
-
+      // Auto-flag empty-target and source==target rows, and deduplicate
+      // identical (source,target) pairs, so the LLM is only billed for
+      // segments that actually need judgment.
+      const { prefilteredResults, uniqueForAI, duplicateOf } =
+        prefilterAndDedupeSegments(xliffData.segments);
+      const savedCalls = xliffData.segments.length - uniqueForAI.length;
       this.logger.log(
-        `Received ${prompts.length} prompts and ${segmentBatches.length} batches from buildBatchPrompts`,
+        `Prefilter: auto-flagged=${prefilteredResults.size}, duplicates=${duplicateOf.size}, sent to AI=${uniqueForAI.length} (saved ${savedCalls} segments)`,
       );
-      let segmentResults: SegmentAnalysisResult[];
 
-      if (mode === 'dual') {
-        // Process with both AI providers (dual mode)
-        segmentResults = await this.processDualAIBatched(
-          prompts,
-          segmentBatches,
-          progressCallback,
+      let aiResults: SegmentAnalysisResult[] = [];
+
+      if (uniqueForAI.length > 0) {
+        // Build tag parameters from project instructions and audience
+        const processedTagParams = this.buildTagParams(
+          projectInstructions,
+          audience,
+          tagParams,
         );
-      } else if (
-        mode === 'claude-sonnet' ||
-        mode === 'claude-sonnet-4.5' ||
-        mode === 'claude-haiku' ||
-        mode === 'claude'
-      ) {
-        // Process with Claude only (any Claude model)
-        segmentResults = await this.processSingleAIBatched(
-          prompts,
-          segmentBatches,
-          'claude',
-          progressCallback,
+
+        // Build batched prompts only for segments that actually need AI
+        const aiXliffData: ParsedXliffData = {
+          ...xliffData,
+          segments: uniqueForAI,
+        };
+        const { prompts, segmentBatches } = await this.buildBatchPrompts(
+          aiXliffData,
+          glossaryPairs,
+          project,
+          projectInstructions,
+          audience,
+          20, // maxSegmentsPerBatch - aggressively reduced to avoid token limit
+          processedTagParams,
         );
-      } else if (
-        mode === 'gemini-flash' ||
-        mode === 'gemini-3-flash-preview' ||
-        mode === 'gemini-lite' ||
-        mode === 'gemini'
-      ) {
-        // Process with Gemini only (any Gemini model)
-        segmentResults = await this.processSingleAIBatched(
-          prompts,
-          segmentBatches,
-          'gemini',
-          progressCallback,
+
+        this.logger.log(
+          `Received ${prompts.length} prompts and ${segmentBatches.length} batches from buildBatchPrompts`,
         );
-      } else {
-        throw new Error(`Unknown AI mode: ${mode}`);
+
+        if (mode === 'dual') {
+          aiResults = await this.processDualAIBatched(
+            prompts,
+            segmentBatches,
+            progressCallback,
+          );
+        } else if (
+          mode === 'claude-sonnet' ||
+          mode === 'claude-sonnet-4.5' ||
+          mode === 'claude-haiku' ||
+          mode === 'claude'
+        ) {
+          aiResults = await this.processSingleAIBatched(
+            prompts,
+            segmentBatches,
+            'claude',
+            progressCallback,
+          );
+        } else if (
+          mode === 'gemini-flash' ||
+          mode === 'gemini-3-flash-preview' ||
+          mode === 'gemini-lite' ||
+          mode === 'gemini'
+        ) {
+          aiResults = await this.processSingleAIBatched(
+            prompts,
+            segmentBatches,
+            'gemini',
+            progressCallback,
+          );
+        } else {
+          throw new Error(`Unknown AI mode: ${mode}`);
+        }
+      } else if (progressCallback) {
+        // No AI work needed — report completion immediately.
+        await progressCallback(100);
       }
+
+      const aiResultsByRepId = new Map<string, SegmentAnalysisResult>();
+      for (const r of aiResults) aiResultsByRepId.set(r.segmentId, r);
+
+      const segmentResults = assembleFinalResults(
+        xliffData.segments,
+        prefilteredResults,
+        aiResultsByRepId,
+        duplicateOf,
+      );
 
       // Calculate statistics
       const confirmedCount = segmentResults.filter(

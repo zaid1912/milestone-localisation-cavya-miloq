@@ -41,6 +41,10 @@ interface StyleGuideMultipleFilesRequest {
 export const maxDuration = 800;
 
 export async function POST(request: NextRequest) {
+  // Hoisted so the outer catch can clean up the placeholder row if the AI call throws.
+  let placeholderStyleGuideId: string | null = null;
+  let supabaseForCleanup: Awaited<ReturnType<typeof createClient>> | null = null;
+
   try {
     const MODEL = await getActiveModel();
     const body: StyleGuideMultipleFilesRequest = await request.json();
@@ -85,12 +89,39 @@ export async function POST(request: NextRequest) {
     // Check if this is a revision or initial creation
     const isRevision = Boolean(style_guide_id && revision_prompt);
     const supabase = await createClient();
+    supabaseForCleanup = supabase;
+    const adminClient = createAdminClient();
 
-    // STEP 1: DEDUCT CREDITS FIRST (for new style guide creation only)
+    // STEP 1: Pre-flight credit check and placeholder creation (no deduction yet)
     let styleGuideId = style_guide_id;
     let remainingCredits;
 
     if (!isRevision) {
+      // Pre-flight balance check before creating the placeholder row.
+      const { data: balanceRow, error: balanceError } = await adminClient
+        .from("user_meta")
+        .select("credits")
+        .eq("id", user_id)
+        .single();
+
+      if (balanceError || !balanceRow) {
+        console.error("Error verifying credits:", balanceError);
+        return NextResponse.json(
+          { error: "Failed to verify credits" },
+          { status: 500 },
+        );
+      }
+
+      if ((balanceRow.credits ?? 0) < 2) {
+        return NextResponse.json(
+          {
+            error:
+              "You don't have enough credits to generate a style guide. Please purchase more credits.",
+          },
+          { status: 400 },
+        );
+      }
+
       // Pick the primary file to represent the style guide
       const primaryFileName =
         Array.isArray(file_names) && file_names.length > 0
@@ -103,7 +134,7 @@ export async function POST(request: NextRequest) {
       const primaryFileUrl =
         file_urls && file_urls.length > 0 ? file_urls[0] : "";
 
-      // For new style guide creation, create a placeholder entry and deduct credits immediately
+      // For new style guide creation, create a placeholder entry; credits are deducted AFTER generation succeeds.
       const { data: placeholderData, error: placeholderError } = await supabase
         .from("style_guides")
         .insert([
@@ -141,50 +172,7 @@ export async function POST(request: NextRequest) {
       }
 
       styleGuideId = placeholderData.style_guide_id;
-
-      // Now deduct credits using RPC - THIS HAPPENS BEFORE ANY AI GENERATION
-      const adminClient = createAdminClient();
-      const { error: creditError } = await adminClient.rpc(
-        "deduct_credits_and_record_style_guide_usage",
-        {
-          p_user_id: user_id,
-          p_style_guide_id: styleGuideId,
-          p_credits_to_deduct: 2,
-        },
-      );
-
-      if (creditError) {
-        console.error("Credit deduction error:", creditError);
-        // Delete the placeholder style guide since credit deduction failed
-        await supabase
-          .from("style_guides")
-          .delete()
-          .eq("style_guide_id", styleGuideId);
-
-        if (creditError.message.includes("insufficient credits")) {
-          return NextResponse.json(
-            {
-              error:
-                "You don't have enough credits to generate a style guide. Please purchase more credits.",
-            },
-            { status: 400 },
-          );
-        }
-
-        return NextResponse.json(
-          { error: "Failed to process credits. Please try again later." },
-          { status: 500 },
-        );
-      }
-
-      // Get updated credit balance
-      const { data: userData } = await adminClient
-        .from("user_meta")
-        .select("credits")
-        .eq("id", user_id)
-        .single();
-
-      remainingCredits = userData?.credits;
+      placeholderStyleGuideId = styleGuideId;
     } else {
       // For revisions, check the revision count
       const { data: styleGuideData, error: styleGuideError } = await supabase
@@ -208,6 +196,34 @@ export async function POST(request: NextRequest) {
         );
       }
     }
+
+    const deductStyleGuideCredits = async (): Promise<{
+      error: string | null;
+      remainingCredits?: number;
+    }> => {
+      const { error: creditError } = await adminClient.rpc(
+        "deduct_credits_and_record_style_guide_usage",
+        {
+          p_user_id: user_id,
+          p_style_guide_id: styleGuideId,
+          p_credits_to_deduct: 2,
+        },
+      );
+      if (creditError) {
+        console.error("Post-generation credit deduction failed:", creditError);
+        return {
+          error: creditError.message.includes("insufficient credits")
+            ? "You don't have enough credits to generate a style guide. Please purchase more credits."
+            : "Generation completed but credit processing failed. Please contact support.",
+        };
+      }
+      const { data: userData } = await adminClient
+        .from("user_meta")
+        .select("credits")
+        .eq("id", user_id)
+        .single();
+      return { error: null, remainingCredits: userData?.credits };
+    };
 
     // STEP 2: Process multiple files separately (in parallel) when there are 2+ files.
     // This avoids combining all content into one massive prompt that hits token limits
@@ -233,6 +249,20 @@ export async function POST(request: NextRequest) {
         user_id,
         MODEL,
         supabase,
+        deductStyleGuideCredits,
+        onSaveSuccess: () => {
+          // Row now holds real content; don't clean it up on later failures.
+          placeholderStyleGuideId = null;
+        },
+        onSaveError: async () => {
+          if (placeholderStyleGuideId) {
+            await supabase
+              .from("style_guides")
+              .delete()
+              .eq("style_guide_id", placeholderStyleGuideId);
+            placeholderStyleGuideId = null;
+          }
+        },
       });
     }
 
@@ -529,11 +559,29 @@ export async function POST(request: NextRequest) {
 
       if (updateError) {
         console.error("Error updating style guide:", updateError);
+        if (placeholderStyleGuideId) {
+          await supabase
+            .from("style_guides")
+            .delete()
+            .eq("style_guide_id", placeholderStyleGuideId);
+          placeholderStyleGuideId = null;
+        }
         return NextResponse.json(
           { error: "Failed to save generated style guide" },
           { status: 500 },
         );
       }
+      // Row now holds real content; don't clean it up on later failures.
+      placeholderStyleGuideId = null;
+
+      const creditResult = await deductStyleGuideCredits();
+      if (creditResult.error) {
+        return NextResponse.json(
+          { error: creditResult.error },
+          { status: 500 },
+        );
+      }
+      remainingCredits = creditResult.remainingCredits;
 
       // Insert file entries for each file
       const fileEntries = [];
@@ -589,6 +637,18 @@ export async function POST(request: NextRequest) {
     }
   } catch (error) {
     console.error("Error:", error);
+    // Clean up orphan placeholder row when AI generation or save throws.
+    // Credits have NOT been deducted yet in this flow, so nothing to refund.
+    if (placeholderStyleGuideId && supabaseForCleanup) {
+      try {
+        await supabaseForCleanup
+          .from("style_guides")
+          .delete()
+          .eq("style_guide_id", placeholderStyleGuideId);
+      } catch (cleanupErr) {
+        console.error("Failed to clean up placeholder style guide:", cleanupErr);
+      }
+    }
     return NextResponse.json(
       {
         error:
@@ -624,6 +684,12 @@ async function processMultiplePDFsSeparately(params: {
   MODEL: any;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   supabase: any;
+  deductStyleGuideCredits: () => Promise<{
+    error: string | null;
+    remainingCredits?: number;
+  }>;
+  onSaveSuccess: () => void;
+  onSaveError: () => Promise<void>;
 }): Promise<NextResponse> {
   const {
     file_content,
@@ -641,6 +707,9 @@ async function processMultiplePDFsSeparately(params: {
     user_id,
     MODEL,
     supabase,
+    deductStyleGuideCredits,
+    onSaveSuccess,
+    onSaveError,
   } = params;
 
   console.log(
@@ -743,8 +812,18 @@ async function processMultiplePDFsSeparately(params: {
 
   if (updateError) {
     console.error("Error updating style guide:", updateError);
+    await onSaveError();
     return NextResponse.json(
       { error: "Failed to save generated style guide" },
+      { status: 500 },
+    );
+  }
+  onSaveSuccess();
+
+  const creditResult = await deductStyleGuideCredits();
+  if (creditResult.error) {
+    return NextResponse.json(
+      { error: creditResult.error },
       { status: 500 },
     );
   }
@@ -756,19 +835,11 @@ async function processMultiplePDFsSeparately(params: {
     .eq("style_guide_id", styleGuideId)
     .single();
 
-  // Get updated credit balance
-  const adminClient = createAdminClient();
-  const { data: userData } = await adminClient
-    .from("user_meta")
-    .select("credits")
-    .eq("id", user_id)
-    .single();
-
   return NextResponse.json({
     result: combinedStyleGuide,
     data: [finalData],
     revision_count: 0,
-    remainingCredits: userData?.credits,
+    remainingCredits: creditResult.remainingCredits,
     chunking: {
       totalFiles: file_content.length,
       processedSeparately: styleGuideResults.length,
