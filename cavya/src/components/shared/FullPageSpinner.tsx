@@ -38,7 +38,9 @@ const FullPageSpinner = ({
       <div className="flex flex-col items-center space-y-4 text-center max-w-md px-4">
         <Loader2 className="w-8 h-8 text-blue-600 animate-spin" />
         <p className="text-gray-700 text-md">
-          {isRevision ? message.replace(/Generating|Analyzing/, "Updating") : message}
+          {isRevision
+            ? message.replace(/Generating|Analyzing/, "Updating")
+            : message}
         </p>
         <div className="space-y-1">
           <p className="text-gray-600 whitespace-nowrap text-md">
@@ -48,11 +50,11 @@ const FullPageSpinner = ({
             <strong>Please keep this window open.</strong>
           </p>
         </div>
-        <div className="bg-amber-50 border border-amber-200 rounded-md p-3 text-left">
-          <p className="text-amber-900 font-semibold text-sm">
+        <div className="p-3 bg-coral/15 border border-coral rounded-md text-center">
+          <p className="text-navy text-sm font-semibold">
             Please don&apos;t refresh or close this tab.
           </p>
-          <p className="text-amber-800 text-sm mt-1">
+          <p className="text-navy/80 text-sm mt-1">
             {isRevision
               ? "If you leave now, the result may be lost."
               : "If you leave now, your credits will still be deducted and the result may be lost."}
