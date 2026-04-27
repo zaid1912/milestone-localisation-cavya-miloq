@@ -46,9 +46,6 @@ const FullPageSpinner = ({
           <p className="text-gray-600 whitespace-nowrap text-md">
             This can take a few minutes depending on the size of your document.
           </p>
-          <p className="text-gray-800 text-md font-medium">
-            <strong>Please keep this window open.</strong>
-          </p>
         </div>
         <div className="p-3 bg-coral/15 border border-coral rounded-md text-center">
           <p className="text-navy text-sm font-semibold">
