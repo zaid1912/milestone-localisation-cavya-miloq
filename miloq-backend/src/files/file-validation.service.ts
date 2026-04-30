@@ -653,6 +653,10 @@ export class FileValidationService {
    * Parses SDLXLIFF (SDL Trados) content
    * SDLXLIFF stores multiple segments within a single <trans-unit> using <mrk> markers
    * Segments are contained in <seg-source> and <seg> (or <target>) tags
+   *
+   * Targets may contain nested <mrk> elements for tracked changes
+   * (mtype="x-sdl-added" / "x-sdl-deleted"), so the segment marker must be
+   * matched with depth-aware scanning rather than a non-greedy regex
    */
   private parseSDLXLIFFContent(
     content: string,
@@ -661,32 +665,31 @@ export class FileValidationService {
   ): ParsedXliffData {
     const segments: XliffSegment[] = [];
 
-    // SDLXLIFF uses <mrk mtype="seg" mid="X"> to mark segments
-    // Pattern: <mrk mtype="seg" mid="segmentNumber">content</mrk>
-    const segmentMarkerRegex =
-      /<mrk\s+mtype=["']seg["']\s+mid=["'](\d+)["'][^>]*>([\s\S]*?)<\/mrk>/gi;
+    const segmentOpenRegex =
+      /<mrk\s+mtype=["']seg["']\s+mid=["'](\d+)["'][^>]*?>/gi;
 
-    let segmentMatch: RegExpExecArray | null;
+    let openMatch: RegExpExecArray | null;
     const segmentPairs = new Map<
       string,
       { source?: string; target?: string }
     >();
 
-    // Extract all marked segments
-    while ((segmentMatch = segmentMarkerRegex.exec(content)) !== null) {
-      const segmentId = segmentMatch[1];
-      const segmentContent = segmentMatch[2];
+    while ((openMatch = segmentOpenRegex.exec(content)) !== null) {
+      const segmentId = openMatch[1];
+      const contentStart = openMatch.index + openMatch[0].length;
+      const closeIdx = this.findMatchingMrkClose(content, contentStart);
+      if (closeIdx === -1) continue;
 
-      // Determine if this is inside <seg-source> or <seg> (target)
-      // SDLXLIFF uses <seg-source> for source content and <seg> for target content
-      // Check what comes before this match
-      const beforeMatch = content.substring(0, segmentMatch.index);
+      const segmentContent = content.substring(contentStart, closeIdx);
+
+      segmentOpenRegex.lastIndex = closeIdx + '</mrk>'.length;
+
+      // Determine if this is inside <seg-source> or <target>
+      const beforeMatch = content.substring(0, openMatch.index);
       const lastSegSourceTag = beforeMatch.lastIndexOf('<seg-source');
       const lastSegSourceCloseTag = beforeMatch.lastIndexOf('</seg-source>');
       const lastSegTag = beforeMatch.lastIndexOf('<seg ');
       const lastSegCloseTag = beforeMatch.lastIndexOf('</seg>');
-
-      // Also check for <target> tags as fallback
       const lastTargetTag = beforeMatch.lastIndexOf('<target');
       const lastTargetCloseTag = beforeMatch.lastIndexOf('</target>');
 
@@ -694,14 +697,15 @@ export class FileValidationService {
       const isInSeg =
         lastSegTag > lastSegCloseTag || lastTargetTag > lastTargetCloseTag;
 
-      // Get or create segment pair
       if (!segmentPairs.has(segmentId)) {
         segmentPairs.set(segmentId, {});
       }
       const pair = segmentPairs.get(segmentId)!;
 
-      // Clean the segment content
-      const cleanedText = this.cleanXMLText(segmentContent);
+      const resolved = isInSeg
+        ? this.applySdlTrackedChanges(segmentContent)
+        : segmentContent;
+      const cleanedText = this.cleanXMLText(resolved);
 
       if (isInSegSource) {
         pair.source = cleanedText;
@@ -740,6 +744,41 @@ export class FileValidationService {
       .replace(/&gt;/g, '>')
       .replace(/&quot;/g, '"')
       .replace(/&apos;/g, "'");
+  }
+
+  private findMatchingMrkClose(content: string, startIdx: number): number {
+    let depth = 1;
+    let i = startIdx;
+    const openRe = /<mrk\b[^>]*>/gi;
+    const close = '</mrk>';
+    while (i < content.length) {
+      openRe.lastIndex = i;
+      const nextOpen = openRe.exec(content);
+      const nextClose = content.indexOf(close, i);
+      if (nextClose === -1) return -1;
+      if (nextOpen && nextOpen.index < nextClose) {
+        // Self-closing <mrk .../> doesn't open a new scope
+        if (!nextOpen[0].endsWith('/>')) depth++;
+        i = nextOpen.index + nextOpen[0].length;
+      } else {
+        depth--;
+        if (depth === 0) return nextClose;
+        i = nextClose + close.length;
+      }
+    }
+    return -1;
+  }
+
+  private applySdlTrackedChanges(text: string): string {
+    return text
+      .replace(
+        /<mrk\b[^>]*\bmtype=["']x-sdl-deleted["'][^>]*>[\s\S]*?<\/mrk>/gi,
+        '',
+      )
+      .replace(
+        /<mrk\b[^>]*\bmtype=["']x-sdl-added["'][^>]*>([\s\S]*?)<\/mrk>/gi,
+        '$1',
+      );
   }
 
   /**
