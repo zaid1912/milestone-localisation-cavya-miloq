@@ -11,6 +11,7 @@ import { UploadFileDto, XLIFFUploadResponseDto } from './dto/upload-file.dto';
 import { FileType } from '@prisma/client';
 import { AIProvidersService } from '../ai-providers/ai-providers.service';
 import { AuthService } from '../auth/auth.service';
+import { toLanguageCode } from './language-codes';
 
 @Injectable()
 export class FilesService {
@@ -104,33 +105,24 @@ export class FilesService {
       sourceLanguage !== 'auto-detected' &&
       targetLanguage !== 'auto-detected'
     ) {
-      if (isCsvUpload) {
-        await this.prisma.project.update({
-          where: { id: uploadDto.projectId },
-          data: {
-            sourceLanguage,
-            targetLanguage,
-          },
-        });
-      } else {
-        const currentProjectName = project.title;
+      const currentProjectName = project.title;
 
-        // Pattern to match language codes: _xx_to_yy or _xx-XX_to_yy-YY
-        // This pattern matches all occurrences, not just the last one
-        const languagePattern =
-          /_[a-z]{2,3}(-[A-Z]{2})?_to_[a-z]{2,3}(-[A-Z]{2})?/gi;
+      const languagePattern = /_[\w ()-]+_to_[\w ()-]+$/i;
+      const baseProjectName = currentProjectName.replace(languagePattern, '');
+      const sourceSuffix = isCsvUpload
+        ? toLanguageCode(sourceLanguage)
+        : sourceLanguage;
+      const targetSuffix = isCsvUpload
+        ? toLanguageCode(targetLanguage)
+        : targetLanguage;
+      const newProjectName = `${baseProjectName}_${sourceSuffix}_to_${targetSuffix}`;
 
-        // Remove ALL existing language codes from the project name
-        const baseProjectName = currentProjectName.replace(languagePattern, '');
-
-        // Append the new language codes
-        const newProjectName = `${baseProjectName}_${sourceLanguage}_to_${targetLanguage}`;
-
-        await this.prisma.project.update({
-          where: { id: uploadDto.projectId },
-          data: { title: newProjectName },
-        });
-      }
+      await this.prisma.project.update({
+        where: { id: uploadDto.projectId },
+        data: isCsvUpload
+          ? { title: newProjectName, sourceLanguage, targetLanguage }
+          : { title: newProjectName },
+      });
     }
 
     // Validate Term List file content (only if provided)
@@ -288,15 +280,8 @@ export class FilesService {
     ) {
       const currentProjectName = project.title;
 
-      // Pattern to match language codes: _xx_to_yy or _xx-XX_to_yy-YY
-      // This pattern matches all occurrences, not just the last one
-      const languagePattern =
-        /_[a-z]{2,3}(-[A-Z]{2})?_to_[a-z]{2,3}(-[A-Z]{2})?/gi;
-
-      // Remove ALL existing language codes from the project name
+      const languagePattern = /_[\w ()-]+_to_[\w ()-]+$/i;
       const baseProjectName = currentProjectName.replace(languagePattern, '');
-
-      // Append the new language codes
       const newProjectName = `${baseProjectName}_${sourceLanguageFromXliff}_to_${targetLanguageFromXliff}`;
 
       // Update the project name in the database

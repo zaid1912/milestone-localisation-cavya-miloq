@@ -2179,7 +2179,7 @@ export default function ProjectDetail() {
               />
             </TabsContent>
             <TabsContent value="consolidated-report" className="py-4 sm:py-6">
-              <ConsolidatedReportTab projectId={id!} />
+              <ConsolidatedReportTab projectId={id!} projectName={project?.title} />
             </TabsContent>
 
             <TabsContent value="settings" className="mt-6">
