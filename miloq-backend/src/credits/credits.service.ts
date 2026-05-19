@@ -30,7 +30,7 @@ export class CreditsService {
    * Deduct credits from Cavya user account for Miloq analysis
    * @param userId - Supabase user ID (from Cavya)
    * @param miloqAnalysisId - QA Analysis ID from Miloq
-   * @param creditsToDeduct - Number of credits (default: 3)
+   * @param creditsToDeduct - Number of credits (default: 5)
    * @returns Remaining credits after deduction
    * @throws HttpException (402) if insufficient credits
    * @throws NotFoundException if user not found
@@ -38,7 +38,7 @@ export class CreditsService {
   async deductCreditsForAnalysis(
     userId: string,
     miloqAnalysisId: string,
-    creditsToDeduct: number = 3,
+    creditsToDeduct: number = 5,
   ): Promise<number> {
     if (!this.supabaseAdmin) {
       this.logger.warn('Credits service not configured - skipping credit deduction');
@@ -187,7 +187,7 @@ export class CreditsService {
   }> {
     this.logger.log(`Free analyses feature disabled - user ${userId} not eligible`);
 
-    // Free analyses feature is disabled - all users pay 3 credits per analysis
+    // Free analyses feature is disabled - all users pay 5 credits per analysis
     return {
       eligible: false,
       remaining: 0,
@@ -212,7 +212,7 @@ export class CreditsService {
    * @param userId - Supabase user ID
    * @returns Info about user's credits and free analyses
    *
-   * NOTE: Free analyses feature has been disabled. All users now pay 3 credits per analysis.
+   * NOTE: Free analyses feature has been disabled. All users now pay 5 credits per analysis.
    */
   async getUserFreeAnalysesInfo(userId: string): Promise<{
     remaining_free_analyses: number;

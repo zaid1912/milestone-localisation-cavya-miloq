@@ -1243,10 +1243,10 @@ export class QAAnalysisService {
       throw new NotFoundException('Project not found');
     }
 
-    // Check credits for Cavya users (3 credits per analysis)
+    // Check credits for Cavya users (5 credits per analysis)
     try {
       const balance = await this.creditsService.getUserCredits(userId);
-      if (balance < 3) {
+      if (balance < 5) {
         throw new HttpException(
           'Insufficient credits to run QA analysis. Please purchase more credits in Cavya.',
           HttpStatus.PAYMENT_REQUIRED,
@@ -1356,13 +1356,13 @@ export class QAAnalysisService {
         );
         console.log(`QA analysis completed successfully for job ${jobId}`);
 
-        // Deduct 3 credits from Cavya user account after successful analysis
+        // Deduct 5 credits from Cavya user account after successful analysis
         try {
           const analysisId = String((qaAnalysis as { id: string }).id);
           await this.creditsService.deductCreditsForAnalysis(
             userId,
             analysisId,
-            3,
+            5,
           );
           console.log(
             `Credits deducted successfully for user ${userId}, analysis ${analysisId}`,

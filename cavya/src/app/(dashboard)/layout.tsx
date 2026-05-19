@@ -281,7 +281,7 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
 
   // Main Cavya navigation items
   const navItems = [
-    { title: "CavyaQA", href: "/qa", icon: Languages, badge: "beta" },
+    { title: "CavyaQA", href: "/qa", icon: Languages },
     { title: "Style Guide Generator", href: "/style-guide", icon: FileText },
     { title: "Glossary Generator", href: "/glossary", icon: Book },
     { title: "Smart Document Analyser", href: "/analyser", icon: FileSearch },

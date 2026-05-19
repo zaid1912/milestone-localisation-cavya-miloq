@@ -275,7 +275,7 @@ export function StartQAAnalysisModal({
                   toast({
                     title: "Insufficient Credits",
                     description:
-                      "You don't have enough credits to run this analysis. 3 credits are required. Please purchase more credits in Cavya.",
+                      "You don't have enough credits to run this analysis. 5 credits are required. Please purchase more credits in Cavya.",
                     variant: "destructive",
                   });
                 } else {
@@ -301,7 +301,7 @@ export function StartQAAnalysisModal({
             toast({
               title: "Insufficient Credits",
               description:
-                "You don't have enough credits to run this analysis. 3 credits are required. Please purchase more credits in Cavya.",
+                "You don't have enough credits to run this analysis. 5 credits are required. Please purchase more credits in Cavya.",
               variant: "destructive",
             });
           } else if (
@@ -311,7 +311,7 @@ export function StartQAAnalysisModal({
             toast({
               title: "Insufficient Credits",
               description:
-                "You don't have enough credits. 3 credits are required. Please purchase more credits in Cavya.",
+                "You don't have enough credits. 5 credits are required. Please purchase more credits in Cavya.",
               variant: "destructive",
             });
           }
@@ -363,7 +363,7 @@ export function StartQAAnalysisModal({
   const termListFiles = files.filter((file) => file.type === "termList");
 
   // Calculate total required credits
-  const totalRequiredCredits = selectedSourceFileIds.length * 3;
+  const totalRequiredCredits = selectedSourceFileIds.length * 5;
 
   // Check if user has enough credits (only matters if no free analyses)
   const hasEnoughCredits =
@@ -463,7 +463,7 @@ export function StartQAAnalysisModal({
               {/* Cost info */}
               {!hasFreeAnalyses && selectedSourceFileIds.length === 0 && (
                 <div className="text-xs text-muted-foreground">
-                  Each file will cost 3 credits
+                  Each file will cost 5 credits
                 </div>
               )}
             </div>
