@@ -10,6 +10,11 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
 import { Prisma } from '@prisma/client';
+import { assertProjectOwnership } from '../common/access/project-access.util';
+import {
+  encryptSegment,
+  decryptSegment,
+} from '../common/crypto/crypto-records';
 import {
   UpdateSegmentConfirmationDto,
   UpdateSegmentTargetTextDto,
@@ -80,17 +85,7 @@ export class QAAnalysisService {
     userId: string,
     userRole: string,
   ) {
-    // Everyone can access all projects
-    const projectWhereClause = { id: projectId };
-
-    // First, verify the project exists
-    const project = await this.prisma.project.findFirst({
-      where: projectWhereClause,
-    });
-
-    if (!project) {
-      throw new NotFoundException('Project not found');
-    }
+    await assertProjectOwnership(this.prisma, projectId, userId);
 
     // Get all QA analyses for this project
     const qaAnalyses = await this.prisma.qAAnalysis.findMany({
@@ -133,17 +128,17 @@ export class QAAnalysisService {
     userId: string,
     userRole: string = 'user',
   ) {
-    // Everyone can access all QA analyses
-    const qaAnalysisWhereClause = { id: qaAnalysisId };
-
-    // First, verify the QA analysis exists
+    // Verify QA analysis exists and caller owns the parent project
     const qaAnalysis = await this.prisma.qAAnalysis.findFirst({
-      where: qaAnalysisWhereClause,
+      where: { id: qaAnalysisId },
+      select: { projectId: true },
     });
 
     if (!qaAnalysis) {
       throw new NotFoundException('QA analysis not found');
     }
+
+    await assertProjectOwnership(this.prisma, qaAnalysis.projectId, userId);
 
     // Get all segment results for this QA analysis
     const segments = await this.prisma.segmentResult.findMany({
@@ -151,7 +146,7 @@ export class QAAnalysisService {
       orderBy: { segmentOrder: 'asc' }, // Order by segment order from XLIFF file
     });
 
-    return segments;
+    return segments.map((s) => decryptSegment(s, userId));
   }
 
   async getSegmentsByProjectId(
@@ -184,15 +179,22 @@ export class QAAnalysisService {
     updateDto: UpdateSegmentConfirmationDto,
     userRole: string = 'user',
   ) {
-    // Everyone can access all segments
-    const segmentWhereClause = { id: segmentId };
+    // Verify segment exists and caller owns the parent project
+    const seg = await this.prisma.segmentResult.findFirst({
+      where: { id: segmentId },
+      select: { qaAnalysis: { select: { projectId: true } }, qaAnalysisId: true },
+    });
 
-    // First, verify the segment exists
+    if (!seg) {
+      throw new NotFoundException('Segment not found');
+    }
+
+    await assertProjectOwnership(this.prisma, seg.qaAnalysis.projectId, userId);
+
+    // Fetch full segment for downstream stats update
     const segment = await this.prisma.segmentResult.findFirst({
-      where: segmentWhereClause,
-      include: {
-        qaAnalysis: true,
-      },
+      where: { id: segmentId },
+      include: { qaAnalysis: true },
     });
 
     if (!segment) {
@@ -202,17 +204,20 @@ export class QAAnalysisService {
     // Update the segment confirmation
     const updatedSegment = await this.prisma.segmentResult.update({
       where: { id: segmentId },
-      data: {
-        isConfirmed: updateDto.isConfirmed,
-        reviewedBy: userId,
-        reviewedAt: new Date(),
-      },
+      data: encryptSegment(
+        {
+          isConfirmed: updateDto.isConfirmed,
+          reviewedBy: userId,
+          reviewedAt: new Date(),
+        },
+        userId,
+      ),
     });
 
     // Update the QA analysis confirmed segments count
     await this.updateQAAnalysisStats(segment.qaAnalysisId);
 
-    return updatedSegment;
+    return decryptSegment(updatedSegment, userId);
   }
 
   async updateSegmentTargetText(
@@ -220,30 +225,35 @@ export class QAAnalysisService {
     userId: string,
     updateDto: UpdateSegmentTargetTextDto,
   ) {
-    // Everyone can access all segments
-    const segment = await this.prisma.segmentResult.findFirst({
-      where: {
-        id: segmentId,
-      },
-      include: {
-        qaAnalysis: true,
-      },
+    // Verify segment exists and caller owns the parent project
+    const segCheck = await this.prisma.segmentResult.findFirst({
+      where: { id: segmentId },
+      select: { qaAnalysis: { select: { projectId: true } } },
     });
 
-    if (!segment) {
+    if (!segCheck) {
       throw new NotFoundException('Segment not found');
     }
+
+    await assertProjectOwnership(
+      this.prisma,
+      segCheck.qaAnalysis.projectId,
+      userId,
+    );
 
     // Update the segment target text
     const updatedSegment = await this.prisma.segmentResult.update({
       where: { id: segmentId },
-      data: {
-        targetText: updateDto.targetText,
-        updatedAt: new Date(),
-      },
+      data: encryptSegment(
+        {
+          targetText: updateDto.targetText,
+          updatedAt: new Date(),
+        },
+        userId,
+      ),
     });
 
-    return updatedSegment;
+    return decryptSegment(updatedSegment, userId);
   }
 
   private async updateQAAnalysisStats(qaAnalysisId: string) {
@@ -348,12 +358,11 @@ export class QAAnalysisService {
     userRole: string = 'user',
     filterType: string = 'issues_only',
   ): Promise<Buffer> {
-    // Everyone can access all projects
-    const projectWhereClause = { id: projectId };
+    await assertProjectOwnership(this.prisma, projectId, userId);
 
     // Get project details
     const project = await this.prisma.project.findFirst({
-      where: projectWhereClause,
+      where: { id: projectId },
     });
 
     if (!project) {
@@ -581,7 +590,22 @@ export class QAAnalysisService {
     userRole: string = 'user',
     filterType: string = 'issues_only',
   ): Promise<Buffer> {
-    // Everyone can access all QA analyses
+    // Verify QA analysis exists and caller owns the parent project
+    const qaAnalysisCheck = await this.prisma.qAAnalysis.findFirst({
+      where: { id: qaAnalysisId },
+      select: { projectId: true },
+    });
+
+    if (!qaAnalysisCheck) {
+      throw new NotFoundException('QA analysis not found');
+    }
+
+    await assertProjectOwnership(
+      this.prisma,
+      qaAnalysisCheck.projectId,
+      userId,
+    );
+
     // Get QA analysis with project and source file information
     const qaAnalysis = await this.prisma.qAAnalysis.findFirst({
       where: { id: qaAnalysisId },
@@ -804,24 +828,24 @@ export class QAAnalysisService {
     userId: string,
     userRole: string = 'user',
   ) {
-    // Everyone can access all segments
-    const segmentWhereClause = { id: segmentId };
-
-    // First, verify the segment exists
-    const segment = await this.prisma.segmentResult.findFirst({
-      where: segmentWhereClause,
-      select: {
-        id: true,
-        comments: true,
-      },
+    // Verify segment exists and caller owns the parent project
+    const segCheck = await this.prisma.segmentResult.findFirst({
+      where: { id: segmentId },
+      select: { id: true, comments: true, qaAnalysis: { select: { projectId: true } } },
     });
 
-    if (!segment) {
+    if (!segCheck) {
       throw new NotFoundException('Segment not found');
     }
 
+    await assertProjectOwnership(
+      this.prisma,
+      segCheck.qaAnalysis.projectId,
+      userId,
+    );
+
     // Return the comments array from the JSON field, or empty array if null
-    return (segment.comments as any[]) || [];
+    return (segCheck.comments as any[]) || [];
   }
 
   async addSegmentComment(
@@ -830,21 +854,21 @@ export class QAAnalysisService {
     createCommentDto: CreateSegmentCommentDto,
     userRole: string = 'user',
   ) {
-    // Everyone can access all segments
-    const segmentWhereClause = { id: segmentId };
-
-    // First, verify the segment exists
+    // Verify segment exists and caller owns the parent project
     const segment = await this.prisma.segmentResult.findFirst({
-      where: segmentWhereClause,
-      select: {
-        id: true,
-        comments: true,
-      },
+      where: { id: segmentId },
+      select: { id: true, comments: true, qaAnalysis: { select: { projectId: true } } },
     });
 
     if (!segment) {
       throw new NotFoundException('Segment not found');
     }
+
+    await assertProjectOwnership(
+      this.prisma,
+      segment.qaAnalysis.projectId,
+      userId,
+    );
 
     // Get user details for the comment
     const user = await this.prisma.user.findUnique({
@@ -898,27 +922,21 @@ export class QAAnalysisService {
     updateCommentDto: UpdateSegmentCommentDto,
     userRole: string = 'user',
   ) {
-    // Everyone can access all segments
-    const segmentWhereClause = {
-      comments: {
-        not: Prisma.JsonNull,
-      },
-    };
-
     // Find the segment that contains this comment
     // Since we can't easily query JSON arrays in Prisma, we'll get all segments
     // and filter in JavaScript (for now - consider indexing for performance later)
-    const segments = await this.prisma.segmentResult.findMany({
-      where: segmentWhereClause,
+    const allSegments = await this.prisma.segmentResult.findMany({
+      where: { comments: { not: Prisma.JsonNull } },
       select: {
         id: true,
         comments: true,
+        qaAnalysis: { select: { projectId: true } },
       },
     });
 
     // Filter segments that contain the comment ID
-    const segmentsWithComment = segments.filter((segment) => {
-      const comments = (segment.comments as any[]) || [];
+    const segmentsWithComment = allSegments.filter((seg) => {
+      const comments = (seg.comments as any[]) || [];
       return comments.some((c) => c.id === commentId);
     });
 
@@ -927,6 +945,14 @@ export class QAAnalysisService {
     }
 
     const segment = segmentsWithComment[0];
+
+    // Assert project ownership now that we know which project this segment belongs to
+    await assertProjectOwnership(
+      this.prisma,
+      segment.qaAnalysis.projectId,
+      userId,
+    );
+
     const comments = (segment.comments as any[]) || [];
 
     // Find the specific comment and verify ownership
@@ -964,27 +990,21 @@ export class QAAnalysisService {
     userId: string,
     userRole: string = 'user',
   ) {
-    // Everyone can access all segments
-    const segmentWhereClause = {
-      comments: {
-        not: Prisma.JsonNull,
-      },
-    };
-
     // Find the segment that contains this comment
     // Since we can't easily query JSON arrays in Prisma, we'll get all segments
     // and filter in JavaScript (for now - consider indexing for performance later)
-    const segments = await this.prisma.segmentResult.findMany({
-      where: segmentWhereClause,
+    const allDeleteSegs = await this.prisma.segmentResult.findMany({
+      where: { comments: { not: Prisma.JsonNull } },
       select: {
         id: true,
         comments: true,
+        qaAnalysis: { select: { projectId: true } },
       },
     });
 
     // Filter segments that contain the comment ID
-    const segmentsWithComment = segments.filter((segment) => {
-      const comments = (segment.comments as any[]) || [];
+    const segmentsWithComment = allDeleteSegs.filter((seg) => {
+      const comments = (seg.comments as any[]) || [];
       return comments.some((c) => c.id === commentId);
     });
 
@@ -993,6 +1013,14 @@ export class QAAnalysisService {
     }
 
     const segment = segmentsWithComment[0];
+
+    // Assert project ownership now that we know which project this segment belongs to
+    await assertProjectOwnership(
+      this.prisma,
+      segment.qaAnalysis.projectId,
+      userId,
+    );
+
     const comments = (segment.comments as any[]) || [];
 
     // Find the specific comment and verify ownership
@@ -1037,7 +1065,8 @@ export class QAAnalysisService {
     audience?: string,
     progressCallback?: (progress: number) => Promise<void>,
   ) {
-    // Everyone can access all projects
+    await assertProjectOwnership(this.prisma, projectId, userId);
+
     const project = await this.prisma.project.findFirst({
       where: { id: projectId },
     });
@@ -1211,7 +1240,7 @@ export class QAAnalysisService {
     );
 
     await this.prisma.segmentResult.createMany({
-      data: segmentResultsData,
+      data: segmentResultsData.map((s) => encryptSegment(s, userId)),
     });
 
     if (progressCallback) await progressCallback(95);
@@ -1234,7 +1263,8 @@ export class QAAnalysisService {
     },
     audience?: string,
   ): Promise<{ jobId: string }> {
-    // Everyone can access all projects
+    await assertProjectOwnership(this.prisma, projectId, userId);
+
     const project = await this.prisma.project.findFirst({
       where: { id: projectId },
     });
@@ -1414,6 +1444,7 @@ export class QAAnalysisService {
 
             await this.qaChecksService.runQAChecks(
               qaAnalysis.id,
+              userId,
               rulesProgressCallback,
             );
             console.log(`QA checks completed for analysis ${qaAnalysis.id}`);
@@ -1518,17 +1549,7 @@ export class QAAnalysisService {
     userId: string,
     userRole: string = 'user',
   ) {
-    // Everyone can access all projects
-    const projectWhereClause = { id: projectId };
-
-    // First, verify the project exists
-    const project = await this.prisma.project.findFirst({
-      where: projectWhereClause,
-    });
-
-    if (!project) {
-      throw new NotFoundException('Project not found');
-    }
+    await assertProjectOwnership(this.prisma, projectId, userId);
 
     // Get aggregated stats for all QA analyses in the project
     const aggregatedStats = await this.prisma.qAAnalysis.aggregate({
@@ -1576,8 +1597,26 @@ export class QAAnalysisService {
   }
 
   // Export consolidated report combining AI issues and QA checks
-  async exportConsolidatedReport(qaAnalysisId: string): Promise<Buffer> {
-    // Verify QA analysis exists
+  async exportConsolidatedReport(
+    qaAnalysisId: string,
+    userId: string,
+  ): Promise<Buffer> {
+    // Verify QA analysis exists and caller owns the parent project
+    const qaAnalysisCheck = await this.prisma.qAAnalysis.findFirst({
+      where: { id: qaAnalysisId },
+      select: { projectId: true },
+    });
+
+    if (!qaAnalysisCheck) {
+      throw new NotFoundException('QA analysis not found');
+    }
+
+    await assertProjectOwnership(
+      this.prisma,
+      qaAnalysisCheck.projectId,
+      userId,
+    );
+
     const qaAnalysis = await this.prisma.qAAnalysis.findFirst({
       where: { id: qaAnalysisId },
       include: {
@@ -1590,7 +1629,7 @@ export class QAAnalysisService {
     }
 
     // Get segments with issues (AI-generated) or manually unconfirmed
-    const segmentsWithComments = await this.prisma.segmentResult.findMany({
+    const rawSegmentsWithComments = await this.prisma.segmentResult.findMany({
       where: {
         qaAnalysisId,
         OR: [
@@ -1601,9 +1640,15 @@ export class QAAnalysisService {
       },
       orderBy: { segmentOrder: 'asc' },
     });
+    const segmentsWithComments = rawSegmentsWithComments.map((s) =>
+      decryptSegment(s, userId),
+    );
 
     // Get QA checks (unconfirmed issues)
-    const allQaChecks = await this.qaChecksService.getChecks(qaAnalysisId);
+    const allQaChecks = await this.qaChecksService.getChecks(
+      qaAnalysisId,
+      userId,
+    );
     const qaChecks = allQaChecks.filter((check) => !check.isConfirmed);
 
     // Create Excel workbook
@@ -1776,7 +1821,9 @@ export class QAAnalysisService {
     userId: string,
     userRole: string,
   ): Promise<Buffer> {
-    // Verify project exists and user has access
+    // Verify project exists and caller owns it
+    await assertProjectOwnership(this.prisma, projectId, userId);
+
     const project = await this.prisma.project.findFirst({
       where: { id: projectId },
     });
@@ -1832,7 +1879,7 @@ export class QAAnalysisService {
       }
 
       // Get unconfirmed AI QA issues or manually unconfirmed segments
-      const aiIssues = await this.prisma.segmentResult.findMany({
+      const rawAiIssues = await this.prisma.segmentResult.findMany({
         where: {
           qaAnalysisId: qaAnalysis.id,
           OR: [
@@ -1843,6 +1890,7 @@ export class QAAnalysisService {
         },
         orderBy: { segmentOrder: 'asc' },
       });
+      const aiIssues = rawAiIssues.map((s) => decryptSegment(s, userId));
 
       // Add AI issues to the list
       for (const issue of aiIssues) {
@@ -2209,7 +2257,9 @@ export class QAAnalysisService {
     fileBasedCheckRunIds: string[],
     consistencyAnalysisIds: string[],
   ): Promise<Buffer> {
-    // Verify project exists
+    // Verify project exists and caller owns it
+    await assertProjectOwnership(this.prisma, projectId, userId);
+
     const project = await this.prisma.project.findFirst({
       where: { id: projectId },
     });
@@ -2313,7 +2363,7 @@ export class QAAnalysisService {
         }
 
         // Get unconfirmed AI QA issues with comments or manually unconfirmed segments
-        const aiIssues = await this.prisma.segmentResult.findMany({
+        const rawSelectiveAiIssues = await this.prisma.segmentResult.findMany({
           where: {
             qaAnalysisId: qaAnalysis.id,
             OR: [
@@ -2324,6 +2374,9 @@ export class QAAnalysisService {
           },
           orderBy: { segmentOrder: 'asc' },
         });
+        const aiIssues = rawSelectiveAiIssues.map((s) =>
+          decryptSegment(s, userId),
+        );
 
         // Add AI issues to file entry
         for (const issue of aiIssues) {

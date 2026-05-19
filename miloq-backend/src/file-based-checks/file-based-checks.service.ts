@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  ForbiddenException,
+} from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
 import { SupabaseService } from '../supabase/supabase.service';
 import { FileValidationService } from '../files/file-validation.service';
@@ -21,6 +25,13 @@ import {
   FileBasedCheckStatsDto,
   PaginatedFileBasedChecksDto,
 } from './dto/file-based-check.dto';
+import { assertProjectOwnership } from '../common/access/project-access.util';
+import {
+  encryptFileBasedCheck,
+  decryptFileBasedCheck,
+  encryptComment,
+  decryptComment,
+} from '../common/crypto/crypto-records';
 
 @Injectable()
 export class FileBasedChecksService {
@@ -38,6 +49,8 @@ export class FileBasedChecksService {
     userId: string,
     dto: CreateFileBasedCheckRunDto,
   ) {
+    await assertProjectOwnership(this.prisma, projectId, userId);
+
     console.log(`[FileBasedChecks] Starting check run: ${dto.runName}`);
 
     const files = await this.prisma.file.findMany({
@@ -72,6 +85,7 @@ export class FileBasedChecksService {
     // Run checks asynchronously
     this.runChecksAsync(
       checkRun.id,
+      userId,
       files,
       dto.selectedCheckTypes,
       dto.termListFileId,
@@ -95,6 +109,7 @@ export class FileBasedChecksService {
    */
   private async runChecksAsync(
     checkRunId: string,
+    userId: string,
     files: any[],
     selectedCheckTypes: string[],
     termListFileId?: string,
@@ -261,25 +276,27 @@ export class FileBasedChecksService {
 
       // Save all checks to database
       if (allCheckResults.length > 0) {
+        const checksToInsert = allCheckResults.map((result) => ({
+          id: uuidv4(),
+          check_run_id: checkRunId,
+          file_id: result.fileId,
+          segment_id: result.segmentId,
+          segment_order: result.segmentOrder,
+          check_category: result.checkCategory,
+          check_type: result.checkType,
+          severity: result.severity,
+          description: result.description,
+          source_text: result.sourceText,
+          target_text: result.targetText,
+          expected_value: result.expectedValue,
+          actual_value: result.actualValue,
+          position: result.position,
+          context: result.context as any,
+          status: 'pending',
+        }));
+
         await this.prisma.file_based_qa_checks.createMany({
-          data: allCheckResults.map((result) => ({
-            id: uuidv4(),
-            check_run_id: checkRunId,
-            file_id: result.fileId,
-            segment_id: result.segmentId,
-            segment_order: result.segmentOrder,
-            check_category: result.checkCategory,
-            check_type: result.checkType,
-            severity: result.severity,
-            description: result.description,
-            source_text: result.sourceText,
-            target_text: result.targetText,
-            expected_value: result.expectedValue,
-            actual_value: result.actualValue,
-            position: result.position,
-            context: result.context as any,
-            status: 'pending',
-          })),
+          data: checksToInsert.map((c) => encryptFileBasedCheck(c, userId)),
         });
       }
 
@@ -407,7 +424,9 @@ export class FileBasedChecksService {
   /**
    * Get all check runs for a project
    */
-  async getCheckRunsByProject(projectId: string) {
+  async getCheckRunsByProject(projectId: string, userId: string) {
+    await assertProjectOwnership(this.prisma, projectId, userId);
+
     const runs = await this.prisma.file_based_check_runs.findMany({
       where: { project_id: projectId },
       orderBy: { created_at: 'desc' },
@@ -435,16 +454,22 @@ export class FileBasedChecksService {
   /**
    * Get a specific check run by ID
    */
-  async getCheckRunById(checkRunId: string) {
-    const checkRun = await this.prisma.file_based_check_runs.findUnique({
+  async getCheckRunById(checkRunId: string, userId: string) {
+    const checkRun = await this.prisma.file_based_check_runs.findFirst({
       where: { id: checkRunId },
+      select: { project_id: true },
     });
 
     if (!checkRun) {
       throw new NotFoundException('Check run not found');
     }
+    await assertProjectOwnership(this.prisma, checkRun.project_id, userId);
 
-    return this.transformCheckRun(checkRun);
+    const run = await this.prisma.file_based_check_runs.findUnique({
+      where: { id: checkRunId },
+    });
+
+    return this.transformCheckRun(run!);
   }
 
   /**
@@ -452,6 +477,7 @@ export class FileBasedChecksService {
    */
   async getChecksByRunId(
     checkRunId: string,
+    userId: string,
     filters?: {
       category?: string;
       checkType?: string;
@@ -464,6 +490,15 @@ export class FileBasedChecksService {
       limit?: number;
     },
   ): Promise<PaginatedFileBasedChecksDto> {
+    const run = await this.prisma.file_based_check_runs.findFirst({
+      where: { id: checkRunId },
+      select: { project_id: true, user_id: true },
+    });
+    if (!run) throw new NotFoundException('Check run not found');
+    await assertProjectOwnership(this.prisma, run.project_id, userId);
+
+    const ownerId = run.user_id;
+
     const page = filters?.page && filters.page > 0 ? filters.page : 1;
     const limit =
       filters?.limit && filters.limit > 0 ? Math.min(filters.limit, 500) : 100;
@@ -519,8 +554,18 @@ export class FileBasedChecksService {
       this.prisma.file_based_qa_checks.count({ where }),
     ]);
 
+    const decryptedChecks = checks.map((check) => {
+      const decrypted = decryptFileBasedCheck(check, ownerId);
+      if (decrypted.file_based_check_comments) {
+        decrypted.file_based_check_comments = decrypted.file_based_check_comments.map(
+          (c: any) => decryptComment(c, ownerId),
+        );
+      }
+      return this.transformCheck(decrypted);
+    });
+
     return {
-      data: checks.map((check) => this.transformCheck(check)),
+      data: decryptedChecks,
       total,
       page,
       limit,
@@ -531,7 +576,14 @@ export class FileBasedChecksService {
   /**
    * Get check statistics for a check run
    */
-  async getCheckStats(checkRunId: string): Promise<FileBasedCheckStatsDto> {
+  async getCheckStats(checkRunId: string, userId: string): Promise<FileBasedCheckStatsDto> {
+    const run = await this.prisma.file_based_check_runs.findFirst({
+      where: { id: checkRunId },
+      select: { project_id: true },
+    });
+    if (!run) throw new NotFoundException('Check run not found');
+    await assertProjectOwnership(this.prisma, run.project_id, userId);
+
     const checks = await this.prisma.file_based_qa_checks.findMany({
       where: { check_run_id: checkRunId },
       include: {
@@ -600,7 +652,19 @@ export class FileBasedChecksService {
   /**
    * Get a single check by ID
    */
-  async getCheckById(checkId: string) {
+  async getCheckById(checkId: string, userId: string) {
+    const checkMeta = await this.prisma.file_based_qa_checks.findFirst({
+      where: { id: checkId },
+      select: { file_based_check_runs: { select: { project_id: true, user_id: true } } },
+    });
+    if (!checkMeta) throw new NotFoundException('Check not found');
+    await assertProjectOwnership(
+      this.prisma,
+      checkMeta.file_based_check_runs.project_id,
+      userId,
+    );
+    const ownerId = checkMeta.file_based_check_runs.user_id;
+
     const check = await this.prisma.file_based_qa_checks.findUnique({
       where: { id: checkId },
       include: {
@@ -620,7 +684,14 @@ export class FileBasedChecksService {
       throw new NotFoundException('Check not found');
     }
 
-    return this.transformCheck(check);
+    const decrypted = decryptFileBasedCheck(check, ownerId);
+    if (decrypted.file_based_check_comments) {
+      decrypted.file_based_check_comments = decrypted.file_based_check_comments.map(
+        (c: any) => decryptComment(c, ownerId),
+      );
+    }
+
+    return this.transformCheck(decrypted);
   }
 
   /**
@@ -631,6 +702,17 @@ export class FileBasedChecksService {
     isConfirmed: boolean,
     userId: string,
   ) {
+    const checkMeta = await this.prisma.file_based_qa_checks.findFirst({
+      where: { id: checkId },
+      select: { file_based_check_runs: { select: { project_id: true } } },
+    });
+    if (!checkMeta) throw new NotFoundException('Check not found');
+    await assertProjectOwnership(
+      this.prisma,
+      checkMeta.file_based_check_runs.project_id,
+      userId,
+    );
+
     const check = await this.prisma.file_based_qa_checks.findUnique({
       where: { id: checkId },
     });
@@ -659,6 +741,20 @@ export class FileBasedChecksService {
     isConfirmed: boolean,
     userId: string,
   ) {
+    // Verify all checks belong to projects owned by the caller
+    for (const checkId of checkIds) {
+      const checkMeta = await this.prisma.file_based_qa_checks.findFirst({
+        where: { id: checkId },
+        select: { file_based_check_runs: { select: { project_id: true } } },
+      });
+      if (!checkMeta) throw new NotFoundException('Check not found');
+      await assertProjectOwnership(
+        this.prisma,
+        checkMeta.file_based_check_runs.project_id,
+        userId,
+      );
+    }
+
     return this.prisma.file_based_qa_checks.updateMany({
       where: {
         id: { in: checkIds },
@@ -675,7 +771,18 @@ export class FileBasedChecksService {
   /**
    * Update check status
    */
-  async updateCheckStatus(checkId: string, status: string) {
+  async updateCheckStatus(checkId: string, status: string, userId: string) {
+    const checkMeta = await this.prisma.file_based_qa_checks.findFirst({
+      where: { id: checkId },
+      select: { file_based_check_runs: { select: { project_id: true } } },
+    });
+    if (!checkMeta) throw new NotFoundException('Check not found');
+    await assertProjectOwnership(
+      this.prisma,
+      checkMeta.file_based_check_runs.project_id,
+      userId,
+    );
+
     const check = await this.prisma.file_based_qa_checks.findUnique({
       where: { id: checkId },
     });
@@ -695,57 +802,81 @@ export class FileBasedChecksService {
    * Add a comment to a check
    */
   async addCheckComment(checkId: string, userId: string, content: string) {
-    const check = await this.prisma.file_based_qa_checks.findUnique({
+    const checkMeta = await this.prisma.file_based_qa_checks.findFirst({
       where: { id: checkId },
+      select: { file_based_check_runs: { select: { project_id: true } } },
     });
-
-    if (!check) {
-      throw new NotFoundException('Check not found');
-    }
+    if (!checkMeta) throw new NotFoundException('Check not found');
+    await assertProjectOwnership(
+      this.prisma,
+      checkMeta.file_based_check_runs.project_id,
+      userId,
+    );
 
     return this.prisma.file_based_check_comments.create({
-      data: {
-        id: uuidv4(),
-        check_id: checkId,
-        user_id: userId,
-        content,
-      },
+      data: encryptComment(
+        {
+          id: uuidv4(),
+          check_id: checkId,
+          user_id: userId,
+          content,
+        },
+        userId,
+      ),
     });
   }
 
   /**
    * Get comments for a check
    */
-  async getCheckComments(checkId: string) {
-    const check = await this.prisma.file_based_qa_checks.findUnique({
+  async getCheckComments(checkId: string, userId: string) {
+    const checkMeta = await this.prisma.file_based_qa_checks.findFirst({
       where: { id: checkId },
+      select: { file_based_check_runs: { select: { project_id: true, user_id: true } } },
     });
+    if (!checkMeta) throw new NotFoundException('Check not found');
+    await assertProjectOwnership(
+      this.prisma,
+      checkMeta.file_based_check_runs.project_id,
+      userId,
+    );
+    const ownerId = checkMeta.file_based_check_runs.user_id;
 
-    if (!check) {
-      throw new NotFoundException('Check not found');
-    }
-
-    return this.prisma.file_based_check_comments.findMany({
+    const comments = await this.prisma.file_based_check_comments.findMany({
       where: { check_id: checkId },
       orderBy: { created_at: 'desc' },
     });
+
+    return comments.map((c) => decryptComment(c, ownerId));
   }
 
   /**
    * Delete a check comment
    */
   async deleteCheckComment(commentId: string, userId: string) {
-    const comment = await this.prisma.file_based_check_comments.findUnique({
+    const comment = await this.prisma.file_based_check_comments.findFirst({
       where: { id: commentId },
+      select: {
+        user_id: true,
+        file_based_qa_checks: {
+          select: { file_based_check_runs: { select: { project_id: true } } },
+        },
+      },
     });
 
     if (!comment) {
       throw new NotFoundException('Comment not found');
     }
 
+    await assertProjectOwnership(
+      this.prisma,
+      comment.file_based_qa_checks.file_based_check_runs.project_id,
+      userId,
+    );
+
     // Only the comment author can delete their comment
     if (comment.user_id !== userId) {
-      throw new Error('Unauthorized: You can only delete your own comments');
+      throw new ForbiddenException('You can only delete your own comments');
     }
 
     return this.prisma.file_based_check_comments.delete({
@@ -757,17 +888,20 @@ export class FileBasedChecksService {
    * Delete a check run and all its checks
    */
   async deleteCheckRun(checkRunId: string, userId: string) {
-    const checkRun = await this.prisma.file_based_check_runs.findUnique({
+    const run = await this.prisma.file_based_check_runs.findFirst({
       where: { id: checkRunId },
+      select: { project_id: true, user_id: true },
     });
 
-    if (!checkRun) {
+    if (!run) {
       throw new NotFoundException('Check run not found');
     }
 
+    await assertProjectOwnership(this.prisma, run.project_id, userId);
+
     // Only the creator can delete the check run
-    if (checkRun.user_id !== userId) {
-      throw new Error('Unauthorized: You can only delete your own check runs');
+    if (run.user_id !== userId) {
+      throw new ForbiddenException('You can only delete your own check runs');
     }
 
     return this.prisma.file_based_check_runs.delete({

@@ -1,4 +1,11 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { assertProjectOwnership } from '../common/access/project-access.util';
+import {
+  encryptQACheck,
+  decryptQACheck,
+  encryptComment,
+  decryptComment,
+} from '../common/crypto/crypto-records';
 import { PrismaService } from '../database/prisma.service';
 import { CheckCategory, Severity, QACheckStatus } from '@prisma/client';
 import {
@@ -51,6 +58,7 @@ export class QAChecksService {
    */
   async runQAChecks(
     qaAnalysisId: string,
+    userId: string,
     progressCallback?: (progress: number) => Promise<void>,
     selectedCategories?: CheckCategory[],
     selectedCheckTypes?: string[],
@@ -302,22 +310,27 @@ export class QAChecksService {
     // Save all checks to database
     if (results.length > 0) {
       await this.prisma.qACheck.createMany({
-        data: results.map((result) => ({
-          qaAnalysisId,
-          segmentId: result.segmentId,
-          segmentOrder: result.segmentOrder,
-          checkCategory: result.checkCategory,
-          checkType: result.checkType,
-          severity: result.severity,
-          description: result.description,
-          sourceText: result.sourceText,
-          targetText: result.targetText,
-          expectedValue: result.expectedValue,
-          actualValue: result.actualValue,
-          position: result.position,
-          context: result.context as any,
-          status: 'pending',
-        })),
+        data: results.map((result) =>
+          encryptQACheck(
+            {
+              qaAnalysisId,
+              segmentId: result.segmentId,
+              segmentOrder: result.segmentOrder,
+              checkCategory: result.checkCategory,
+              checkType: result.checkType,
+              severity: result.severity,
+              description: result.description,
+              sourceText: result.sourceText,
+              targetText: result.targetText,
+              expectedValue: result.expectedValue,
+              actualValue: result.actualValue,
+              position: result.position,
+              context: result.context as any,
+              status: 'pending',
+            },
+            userId,
+          ),
+        ),
       });
 
       console.log(`Saved ${results.length} QA checks to database`);
@@ -337,12 +350,20 @@ export class QAChecksService {
    */
   async getChecks(
     qaAnalysisId: string,
+    userId: string,
     filters?: {
       category?: CheckCategory;
       severity?: Severity;
       status?: QACheckStatus;
     },
   ) {
+    const qa = await this.prisma.qAAnalysis.findFirst({
+      where: { id: qaAnalysisId },
+      select: { projectId: true },
+    });
+    if (!qa) throw new NotFoundException('QA analysis not found');
+    await assertProjectOwnership(this.prisma, qa.projectId, userId);
+
     const where: any = { qaAnalysisId };
 
     if (filters?.category) {
@@ -355,7 +376,7 @@ export class QAChecksService {
       where.status = filters.status;
     }
 
-    return this.prisma.qACheck.findMany({
+    const checks = await this.prisma.qACheck.findMany({
       where,
       include: {
         comments: {
@@ -367,22 +388,51 @@ export class QAChecksService {
         { segmentOrder: 'asc' },
       ],
     });
+
+    return checks.map((check) => ({
+      ...decryptQACheck(check, userId),
+      comments: check.comments.map((c) => decryptComment(c, userId)),
+    }));
   }
 
   /**
    * Get checks for a specific segment
    */
-  async getChecksBySegmentId(segmentId: string) {
-    return this.prisma.qACheck.findMany({
+  async getChecksBySegmentId(segmentId: string, userId: string) {
+    const sampleCheck = await this.prisma.qACheck.findFirst({
+      where: { segmentId },
+      select: { qaAnalysis: { select: { projectId: true } } },
+    });
+    if (sampleCheck) {
+      await assertProjectOwnership(
+        this.prisma,
+        sampleCheck.qaAnalysis.projectId,
+        userId,
+      );
+    }
+
+    const checks = await this.prisma.qACheck.findMany({
       where: { segmentId },
       orderBy: { severity: 'desc' },
     });
+    return checks.map((c) => decryptQACheck(c, userId));
   }
 
   /**
    * Get statistics for checks
    */
-  async getCheckStats(qaAnalysisId: string): Promise<CheckStats> {
+  async getCheckStats(
+    qaAnalysisId: string,
+    userId: string,
+  ): Promise<CheckStats> {
+    // Assert ownership first
+    const qaOwnership = await this.prisma.qAAnalysis.findFirst({
+      where: { id: qaAnalysisId },
+      select: { projectId: true },
+    });
+    if (!qaOwnership) throw new NotFoundException('QA analysis not found');
+    await assertProjectOwnership(this.prisma, qaOwnership.projectId, userId);
+
     // Get checksPerformed flag from QAAnalysis
     const qaAnalysis = await this.prisma.qAAnalysis.findUnique({
       where: { id: qaAnalysisId },
@@ -441,14 +491,24 @@ export class QAChecksService {
   /**
    * Update check status
    */
-  async updateCheckStatus(checkId: string, status: QACheckStatus) {
-    const check = await this.prisma.qACheck.findUnique({
+  async updateCheckStatus(
+    checkId: string,
+    status: QACheckStatus,
+    userId: string,
+  ) {
+    const check = await this.prisma.qACheck.findFirst({
       where: { id: checkId },
+      select: { qaAnalysis: { select: { projectId: true } } },
     });
 
     if (!check) {
       throw new NotFoundException('Check not found');
     }
+    await assertProjectOwnership(
+      this.prisma,
+      check.qaAnalysis.projectId,
+      userId,
+    );
 
     return this.prisma.qACheck.update({
       where: { id: checkId },
@@ -470,24 +530,33 @@ export class QAChecksService {
    */
   async rerunChecks(
     qaAnalysisId: string,
+    userId: string,
     categories?: CheckCategory[],
     checkTypes?: string[],
   ): Promise<void> {
-    // Verify QA analysis exists
+    // Verify QA analysis exists and caller owns the parent project
     const qaAnalysis = await this.prisma.qAAnalysis.findUnique({
       where: { id: qaAnalysisId },
+      select: { checksPerformed: true, projectId: true },
     });
 
     if (!qaAnalysis) {
       throw new NotFoundException('QA Analysis not found');
     }
+    await assertProjectOwnership(this.prisma, qaAnalysis.projectId, userId);
 
     // Check if checks have already been performed for this analysis
     if (qaAnalysis.checksPerformed) {
       throw new Error('Checks already performed for this analysis');
     }
 
-    await this.runQAChecks(qaAnalysisId, undefined, categories, checkTypes);
+    await this.runQAChecks(
+      qaAnalysisId,
+      userId,
+      undefined,
+      categories,
+      checkTypes,
+    );
   }
 
   /**
@@ -498,13 +567,19 @@ export class QAChecksService {
     isConfirmed: boolean,
     userId: string,
   ) {
-    const check = await this.prisma.qACheck.findUnique({
+    const check = await this.prisma.qACheck.findFirst({
       where: { id: checkId },
+      select: { status: true, qaAnalysis: { select: { projectId: true } } },
     });
 
     if (!check) {
       throw new NotFoundException('Check not found');
     }
+    await assertProjectOwnership(
+      this.prisma,
+      check.qaAnalysis.projectId,
+      userId,
+    );
 
     return this.prisma.qACheck.update({
       where: { id: checkId },
@@ -525,6 +600,15 @@ export class QAChecksService {
     isConfirmed: boolean,
     userId: string,
   ) {
+    const checks = await this.prisma.qACheck.findMany({
+      where: { id: { in: checkIds } },
+      select: { qaAnalysis: { select: { projectId: true } } },
+    });
+    const projectIds = [...new Set(checks.map((c) => c.qaAnalysis.projectId))];
+    for (const projectId of projectIds) {
+      await assertProjectOwnership(this.prisma, projectId, userId);
+    }
+
     return this.prisma.qACheck.updateMany({
       where: {
         id: { in: checkIds },
@@ -541,53 +625,72 @@ export class QAChecksService {
   /**
    * Get comments for a check
    */
-  async getCheckComments(checkId: string) {
-    const check = await this.prisma.qACheck.findUnique({
+  async getCheckComments(checkId: string, userId: string) {
+    const check = await this.prisma.qACheck.findFirst({
       where: { id: checkId },
+      select: { qaAnalysis: { select: { projectId: true } } },
     });
 
     if (!check) {
       throw new NotFoundException('Check not found');
     }
+    await assertProjectOwnership(
+      this.prisma,
+      check.qaAnalysis.projectId,
+      userId,
+    );
 
-    return this.prisma.checkComment.findMany({
+    const comments = await this.prisma.checkComment.findMany({
       where: { checkId },
       orderBy: { createdAt: 'desc' },
     });
+    return comments.map((c) => decryptComment(c, userId));
   }
 
   /**
    * Add a comment to a check
    */
   async addCheckComment(checkId: string, userId: string, content: string) {
-    const check = await this.prisma.qACheck.findUnique({
+    const check = await this.prisma.qACheck.findFirst({
       where: { id: checkId },
+      select: { qaAnalysis: { select: { projectId: true } } },
     });
 
     if (!check) {
       throw new NotFoundException('Check not found');
     }
+    await assertProjectOwnership(
+      this.prisma,
+      check.qaAnalysis.projectId,
+      userId,
+    );
 
-    return this.prisma.checkComment.create({
-      data: {
-        checkId,
-        userId,
-        content,
-      },
+    const created = await this.prisma.checkComment.create({
+      data: encryptComment({ checkId, userId, content }, userId),
     });
+    return decryptComment(created, userId);
   }
 
   /**
    * Delete a check comment
    */
   async deleteCheckComment(commentId: string, userId: string) {
-    const comment = await this.prisma.checkComment.findUnique({
+    const comment = await this.prisma.checkComment.findFirst({
       where: { id: commentId },
+      select: {
+        userId: true,
+        check: { select: { qaAnalysis: { select: { projectId: true } } } },
+      },
     });
 
     if (!comment) {
       throw new NotFoundException('Comment not found');
     }
+    await assertProjectOwnership(
+      this.prisma,
+      comment.check.qaAnalysis.projectId,
+      userId,
+    );
 
     // Only the comment author can delete their comment
     if (comment.userId !== userId) {
@@ -602,20 +705,29 @@ export class QAChecksService {
   /**
    * Get a single check by ID with comments
    */
-  async getCheckById(checkId: string) {
-    const check = await this.prisma.qACheck.findUnique({
+  async getCheckById(checkId: string, userId: string) {
+    const check = await this.prisma.qACheck.findFirst({
       where: { id: checkId },
       include: {
         comments: {
           orderBy: { createdAt: 'desc' },
         },
+        qaAnalysis: { select: { projectId: true } },
       },
     });
 
     if (!check) {
       throw new NotFoundException('Check not found');
     }
+    await assertProjectOwnership(
+      this.prisma,
+      check.qaAnalysis.projectId,
+      userId,
+    );
 
-    return check;
+    return {
+      ...decryptQACheck(check, userId),
+      comments: check.comments.map((c) => decryptComment(c, userId)),
+    };
   }
 }

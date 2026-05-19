@@ -164,7 +164,7 @@ export default function ProjectsList() {
         project.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
         project.id.toLowerCase().includes(searchTerm.toLowerCase()) ||
         project.description?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        project.clientName.toLowerCase().includes(searchTerm.toLowerCase());
+        (project.clientName ?? "").toLowerCase().includes(searchTerm.toLowerCase());
       const matchesStatus =
         statusFilter === "all" || project.status === statusFilter;
       const matchesCreator =
@@ -183,8 +183,8 @@ export default function ProjectsList() {
           bValue = b.id.toLowerCase();
           break;
         case "client":
-          aValue = a.clientName.toLowerCase();
-          bValue = b.clientName.toLowerCase();
+          aValue = (a.clientName ?? "").toLowerCase();
+          bValue = (b.clientName ?? "").toLowerCase();
           break;
         case "progress":
           aValue = a.progress;
@@ -582,7 +582,7 @@ export default function ProjectsList() {
                         {/* Show client, status and creator on mobile */}
                         <div className="flex flex-col gap-1 mt-1 sm:hidden">
                           <span className="text-xs text-muted-foreground">
-                            Client: {project.clientName}
+                            Client: {project.clientName ?? "—"}
                           </span>
                           <div className="flex items-center gap-2">
                             {getStatusBadge(project.status)}
@@ -594,7 +594,7 @@ export default function ProjectsList() {
                       </div>
                     </TableCell>
                     <TableCell className="hidden sm:table-cell">
-                      {project.clientName}
+                      {project.clientName ?? "—"}
                     </TableCell>
                     <TableCell className="hidden sm:table-cell">
                       {getStatusBadge(project.status)}

@@ -147,7 +147,7 @@ export default function Usage() {
       filtered = filtered.filter(
         (project) =>
           project.title.toLowerCase().includes(lowerSearch) ||
-          project.clientName.toLowerCase().includes(lowerSearch) ||
+          (project.clientName ?? "").toLowerCase().includes(lowerSearch) ||
           project.creator.toLowerCase().includes(lowerSearch),
       );
     }
@@ -167,8 +167,8 @@ export default function Usage() {
           bValue = b.creator;
           break;
         case "client":
-          aValue = a.clientName;
-          bValue = b.clientName;
+          aValue = a.clientName ?? "";
+          bValue = b.clientName ?? "";
           break;
         case "cost":
           aValue = a.metrics.totalCostUSD;
@@ -445,7 +445,7 @@ export default function Usage() {
       `"${p.title.replace(/"/g, '""')}"`,
       `"${p.creator.replace(/"/g, '""')}"`,
       `"${p.user?.email || ""}"`,
-      `"${p.clientName.replace(/"/g, '""')}"`,
+      `"${(p.clientName ?? "").replace(/"/g, '""')}"`,
       p.metrics.totalCostUSD.toFixed(6),
       p.metrics.totalTokens,
       p.metrics.files.total,
@@ -699,7 +699,7 @@ export default function Usage() {
                                 </Link>
                                 <div className="flex flex-col gap-1 mt-1 sm:hidden">
                                   <span className="text-xs text-muted-foreground">
-                                    Client: {project.clientName}
+                                    Client: {project.clientName ?? "—"}
                                   </span>
                                   <div className="flex items-center gap-2">
                                     <Badge
@@ -735,9 +735,9 @@ export default function Usage() {
                             <TableCell className="px-4 hidden sm:table-cell">
                               <span
                                 className="truncate block"
-                                title={project.clientName}
+                                title={project.clientName ?? "—"}
                               >
-                                {project.clientName}
+                                {project.clientName ?? "—"}
                               </span>
                             </TableCell>
                             <TableCell className="px-4 text-right font-mono text-sm hidden sm:table-cell">

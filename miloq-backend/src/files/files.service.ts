@@ -2,6 +2,7 @@ import {
   Injectable,
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
@@ -13,6 +14,7 @@ import { FileType } from '@prisma/client';
 import { AIProvidersService } from '../ai-providers/ai-providers.service';
 import { AuthService } from '../auth/auth.service';
 import { toLanguageCode } from './language-codes';
+import { assertProjectOwnership } from '../common/access/project-access.util';
 
 @Injectable()
 export class FilesService {
@@ -44,14 +46,11 @@ export class FilesService {
     // Phase 1: File validation and upload (0-100%)
     await progressCallback(5);
 
-    // Validate project exists (everyone can upload to any project)
-    const project = await this.prisma.project.findFirst({
+    await assertProjectOwnership(this.prisma, uploadDto.projectId, userId);
+
+    const project = await this.prisma.project.findFirstOrThrow({
       where: { id: uploadDto.projectId },
     });
-
-    if (!project) {
-      throw new NotFoundException('Project not found');
-    }
 
     await progressCallback(20);
 
@@ -241,14 +240,11 @@ export class FilesService {
     // Phase 1: File validation and upload (0-20%)
     await progressCallback(5);
 
-    // Validate project exists (everyone can upload to any project)
-    const project = await this.prisma.project.findFirst({
+    await assertProjectOwnership(this.prisma, uploadDto.projectId, userId);
+
+    const project = await this.prisma.project.findFirstOrThrow({
       where: { id: uploadDto.projectId },
     });
-
-    if (!project) {
-      throw new NotFoundException('Project not found');
-    }
 
     await progressCallback(10);
 
@@ -611,14 +607,7 @@ export class FilesService {
     uploadDto: UploadFileDto,
     userId: string,
   ): Promise<XLIFFUploadResponseDto> {
-    // Validate project exists
-    const project = await this.prisma.project.findFirst({
-      where: { id: uploadDto.projectId },
-    });
-
-    if (!project) {
-      throw new NotFoundException('Project not found');
-    }
+    await assertProjectOwnership(this.prisma, uploadDto.projectId, userId);
 
     // Check if project already has a term list file
     const existingTermList = await this.prisma.file.findFirst({
@@ -704,14 +693,12 @@ export class FilesService {
     uploadDto: UploadFileDto,
     userId: string,
   ): Promise<XLIFFUploadResponseDto> {
-    // Validate project exists (everyone can upload to any project)
-    const project = await this.prisma.project.findFirst({
+    // Assert caller owns the project before uploading
+    await assertProjectOwnership(this.prisma, uploadDto.projectId, userId);
+
+    const project = await this.prisma.project.findFirstOrThrow({
       where: { id: uploadDto.projectId },
     });
-
-    if (!project) {
-      throw new NotFoundException('Project not found');
-    }
 
     // Check if project already has uploaded files (prevent duplicate uploads)
     const existingFiles = await this.prisma.file.findFirst({
@@ -1007,15 +994,7 @@ export class FilesService {
   }
 
   async getFilesByProject(projectId: string, userId: string, userRole: string) {
-    // Everyone can access files from any project
-    const project = await this.prisma.project.findFirst({
-      where: { id: projectId },
-    });
-
-    if (!project) {
-      throw new NotFoundException('Project not found');
-    }
-
+    await assertProjectOwnership(this.prisma, projectId, userId);
     return this.prisma.file.findMany({
       where: { projectId, deletedAt: null },
       orderBy: { createdAt: 'desc' },
@@ -1030,7 +1009,6 @@ export class FilesService {
   }
 
   async getFileById(id: string, userId: string) {
-    // Everyone can access any file
     const file = await this.prisma.file.findFirst({
       where: { id },
     });
@@ -1039,6 +1017,7 @@ export class FilesService {
       throw new NotFoundException('File not found');
     }
 
+    await assertProjectOwnership(this.prisma, file.projectId, userId);
     return file;
   }
 
@@ -1079,14 +1058,7 @@ export class FilesService {
   }
 
   async deleteAllProjectFiles(projectId: string, userId: string) {
-    // Validate project exists (everyone can delete files from any project)
-    const project = await this.prisma.project.findFirst({
-      where: { id: projectId },
-    });
-
-    if (!project) {
-      throw new NotFoundException('Project not found');
-    }
+    await assertProjectOwnership(this.prisma, projectId, userId);
 
     // Get all files for the project
     const files = await this.prisma.file.findMany({
@@ -1129,14 +1101,7 @@ export class FilesService {
     userId: string,
     userRole: string,
   ) {
-    // Everyone can check upload status for any project
-    const project = await this.prisma.project.findFirst({
-      where: { id: projectId },
-    });
-
-    if (!project) {
-      throw new NotFoundException('Project not found');
-    }
+    await assertProjectOwnership(this.prisma, projectId, userId);
 
     // Check if project has uploaded files
     const files = await this.prisma.file.findMany({

@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useEffect, useState, useCallback } from "react";
-import { useParams, Link } from "react-router-dom";
+import { useParams, Link, useNavigate } from "react-router-dom";
 import { useProjectStore } from "@/store/useProjectStore";
 import { useRunStore } from "@/store/useRunStore";
 import { useAuthStore } from "@/store/useAuthStore";
@@ -39,6 +39,7 @@ import {
   GitCompare,
   Loader2,
   ClipboardList,
+  Lock,
 } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
 import { ProjectAssetsTab } from "@/components/ProjectAssetsTab";
@@ -72,6 +73,7 @@ export default function ProjectDetail() {
   const { id } = useParams<{ id: string }>();
   const [activeTab, setActiveTab] = useState("assets");
   const { user } = useAuthStore();
+  const navigate = useNavigate();
 
   const [selectedXliffFile, setSelectedXliffFile] = useState<
     File | File[] | null
@@ -101,6 +103,7 @@ export default function ProjectDetail() {
   const [resultContent, setResultContent] = useState<string>("");
   const [isLoadingStatus, setIsLoadingStatus] = useState(false);
   const [isLoadingProject, setIsLoadingProject] = useState(false);
+  const [isPrivate, setIsPrivate] = useState(false);
   const [isPollingForResults, setIsPollingForResults] = useState(false);
   const [pollingTimeoutId, setPollingTimeoutId] =
     useState<NodeJS.Timeout | null>(null);
@@ -268,6 +271,11 @@ export default function ProjectDetail() {
         }
       } catch (error) {
         console.error("Failed to load project:", error);
+        if ((error as any)?.response?.status === 403) {
+          setIsPrivate(true);
+          setIsLoadingProject(false);
+          return;
+        }
         // If loading fails, try to find in existing projects
         const existingProject =
           projects.find((p) => p.id === id) || currentProject;
@@ -1238,6 +1246,31 @@ export default function ProjectDetail() {
     return (
       <div className="flex items-center justify-center min-h-[400px]">
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      </div>
+    );
+  }
+
+  if (isPrivate) {
+    return (
+      <div className="container mx-auto p-6">
+        <Card className="mx-auto mt-8 max-w-xl">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Lock className="h-5 w-5 text-muted-foreground" />
+              Project is private
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <p className="text-sm text-muted-foreground">
+              This project's content is private to its creator. Even admins
+              cannot view files, analyses, or reports inside a project they
+              did not create.
+            </p>
+            <Button variant="outline" onClick={() => navigate("/projects")}>
+              Back to Projects
+            </Button>
+          </CardContent>
+        </Card>
       </div>
     );
   }
