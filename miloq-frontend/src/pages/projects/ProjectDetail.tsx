@@ -64,7 +64,9 @@ import {
   projectsApi,
   userPreferenceApi,
   UserAIPreference,
+  styleGuideApi,
 } from "@/lib/api";
+import { extractErrorMessage } from "@/utils/errorUtils";
 
 export default function ProjectDetail() {
   const { id } = useParams<{ id: string }>();
@@ -84,6 +86,7 @@ export default function ProjectDetail() {
     styleGuideHighlights: "",
   });
   const [audience, setAudience] = useState("");
+  const [isAnalyzingStyleGuide, setIsAnalyzingStyleGuide] = useState(false);
   const [uploadedFiles, setUploadedFiles] = useState<FileUploadResponse[]>([]);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
@@ -1076,6 +1079,37 @@ export default function ProjectDetail() {
     }
   };
 
+  const handleStyleGuideSelect = async (fileOrFiles: File | File[]) => {
+    const file = Array.isArray(fileOrFiles) ? fileOrFiles[0] : fileOrFiles;
+    if (!file) return;
+    setIsAnalyzingStyleGuide(true);
+    try {
+      const data = await styleGuideApi.analyze(file);
+      setProjectInstructions((prev) => ({
+        ...prev,
+        tone: data.tone,
+        genderHandling: data.genderHandling,
+        styleGuideHighlights: data.styleGuideHighlights,
+      }));
+      setAudience(data.audience);
+      toast({
+        title: "Instructions filled",
+        description: "Review the values below and save when ready.",
+      });
+    } catch (err: any) {
+      toast({
+        title: "Style guide analysis failed",
+        description: extractErrorMessage(
+          err,
+          "Please try again or fill the fields manually.",
+        ),
+        variant: "destructive",
+      });
+    } finally {
+      setIsAnalyzingStyleGuide(false);
+    }
+  };
+
   const handleCsvFileSelect = (file: File) => {
     setSelectedCsvFile(file);
   };
@@ -1584,6 +1618,8 @@ export default function ProjectDetail() {
                 onDeleteFile={handleDeleteFileClick}
                 onProjectInstructionsChange={setProjectInstructions}
                 onAudienceChange={setAudience}
+                onStyleGuideSelect={handleStyleGuideSelect}
+                isAnalyzingStyleGuide={isAnalyzingStyleGuide}
                 onSaveInstructions={handleSaveInstructions}
                 onAIModelChange={handleAIModelChange}
               />

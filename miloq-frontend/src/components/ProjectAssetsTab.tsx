@@ -100,6 +100,8 @@ interface ProjectAssetsTabProps {
   onDeleteFile: (file: ProjectFile) => void;
   onProjectInstructionsChange: (instructions: ProjectInstructions) => void;
   onAudienceChange: (audience: string) => void;
+  onStyleGuideSelect: (file: File | File[]) => void;
+  isAnalyzingStyleGuide: boolean;
   onSaveInstructions: () => void;
   onAIModelChange: (aiMode: string | null) => void;
 }
@@ -220,6 +222,8 @@ export const ProjectAssetsTab: React.FC<ProjectAssetsTabProps> = ({
   onDeleteFile,
   onProjectInstructionsChange,
   onAudienceChange,
+  onStyleGuideSelect,
+  isAnalyzingStyleGuide,
   onSaveInstructions,
   onAIModelChange,
 }) => {
@@ -300,111 +304,6 @@ export const ProjectAssetsTab: React.FC<ProjectAssetsTabProps> = ({
             </CardHeader>
             <CardContent className="p-4 sm:p-6">
               <div className="space-y-4 sm:space-y-6">
-                {/* AI Model Selector - Only visible to admins */}
-                {/* {isAdmin && (
-                  <div className="space-y-2">
-                    <Label
-                      htmlFor="ai-model"
-                      className="text-sm font-medium flex items-center gap-2"
-                    >
-                      <Sparkles className="h-4 w-4" />
-                      AI Model for Analysis
-                    </Label>
-                    {isLoadingAIPreference ? (
-                      <div className="flex items-center gap-2 p-3 border rounded-md">
-                        <Loader2 className="h-4 w-4 animate-spin text-primary" />
-                        <span className="text-sm text-muted-foreground">
-                          Loading preference...
-                        </span>
-                      </div>
-                    ) : (
-                      <>
-                        <div className="relative">
-                          <Select
-                            value={
-                              userAIPreference?.preferredAiMode || "default"
-                            }
-                            onValueChange={(value) =>
-                              onAIModelChange(
-                                value === "default" ? null : value
-                              )
-                            }
-                            disabled={isUpdatingAIPreference}
-                          >
-                            <SelectTrigger className="w-full">
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="default">
-                                <div className="flex flex-col items-start">
-                                  <span>Use Admin Default</span>
-                                  <span className="text-xs text-muted-foreground">
-                                    {userAIPreference
-                                      ? getAIModelLabel(
-                                          userAIPreference.globalAiMode
-                                        )
-                                      : "Loading..."}
-                                  </span>
-                                </div>
-                              </SelectItem>
-                              <SelectItem value="dual">
-                                Dual AI Mode (Claude + Gemini)
-                              </SelectItem>
-                              <SelectItem value="claude-sonnet">
-                                Claude Sonnet 4
-                              </SelectItem>
-                              <SelectItem value="claude-haiku">
-                                Claude Haiku 4.5
-                              </SelectItem>
-                              <SelectItem value="gemini-flash">
-                                Gemini 2.5 Flash
-                              </SelectItem>
-                              <SelectItem value="gemini-lite">
-                                Gemini 2.5 Flash Lite
-                              </SelectItem>
-                            </SelectContent>
-                          </Select>
-                          {isUpdatingAIPreference && (
-                            <div className="absolute inset-0 bg-background/50 flex items-center justify-center rounded-md">
-                              <div className="flex items-center gap-2 bg-background px-3 py-1.5 rounded-md border shadow-sm">
-                                <Loader2 className="h-4 w-4 animate-spin text-primary" />
-                                <span className="text-sm text-muted-foreground">
-                                  Updating...
-                                </span>
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                        {!isUpdatingAIPreference && (
-                          <p className="text-xs text-muted-foreground">
-                            {userAIPreference?.isUsingGlobal ? (
-                              <span>
-                                Using admin default:{" "}
-                                <strong>
-                                  {getAIModelLabel(
-                                    userAIPreference.effectiveAiMode
-                                  )}
-                                </strong>
-                              </span>
-                            ) : (
-                              <span>
-                                Your preference:{" "}
-                                <strong>
-                                  {userAIPreference
-                                    ? getAIModelLabel(
-                                        userAIPreference.effectiveAiMode
-                                      )
-                                    : ""}
-                                </strong>
-                              </span>
-                            )}
-                          </p>
-                        )}
-                      </>
-                    )}
-                  </div>
-                )} */}
-
                 <div className="space-y-2">
                   <Label htmlFor="xliff-file" className="text-sm font-medium">
                     Source File(s){" "}
@@ -690,6 +589,31 @@ export const ProjectAssetsTab: React.FC<ProjectAssetsTabProps> = ({
             </CardHeader>
             {projectStatus?.canUpload || projectStatus?.hasFiles ? (
               <CardContent className="space-y-4">
+                <div className="mb-4 rounded-md border bg-muted/30 p-3">
+                  <FileUpload
+                    onFileSelect={onStyleGuideSelect}
+                    onFileRemove={() => {}}
+                    selectedFile={null}
+                    isUploading={isAnalyzingStyleGuide}
+                    uploadProgress={0}
+                    accept=".pdf,.docx"
+                    maxSize={10}
+                    title="Auto-fill from style guide"
+                    description="Drop a PDF or DOCX style guide here, or click to browse. The AI will fill the fields below."
+                    fileType="any"
+                    infoText="Optional — your style guide is analyzed in memory and not stored."
+                  />
+                </div>
+                {isAnalyzingStyleGuide && (
+                  <div className="mb-4 flex items-center gap-2 rounded-md border border-accent/30 bg-accent/10 p-3 text-sm text-accent">
+                    <Loader2 className="h-4 w-4 animate-spin shrink-0" />
+                    <span>
+                      Analyzing style guide… this usually takes 10–30 seconds.
+                      The fields below will fill automatically when ready, and
+                      Save Instructions will re-enable.
+                    </span>
+                  </div>
+                )}
                 {/* Project Context */}
                 {/* <div className="space-y-2">
                   <Label
@@ -753,7 +677,9 @@ export const ProjectAssetsTab: React.FC<ProjectAssetsTabProps> = ({
                         tone: e.target.value,
                       })
                     }
-                    disabled={isRunningQA || isUploading}
+                    disabled={
+                      isRunningQA || isUploading || isAnalyzingStyleGuide
+                    }
                     className="min-h-[80px]"
                   />
                 </div>
@@ -800,7 +726,9 @@ export const ProjectAssetsTab: React.FC<ProjectAssetsTabProps> = ({
                         genderHandling: e.target.value,
                       })
                     }
-                    disabled={isRunningQA || isUploading}
+                    disabled={
+                      isRunningQA || isUploading || isAnalyzingStyleGuide
+                    }
                     className="min-h-[80px]"
                   />
                 </div>
@@ -851,7 +779,9 @@ export const ProjectAssetsTab: React.FC<ProjectAssetsTabProps> = ({
                         styleGuideHighlights: e.target.value,
                       })
                     }
-                    disabled={isRunningQA || isUploading}
+                    disabled={
+                      isRunningQA || isUploading || isAnalyzingStyleGuide
+                    }
                     className="min-h-[120px]"
                   />
                 </div>
@@ -891,7 +821,9 @@ export const ProjectAssetsTab: React.FC<ProjectAssetsTabProps> = ({
                     value={audience}
                     maxLength={350}
                     onChange={(e) => onAudienceChange(e.target.value)}
-                    disabled={isRunningQA || isUploading}
+                    disabled={
+                      isRunningQA || isUploading || isAnalyzingStyleGuide
+                    }
                   />
                 </div>
 
@@ -899,7 +831,9 @@ export const ProjectAssetsTab: React.FC<ProjectAssetsTabProps> = ({
                 <div className="pt-4 border-t">
                   <Button
                     onClick={onSaveInstructions}
-                    disabled={isRunningQA || isUploading}
+                    disabled={
+                      isRunningQA || isUploading || isAnalyzingStyleGuide
+                    }
                     className="w-full save-instructions-btn"
                     size="lg"
                   >
