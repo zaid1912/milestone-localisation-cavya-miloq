@@ -1,6 +1,7 @@
 import {
   Injectable,
   BadRequestException,
+  ConflictException,
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
@@ -1016,7 +1017,7 @@ export class FilesService {
     }
 
     return this.prisma.file.findMany({
-      where: { projectId },
+      where: { projectId, deletedAt: null },
       orderBy: { createdAt: 'desc' },
     });
   }
@@ -1043,18 +1044,36 @@ export class FilesService {
 
   async deleteFile(id: string, userId: string) {
     const file = await this.prisma.file.findFirst({
-      where: { id, userId },
+      where: { id, userId, deletedAt: null },
     });
-
     if (!file) {
-      throw new NotFoundException('File not found or access denied');
+      throw new NotFoundException('File not found or already removed');
     }
 
-    // Delete from Supabase storage
-    await this.supabaseService.deleteFile(file.fileUrl);
+    const activeAnalysis = await this.prisma.qAAnalysis.findFirst({
+      where: {
+        status: { in: ['pending', 'processing'] },
+        OR: [{ sourceFileId: id }, { termListFileId: id }],
+      },
+    });
+    if (activeAnalysis) {
+      throw new ConflictException(
+        'Cannot remove this file while an analysis using it is running. Wait for it to finish first.',
+      );
+    }
 
-    // Delete from database
-    await this.prisma.file.delete({ where: { id } });
+    await this.prisma.file.update({
+      where: { id },
+      data: { deletedAt: new Date() },
+    });
+
+    try {
+      await this.supabaseService.deleteFile(file.fileUrl);
+    } catch (e) {
+      console.warn(
+        `[deleteFile] storage delete failed for ${file.fileUrl}: ${(e as Error).message}`,
+      );
+    }
 
     return { message: 'File deleted successfully' };
   }

@@ -33,6 +33,7 @@ import {
   Sparkles,
   Loader2,
   HelpCircle,
+  Trash2,
 } from "lucide-react";
 import { UserAIPreference } from "@/lib/api";
 import { languageOptions } from "@/constants/languageOptions";
@@ -96,6 +97,7 @@ interface ProjectAssetsTabProps {
   onCsvFileRemove: () => void;
   onUploadFiles: () => void;
   onDownloadFile: (file: ProjectFile) => void;
+  onDeleteFile: (file: ProjectFile) => void;
   onProjectInstructionsChange: (instructions: ProjectInstructions) => void;
   onAudienceChange: (audience: string) => void;
   onSaveInstructions: () => void;
@@ -215,6 +217,7 @@ export const ProjectAssetsTab: React.FC<ProjectAssetsTabProps> = ({
   onCsvFileRemove,
   onUploadFiles,
   onDownloadFile,
+  onDeleteFile,
   onProjectInstructionsChange,
   onAudienceChange,
   onSaveInstructions,
@@ -645,6 +648,14 @@ export const ProjectAssetsTab: React.FC<ProjectAssetsTabProps> = ({
                           onClick={() => onDownloadFile(file)}
                         >
                           <Download className="h-4 w-4" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => onDeleteFile(file)}
+                          className="text-destructive hover:text-destructive hover:bg-destructive/10"
+                        >
+                          <Trash2 className="h-4 w-4" />
                         </Button>
                       </div>
                     </div>

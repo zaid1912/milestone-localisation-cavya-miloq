@@ -38,6 +38,7 @@ import {
   X,
 } from "lucide-react";
 import { Project } from "@/lib/types";
+import { projectsApi, ArchivedProject } from "@/lib/api";
 import { DeleteConfirmationDialog } from "@/components/ui/DeleteConfirmationDialog";
 import { toast } from "@/hooks/use-toast";
 import { extractErrorMessage } from "@/utils/errorUtils";
@@ -64,6 +65,11 @@ export default function ProjectsList() {
   const [sortDirection, setSortDirection] = useState<SortDirection>("desc");
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize] = useState(15);
+
+  const [showDeleted, setShowDeleted] = useState(false);
+  const [archivedProjects, setArchivedProjects] = useState<ArchivedProject[]>(
+    [],
+  );
 
   // Delete functionality state
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
@@ -98,7 +104,7 @@ export default function ProjectsList() {
     } catch (error: any) {
       const errorMessage = extractErrorMessage(
         error,
-        "Failed to delete project"
+        "Failed to delete project",
       );
       toast({
         title: "Failed to delete project",
@@ -242,6 +248,17 @@ export default function ProjectsList() {
     setCurrentPage(1);
   }, [searchTerm, statusFilter, creatorFilter]);
 
+  useEffect(() => {
+    if (showDeleted && user?.role === "admin") {
+      projectsApi
+        .getArchived()
+        .then(setArchivedProjects)
+        .catch(() => setArchivedProjects([]));
+    } else if (!showDeleted) {
+      setArchivedProjects([]);
+    }
+  }, [showDeleted, user?.role]);
+
   const formatDate = (date: Date) => {
     return new Date(date).toLocaleDateString("en-US", {
       year: "numeric",
@@ -374,7 +391,10 @@ export default function ProjectsList() {
   return (
     <>
       {/* Header */}
-      <div id="tour-projects-header" className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div
+        id="tour-projects-header"
+        className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
+      >
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold">Projects</h1>
           <p className="text-muted-foreground text-sm sm:text-base">
@@ -466,8 +486,23 @@ export default function ProjectsList() {
         </div>
       </div>
 
+      {user?.role === "admin" && (
+        <label className="mb-2 flex items-center gap-2 text-sm cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={showDeleted}
+            onChange={(e) => setShowDeleted(e.target.checked)}
+            className="h-4 w-4"
+          />
+          Show deleted projects (appear at the bottom of this page)
+        </label>
+      )}
+
       {/* Projects Table Container with Fixed Height and Scrolling */}
-      <div id="tour-projects-table" className="flex flex-col h-[calc(100vh-240px)] rounded-md border overflow-hidden">
+      <div
+        id="tour-projects-table"
+        className="flex flex-col h-[calc(100vh-240px)] rounded-md border overflow-hidden"
+      >
         <div className="flex-1 overflow-auto">
           <Table>
             <TableHeader className="sticky top-0 bg-background z-10">
@@ -574,16 +609,14 @@ export default function ProjectsList() {
                       {formatDate(project.updatedAt)}
                     </TableCell>
                     <TableCell className="text-right">
-                      {user?.role === "admin" && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => handleDeleteClick(project)}
-                          className="h-8 w-8 p-0 text-destructive hover:text-destructive hover:bg-destructive/10"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      )}
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => handleDeleteClick(project)}
+                        className="h-8 w-8 p-0 text-destructive hover:text-destructive hover:bg-destructive/10"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
                     </TableCell>
                   </TableRow>
                 );
@@ -615,13 +648,64 @@ export default function ProjectsList() {
         )}
       </div>
 
+      {showDeleted && user?.role === "admin" && archivedProjects.length > 0 && (
+        <div className="mt-6 rounded-md border">
+          <div className="px-4 py-3 bg-muted/40 border-b">
+            <h3 className="text-sm font-medium">Deleted projects</h3>
+            <p className="text-xs text-muted-foreground">
+              Content has been permanently removed. The records below are
+              retained for billing.
+            </p>
+          </div>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="min-w-[200px]">Project</TableHead>
+                <TableHead className="hidden sm:table-cell">Client</TableHead>
+                <TableHead className="hidden md:table-cell">Creator</TableHead>
+                <TableHead className="hidden lg:table-cell">Created</TableHead>
+                <TableHead className="hidden lg:table-cell">Deleted</TableHead>
+                <TableHead className="text-right w-[80px]" />
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {archivedProjects.map((a) => (
+                <TableRow key={`archive-${a.id}`} className="opacity-60">
+                  <TableCell>
+                    <div className="flex items-center gap-2">
+                      <span className="font-medium text-muted-foreground">
+                        {a.title}
+                      </span>
+                      <Badge variant="secondary">Deleted</Badge>
+                    </div>
+                  </TableCell>
+                  <TableCell className="hidden sm:table-cell">
+                    {a.clientName ?? "—"}
+                  </TableCell>
+                  <TableCell className="hidden md:table-cell">
+                    {a.userName}
+                  </TableCell>
+                  <TableCell className="hidden lg:table-cell">
+                    {formatDate(new Date(a.createdAt))}
+                  </TableCell>
+                  <TableCell className="hidden lg:table-cell">
+                    {formatDate(new Date(a.deletedAt))}
+                  </TableCell>
+                  <TableCell className="text-right" />
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+
       {/* Delete Confirmation Dialog */}
       <DeleteConfirmationDialog
         isOpen={deleteDialogOpen}
         onClose={handleDeleteCancel}
         onConfirm={handleDeleteConfirm}
-        title="Delete Project"
-        description="Are you sure you want to delete this project? This action cannot be undone."
+        title="Delete project?"
+        description="This will permanently delete all files, QA analyses, segments, and reports for this project. This cannot be undone."
         itemName={projectToDelete?.name}
         isLoading={isDeleting}
       />

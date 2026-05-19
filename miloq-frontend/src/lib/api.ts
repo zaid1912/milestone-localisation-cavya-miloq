@@ -161,6 +161,23 @@ export interface ProjectResponse {
   projectInstructions?: string;
 }
 
+export interface ArchivedProject {
+  id: string;
+  title: string;
+  sourceLanguage: string | null;
+  targetLanguage: string | null;
+  clientName: string | null;
+  userId: string;
+  userName: string;
+  userEmail: string;
+  createdAt: string;
+  deletedAt: string;
+  deletedBy: string;
+  totalCostUSD: number;
+  qaAnalysisCount: number;
+  fileCount: number;
+}
+
 export const projectsApi = {
   create: async (data: CreateProjectRequest): Promise<ProjectResponse> => {
     const response = await api.post<ProjectResponse>("/projects", data);
@@ -207,6 +224,11 @@ export const projectsApi = {
 
   delete: async (id: string): Promise<{ message: string }> => {
     const response = await api.delete<{ message: string }>(`/projects/${id}`);
+    return response.data;
+  },
+
+  getArchived: async (): Promise<ArchivedProject[]> => {
+    const response = await api.get<ArchivedProject[]>("/projects/archived");
     return response.data;
   },
 };

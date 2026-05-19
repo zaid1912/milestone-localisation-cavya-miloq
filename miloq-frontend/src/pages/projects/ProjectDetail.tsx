@@ -42,6 +42,7 @@ import {
 } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
 import { ProjectAssetsTab } from "@/components/ProjectAssetsTab";
+import { DeleteConfirmationDialog } from "@/components/ui/DeleteConfirmationDialog";
 import { ProjectQAAnalysesTab } from "@/components/ProjectQAAnalysesTab";
 // import { QAChecksTab } from "@/components/QAChecksTab";
 import { UnifiedChecksTab } from "@/components/unifiedChecksTab";
@@ -91,6 +92,9 @@ export default function ProjectDetail() {
     null,
   );
   const [projectFiles, setProjectFiles] = useState<ProjectFile[]>([]);
+  const [fileDeleteDialogOpen, setFileDeleteDialogOpen] = useState(false);
+  const [fileToDelete, setFileToDelete] = useState<ProjectFile | null>(null);
+  const [isDeletingFile, setIsDeletingFile] = useState(false);
   const [resultContent, setResultContent] = useState<string>("");
   const [isLoadingStatus, setIsLoadingStatus] = useState(false);
   const [isLoadingProject, setIsLoadingProject] = useState(false);
@@ -1134,21 +1138,39 @@ export default function ProjectDetail() {
     }
   };
 
-  const handleDeleteFile = async (fileId: string) => {
+  const handleDeleteFileClick = (file: ProjectFile) => {
+    setFileToDelete(file);
+    setFileDeleteDialogOpen(true);
+  };
+
+  const handleDeleteFileConfirm = async () => {
+    if (!fileToDelete) return;
+    setIsDeletingFile(true);
     try {
-      await filesApi.deleteFile(fileId);
-      setUploadedFiles((prev) => prev.filter((file) => file.id !== fileId));
+      await filesApi.deleteFile(fileToDelete.id);
+      setUploadedFiles((prev) =>
+        prev.filter((file) => file.id !== fileToDelete.id),
+      );
+      setProjectFiles((prev) =>
+        prev.filter((file) => file.id !== fileToDelete.id),
+      );
       toast({
-        title: "File deleted",
-        description: "The file has been removed from the project.",
+        title: "File removed",
+        description: "The file has been removed from this project.",
       });
     } catch (error: any) {
       console.error("Delete failed:", error);
       toast({
-        title: "Delete failed",
-        description: "Failed to delete file. Please try again.",
+        title: "Failed to remove file",
+        description:
+          error?.response?.data?.message ||
+          "Failed to remove file. Please try again.",
         variant: "destructive",
       });
+    } finally {
+      setIsDeletingFile(false);
+      setFileDeleteDialogOpen(false);
+      setFileToDelete(null);
     }
   };
 
@@ -1559,6 +1581,7 @@ export default function ProjectDetail() {
                 onCsvFileRemove={handleCsvFileRemove}
                 onUploadFiles={handleUploadFiles}
                 onDownloadFile={handleDownloadFile}
+                onDeleteFile={handleDeleteFileClick}
                 onProjectInstructionsChange={setProjectInstructions}
                 onAudienceChange={setAudience}
                 onSaveInstructions={handleSaveInstructions}
@@ -2222,6 +2245,19 @@ export default function ProjectDetail() {
         onSegmentConfirmation={handleSegmentConfirmation}
         setNewComment={setNewComment}
         setSelectedSegment={setSelectedSegment}
+      />
+      <DeleteConfirmationDialog
+        isOpen={fileDeleteDialogOpen}
+        onClose={() => {
+          setFileDeleteDialogOpen(false);
+          setFileToDelete(null);
+        }}
+        onConfirm={handleDeleteFileConfirm}
+        title="Remove file?"
+        description="Remove this file from the project. QA analyses already run on it will stay visible in your history. This cannot be undone."
+        itemName={fileToDelete?.fileName}
+        confirmText="Remove"
+        isLoading={isDeletingFile}
       />
     </>
   );

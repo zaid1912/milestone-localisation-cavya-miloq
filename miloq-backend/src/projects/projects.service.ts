@@ -357,9 +357,41 @@ export class ProjectsService {
           qaAnalysesCount: project._count.qaAnalyses,
           files: filesByType,
         },
+        deleted: false,
       };
     });
 
-    return projectsWithMetrics;
+    const archived = await this.prisma.projectArchive.findMany({
+      orderBy: { deletedAt: 'desc' },
+    });
+
+    const archivedItems = archived.map((a) => ({
+      id: a.id,
+      title: a.title,
+      clientName: a.clientName,
+      status: 'deleted',
+      creator: a.userName,
+      user: { id: a.userId, name: a.userName, email: a.userEmail },
+      createdAt: a.createdAt,
+      updatedAt: a.deletedAt,
+      deletedAt: a.deletedAt,
+      metrics: {
+        totalCostUSD: Number(a.totalCostUSD) || 0,
+        totalTokens: 0,
+        claudeTokens: 0,
+        geminiTokens: 0,
+        qaAnalysesCount: a.qaAnalysisCount,
+        files: { xliff: 0, termList: 0, styleGuide: 0, result: 0, total: a.fileCount },
+      },
+      deleted: true,
+    }));
+
+    return [...projectsWithMetrics, ...archivedItems];
+  }
+
+  async findArchived() {
+    return this.prisma.projectArchive.findMany({
+      orderBy: { deletedAt: 'desc' },
+    });
   }
 }

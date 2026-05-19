@@ -9,7 +9,9 @@ import {
   UseGuards,
   Request,
   Query,
+  ForbiddenException,
 } from '@nestjs/common';
+import { GetUser } from '../auth/decorators/get-user.decorator';
 import {
   ApiTags,
   ApiOperation,
@@ -107,6 +109,21 @@ export class ProjectsController {
     const pageNum = page ? parseInt(page, 10) : undefined;
     const limitNum = limit ? parseInt(limit, 10) : undefined;
     return this.projectsService.findAll(req.user.id, req.user.role, pageNum, limitNum);
+  }
+
+  @Get('archived')
+  @ApiOperation({
+    summary: 'List archived (deleted) projects — admin only',
+    description:
+      'Returns the slim breadcrumb retained after a project is deleted (title, creator snapshot, dates, total cost). Admin role required.',
+  })
+  @ApiResponse({ status: 200, description: 'Archived projects retrieved successfully' })
+  @ApiResponse({ status: 403, description: 'Forbidden — admin role required' })
+  async findArchived(@GetUser('role') role: string) {
+    if (role !== 'admin') {
+      throw new ForbiddenException('Admin role required');
+    }
+    return this.projectsService.findArchived();
   }
 
   @Get(':id')
