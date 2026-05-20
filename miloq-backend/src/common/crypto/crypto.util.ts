@@ -11,9 +11,9 @@ export function decryptText(cipher: string, userId: string): string {
 }
 
 export function isEncrypted(text: string): boolean {
-  if (!text || text.length < 100) return false;
-  const re = /^[A-Za-z0-9+/=\r\n]+$/;
-  return re.test(text);
+  if (!text || text.length < 24) return false;
+  if (!text.startsWith('U2FsdGVkX1')) return false;
+  return /^[A-Za-z0-9+/=\r\n]+$/.test(text);
 }
 
 export function safeDecrypt(

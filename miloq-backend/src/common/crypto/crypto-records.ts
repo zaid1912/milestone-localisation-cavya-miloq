@@ -11,8 +11,6 @@ export const encryptSegment = <T extends Record<string, any>>(
   ...r,
   sourceText: enc(r.sourceText, uid),
   targetText: enc(r.targetText, uid),
-  suggestedFix: enc(r.suggestedFix, uid),
-  reasons: enc(r.reasons, uid),
 });
 
 export const decryptSegment = <T extends Record<string, any>>(
@@ -22,8 +20,6 @@ export const decryptSegment = <T extends Record<string, any>>(
   ...r,
   sourceText: dec(r.sourceText, uid),
   targetText: dec(r.targetText, uid),
-  suggestedFix: dec(r.suggestedFix, uid),
-  reasons: dec(r.reasons, uid),
 });
 
 // QACheck (table qa_checks) — Prisma camelCase fields
