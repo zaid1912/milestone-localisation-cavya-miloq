@@ -550,10 +550,13 @@ export class QAAnalysisController {
   })
   async exportConsolidatedReport(
     @Param('qaAnalysisId') qaAnalysisId: string,
+    @GetUser('id') userId: string,
     @Res() res: Response,
   ) {
-    const buffer =
-      await this.qaAnalysisService.exportConsolidatedReport(qaAnalysisId);
+    const buffer = await this.qaAnalysisService.exportConsolidatedReport(
+      qaAnalysisId,
+      userId,
+    );
 
     const filename = `consolidated-report-${qaAnalysisId}-${Date.now()}.xlsx`;
 

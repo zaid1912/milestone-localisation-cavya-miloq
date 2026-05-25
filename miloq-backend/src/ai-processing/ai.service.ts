@@ -1,9 +1,16 @@
 /* eslint-disable @typescript-eslint/no-unsafe-member-access */
 /* eslint-disable @typescript-eslint/no-unsafe-assignment */
 /* eslint-disable @typescript-eslint/no-unsafe-argument */
-import { Injectable, Logger, HttpException, HttpStatus } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  HttpException,
+  HttpStatus,
+  BadRequestException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Anthropic from '@anthropic-ai/sdk';
+import * as mammoth from 'mammoth';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { ParsedXliffData } from '../files/file-validation.service';
 import { AIProvidersService } from '../ai-providers/ai-providers.service';
@@ -1195,6 +1202,155 @@ Target: ${segment.targetText}`;
     ]);
 
     return nonRomanLanguages.has(baseCode);
+  }
+
+  async analyzeStyleGuide(file: Express.Multer.File): Promise<{
+    tone: string;
+    genderHandling: string;
+    styleGuideHighlights: string;
+    audience: string;
+  }> {
+    if (!file || !file.buffer || file.buffer.length === 0) {
+      throw new BadRequestException('Style guide file appears to be empty');
+    }
+
+    const lowerName = (file.originalname || '').toLowerCase();
+    const isPdf = lowerName.endsWith('.pdf');
+    const isDocx = lowerName.endsWith('.docx');
+    if (!isPdf && !isDocx) {
+      throw new BadRequestException('Style guide must be a PDF or DOCX');
+    }
+
+    const promptRow = await this.promptsService.getDefaultPrompt(
+      'style-guide-analysis',
+    );
+    if (!promptRow) {
+      this.logger.error(
+        'No active default prompt found for type style-guide-analysis',
+      );
+      throw new HttpException(
+        'Style guide analysis is not configured. Contact admin.',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+
+    let content: Anthropic.MessageParam['content'];
+    if (isPdf) {
+      content = [
+        {
+          type: 'document',
+          source: {
+            type: 'base64',
+            media_type: 'application/pdf',
+            data: file.buffer.toString('base64'),
+          },
+        },
+        { type: 'text', text: promptRow.prompt_text },
+      ];
+    } else {
+      const extracted = await mammoth.extractRawText({ buffer: file.buffer });
+      const text = (extracted.value || '').trim();
+      if (!text) {
+        throw new BadRequestException(
+          'Could not extract any text from this style guide',
+        );
+      }
+      content = [
+        {
+          type: 'text',
+          text: `${text}\n\n${promptRow.prompt_text}`,
+        },
+      ];
+    }
+
+    const tool = {
+      name: 'auto_fill_instructions',
+      description: 'Return extracted project instructions',
+      input_schema: {
+        type: 'object' as const,
+        properties: {
+          tone: { type: 'string', maxLength: 350 },
+          genderHandling: { type: 'string', maxLength: 350 },
+          styleGuideHighlights: { type: 'string', maxLength: 500 },
+          audience: { type: 'string', maxLength: 350 },
+        },
+        required: [
+          'tone',
+          'genderHandling',
+          'styleGuideHighlights',
+          'audience',
+        ],
+      },
+    };
+
+    let response: Anthropic.Message;
+    try {
+      response = await this.anthropic.messages.create({
+        model: 'claude-sonnet-4-5-20250929',
+        max_tokens: 1024,
+        tools: [tool],
+        tool_choice: { type: 'tool', name: 'auto_fill_instructions' },
+        messages: [{ role: 'user', content }],
+      });
+    } catch (err) {
+      this.logger.error(
+        `Claude call failed during style guide analysis: ${(err as Error).message}`,
+      );
+      throw new HttpException(
+        'AI analysis failed. Please try again or fill the fields manually.',
+        HttpStatus.BAD_GATEWAY,
+      );
+    }
+
+    const toolUse = response.content.find(
+      (block): block is Anthropic.ToolUseBlock => block.type === 'tool_use',
+    );
+    const input = toolUse?.input as
+      | {
+          tone?: unknown;
+          genderHandling?: unknown;
+          styleGuideHighlights?: unknown;
+          audience?: unknown;
+        }
+      | undefined;
+    if (
+      !input ||
+      typeof input.tone !== 'string' ||
+      typeof input.genderHandling !== 'string' ||
+      typeof input.styleGuideHighlights !== 'string' ||
+      typeof input.audience !== 'string'
+    ) {
+      this.logger.error(
+        `Claude returned malformed tool input: ${JSON.stringify(response.content)}`,
+      );
+      throw new HttpException(
+        'AI analysis failed. Please try again or fill the fields manually.',
+        HttpStatus.BAD_GATEWAY,
+      );
+    }
+
+    return {
+      tone: this.fitToCap(input.tone, 350),
+      genderHandling: this.fitToCap(input.genderHandling, 350),
+      styleGuideHighlights: this.fitToCap(input.styleGuideHighlights, 500),
+      audience: this.fitToCap(input.audience, 350),
+    };
+  }
+
+  private fitToCap(text: string, cap: number): string {
+    if (text.length <= cap) return text;
+    const truncated = text.slice(0, cap);
+    const half = Math.floor(cap * 0.5);
+
+    const lastSentence = truncated.lastIndexOf('. ');
+    if (lastSentence >= half) {
+      return truncated.slice(0, lastSentence + 1).trimEnd();
+    }
+    const lastSpace = truncated.lastIndexOf(' ');
+    if (lastSpace >= half) {
+      return truncated.slice(0, lastSpace).trimEnd();
+    }
+    return truncated;
   }
 
   // Method to build tag parameters from project instructions

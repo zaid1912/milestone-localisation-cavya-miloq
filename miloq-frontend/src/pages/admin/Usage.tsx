@@ -81,6 +81,8 @@ interface ProjectUsageMetrics {
       total: number;
     };
   };
+  deleted?: boolean;
+  deletedAt?: string;
 }
 
 type SortField =
@@ -98,6 +100,7 @@ export default function Usage() {
   usePageTitle("Usage Overview");
 
   const [projects, setProjects] = useState<ProjectUsageMetrics[]>([]);
+  const [deletedProjects, setDeletedProjects] = useState<ProjectUsageMetrics[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
   const [sortField, setSortField] = useState<SortField>("cost");
@@ -112,8 +115,12 @@ export default function Usage() {
   const loadUsageData = async () => {
     setIsLoading(true);
     try {
-      const response = await api.get("/projects/admin/usage-overview");
-      setProjects(response.data);
+      const response = await api.get<ProjectUsageMetrics[]>(
+        "/projects/admin/usage-overview",
+      );
+      const items = Array.isArray(response.data) ? response.data : [];
+      setProjects(items.filter((p) => !p.deleted));
+      setDeletedProjects(items.filter((p) => p.deleted));
     } catch (error: unknown) {
       const errorMessage = extractErrorMessage(
         error,
@@ -140,7 +147,7 @@ export default function Usage() {
       filtered = filtered.filter(
         (project) =>
           project.title.toLowerCase().includes(lowerSearch) ||
-          project.clientName.toLowerCase().includes(lowerSearch) ||
+          (project.clientName ?? "").toLowerCase().includes(lowerSearch) ||
           project.creator.toLowerCase().includes(lowerSearch),
       );
     }
@@ -160,8 +167,8 @@ export default function Usage() {
           bValue = b.creator;
           break;
         case "client":
-          aValue = a.clientName;
-          bValue = b.clientName;
+          aValue = a.clientName ?? "";
+          bValue = b.clientName ?? "";
           break;
         case "cost":
           aValue = a.metrics.totalCostUSD;
@@ -438,7 +445,7 @@ export default function Usage() {
       `"${p.title.replace(/"/g, '""')}"`,
       `"${p.creator.replace(/"/g, '""')}"`,
       `"${p.user?.email || ""}"`,
-      `"${p.clientName.replace(/"/g, '""')}"`,
+      `"${(p.clientName ?? "").replace(/"/g, '""')}"`,
       p.metrics.totalCostUSD.toFixed(6),
       p.metrics.totalTokens,
       p.metrics.files.total,
@@ -692,7 +699,7 @@ export default function Usage() {
                                 </Link>
                                 <div className="flex flex-col gap-1 mt-1 sm:hidden">
                                   <span className="text-xs text-muted-foreground">
-                                    Client: {project.clientName}
+                                    Client: {project.clientName ?? "—"}
                                   </span>
                                   <div className="flex items-center gap-2">
                                     <Badge
@@ -728,9 +735,9 @@ export default function Usage() {
                             <TableCell className="px-4 hidden sm:table-cell">
                               <span
                                 className="truncate block"
-                                title={project.clientName}
+                                title={project.clientName ?? "—"}
                               >
-                                {project.clientName}
+                                {project.clientName ?? "—"}
                               </span>
                             </TableCell>
                             <TableCell className="px-4 text-right font-mono text-sm hidden sm:table-cell">
@@ -770,6 +777,52 @@ export default function Usage() {
               )}
             </CardContent>
           </Card>
+
+          {deletedProjects.length > 0 && (
+            <Card className="mt-6">
+              <CardHeader>
+                <CardTitle>Deleted Projects</CardTitle>
+                <CardDescription>
+                  Projects deleted by users. Files and analyses have been removed; only this billing breadcrumb remains.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Project</TableHead>
+                      <TableHead>Client</TableHead>
+                      <TableHead>Creator</TableHead>
+                      <TableHead>Deleted</TableHead>
+                      <TableHead className="text-right">Total Cost</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {deletedProjects.map((p) => (
+                      <TableRow key={`deleted-${p.id}`} className="opacity-70">
+                        <TableCell>
+                          <div className="flex items-center gap-2">
+                            <span className="font-medium">{p.title}</span>
+                            <Badge variant="secondary">Deleted</Badge>
+                          </div>
+                        </TableCell>
+                        <TableCell>{p.clientName ?? "—"}</TableCell>
+                        <TableCell>{p.creator}</TableCell>
+                        <TableCell>
+                          {p.deletedAt
+                            ? new Date(p.deletedAt).toLocaleDateString()
+                            : "—"}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          {formatCost(p.metrics.totalCostUSD)}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </CardContent>
+            </Card>
+          )}
         </TabsContent>
 
         {/* Analytics View */}

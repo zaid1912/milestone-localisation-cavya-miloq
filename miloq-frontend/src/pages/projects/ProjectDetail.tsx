@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useEffect, useState, useCallback } from "react";
-import { useParams, Link } from "react-router-dom";
+import { useParams, Link, useNavigate } from "react-router-dom";
 import { useProjectStore } from "@/store/useProjectStore";
 import { useRunStore } from "@/store/useRunStore";
 import { useAuthStore } from "@/store/useAuthStore";
@@ -39,9 +39,11 @@ import {
   GitCompare,
   Loader2,
   ClipboardList,
+  Lock,
 } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
 import { ProjectAssetsTab } from "@/components/ProjectAssetsTab";
+import { DeleteConfirmationDialog } from "@/components/ui/DeleteConfirmationDialog";
 import { ProjectQAAnalysesTab } from "@/components/ProjectQAAnalysesTab";
 // import { QAChecksTab } from "@/components/QAChecksTab";
 import { UnifiedChecksTab } from "@/components/unifiedChecksTab";
@@ -63,12 +65,15 @@ import {
   projectsApi,
   userPreferenceApi,
   UserAIPreference,
+  styleGuideApi,
 } from "@/lib/api";
+import { extractErrorMessage } from "@/utils/errorUtils";
 
 export default function ProjectDetail() {
   const { id } = useParams<{ id: string }>();
   const [activeTab, setActiveTab] = useState("assets");
   const { user } = useAuthStore();
+  const navigate = useNavigate();
 
   const [selectedXliffFile, setSelectedXliffFile] = useState<
     File | File[] | null
@@ -83,6 +88,7 @@ export default function ProjectDetail() {
     styleGuideHighlights: "",
   });
   const [audience, setAudience] = useState("");
+  const [isAnalyzingStyleGuide, setIsAnalyzingStyleGuide] = useState(false);
   const [uploadedFiles, setUploadedFiles] = useState<FileUploadResponse[]>([]);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
@@ -91,9 +97,13 @@ export default function ProjectDetail() {
     null,
   );
   const [projectFiles, setProjectFiles] = useState<ProjectFile[]>([]);
+  const [fileDeleteDialogOpen, setFileDeleteDialogOpen] = useState(false);
+  const [fileToDelete, setFileToDelete] = useState<ProjectFile | null>(null);
+  const [isDeletingFile, setIsDeletingFile] = useState(false);
   const [resultContent, setResultContent] = useState<string>("");
   const [isLoadingStatus, setIsLoadingStatus] = useState(false);
   const [isLoadingProject, setIsLoadingProject] = useState(false);
+  const [isPrivate, setIsPrivate] = useState(false);
   const [isPollingForResults, setIsPollingForResults] = useState(false);
   const [pollingTimeoutId, setPollingTimeoutId] =
     useState<NodeJS.Timeout | null>(null);
@@ -261,6 +271,11 @@ export default function ProjectDetail() {
         }
       } catch (error) {
         console.error("Failed to load project:", error);
+        if ((error as any)?.response?.status === 403) {
+          setIsPrivate(true);
+          setIsLoadingProject(false);
+          return;
+        }
         // If loading fails, try to find in existing projects
         const existingProject =
           projects.find((p) => p.id === id) || currentProject;
@@ -1072,6 +1087,37 @@ export default function ProjectDetail() {
     }
   };
 
+  const handleStyleGuideSelect = async (fileOrFiles: File | File[]) => {
+    const file = Array.isArray(fileOrFiles) ? fileOrFiles[0] : fileOrFiles;
+    if (!file) return;
+    setIsAnalyzingStyleGuide(true);
+    try {
+      const data = await styleGuideApi.analyze(file);
+      setProjectInstructions((prev) => ({
+        ...prev,
+        tone: data.tone,
+        genderHandling: data.genderHandling,
+        styleGuideHighlights: data.styleGuideHighlights,
+      }));
+      setAudience(data.audience);
+      toast({
+        title: "Instructions filled",
+        description: "Review the values below and save when ready.",
+      });
+    } catch (err: any) {
+      toast({
+        title: "Style guide analysis failed",
+        description: extractErrorMessage(
+          err,
+          "Please try again or fill the fields manually.",
+        ),
+        variant: "destructive",
+      });
+    } finally {
+      setIsAnalyzingStyleGuide(false);
+    }
+  };
+
   const handleCsvFileSelect = (file: File) => {
     setSelectedCsvFile(file);
   };
@@ -1134,21 +1180,39 @@ export default function ProjectDetail() {
     }
   };
 
-  const handleDeleteFile = async (fileId: string) => {
+  const handleDeleteFileClick = (file: ProjectFile) => {
+    setFileToDelete(file);
+    setFileDeleteDialogOpen(true);
+  };
+
+  const handleDeleteFileConfirm = async () => {
+    if (!fileToDelete) return;
+    setIsDeletingFile(true);
     try {
-      await filesApi.deleteFile(fileId);
-      setUploadedFiles((prev) => prev.filter((file) => file.id !== fileId));
+      await filesApi.deleteFile(fileToDelete.id);
+      setUploadedFiles((prev) =>
+        prev.filter((file) => file.id !== fileToDelete.id),
+      );
+      setProjectFiles((prev) =>
+        prev.filter((file) => file.id !== fileToDelete.id),
+      );
       toast({
-        title: "File deleted",
-        description: "The file has been removed from the project.",
+        title: "File removed",
+        description: "The file has been removed from this project.",
       });
     } catch (error: any) {
       console.error("Delete failed:", error);
       toast({
-        title: "Delete failed",
-        description: "Failed to delete file. Please try again.",
+        title: "Failed to remove file",
+        description:
+          error?.response?.data?.message ||
+          "Failed to remove file. Please try again.",
         variant: "destructive",
       });
+    } finally {
+      setIsDeletingFile(false);
+      setFileDeleteDialogOpen(false);
+      setFileToDelete(null);
     }
   };
 
@@ -1182,6 +1246,31 @@ export default function ProjectDetail() {
     return (
       <div className="flex items-center justify-center min-h-[400px]">
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      </div>
+    );
+  }
+
+  if (isPrivate) {
+    return (
+      <div className="container mx-auto p-6">
+        <Card className="mx-auto mt-8 max-w-xl">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Lock className="h-5 w-5 text-muted-foreground" />
+              Project is private
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <p className="text-sm text-muted-foreground">
+              This project's content is private to its creator. Even admins
+              cannot view files, analyses, or reports inside a project they
+              did not create.
+            </p>
+            <Button variant="outline" onClick={() => navigate("/projects")}>
+              Back to Projects
+            </Button>
+          </CardContent>
+        </Card>
       </div>
     );
   }
@@ -1559,8 +1648,11 @@ export default function ProjectDetail() {
                 onCsvFileRemove={handleCsvFileRemove}
                 onUploadFiles={handleUploadFiles}
                 onDownloadFile={handleDownloadFile}
+                onDeleteFile={handleDeleteFileClick}
                 onProjectInstructionsChange={setProjectInstructions}
                 onAudienceChange={setAudience}
+                onStyleGuideSelect={handleStyleGuideSelect}
+                isAnalyzingStyleGuide={isAnalyzingStyleGuide}
                 onSaveInstructions={handleSaveInstructions}
                 onAIModelChange={handleAIModelChange}
               />
@@ -2179,7 +2271,7 @@ export default function ProjectDetail() {
               />
             </TabsContent>
             <TabsContent value="consolidated-report" className="py-4 sm:py-6">
-              <ConsolidatedReportTab projectId={id!} />
+              <ConsolidatedReportTab projectId={id!} projectName={project?.title} />
             </TabsContent>
 
             <TabsContent value="settings" className="mt-6">
@@ -2222,6 +2314,19 @@ export default function ProjectDetail() {
         onSegmentConfirmation={handleSegmentConfirmation}
         setNewComment={setNewComment}
         setSelectedSegment={setSelectedSegment}
+      />
+      <DeleteConfirmationDialog
+        isOpen={fileDeleteDialogOpen}
+        onClose={() => {
+          setFileDeleteDialogOpen(false);
+          setFileToDelete(null);
+        }}
+        onConfirm={handleDeleteFileConfirm}
+        title="Remove file?"
+        description="Remove this file from the project. QA analyses already run on it will stay visible in your history. This cannot be undone."
+        itemName={fileToDelete?.fileName}
+        confirmText="Remove"
+        isLoading={isDeletingFile}
       />
     </>
   );

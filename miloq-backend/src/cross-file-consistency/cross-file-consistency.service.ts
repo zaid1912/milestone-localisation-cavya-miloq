@@ -2,6 +2,7 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
 import { SupabaseService } from '../supabase/supabase.service';
@@ -16,6 +17,11 @@ import {
 } from './types/consistency-check.types';
 import { CreateConsistencyAnalysisDto } from './dto/create-consistency-analysis.dto';
 import { UpdateCheckStatusDto } from './dto/update-check-status.dto';
+import { assertProjectOwnership } from '../common/access/project-access.util';
+import {
+  encryptConsistencyCheck,
+  decryptConsistencyCheck,
+} from '../common/crypto/crypto-records';
 
 @Injectable()
 export class CrossFileConsistencyService {
@@ -33,14 +39,8 @@ export class CrossFileConsistencyService {
     userId: string,
     dto: CreateConsistencyAnalysisDto,
   ) {
-    // Validate that the project exists (no ownership check - any user can create)
-    const project = await this.prisma.project.findUnique({
-      where: { id: projectId },
-    });
-
-    if (!project) {
-      throw new NotFoundException('Project not found');
-    }
+    // Assert that the caller owns this project
+    await assertProjectOwnership(this.prisma, projectId, userId);
 
     // Validate that all selected files exist and belong to this project
     const files = await this.prisma.file.findMany({
@@ -86,7 +86,7 @@ export class CrossFileConsistencyService {
     });
 
     // Run the consistency checks asynchronously
-    this.runConsistencyChecks(analysis.id, files, termListFile).catch(
+    this.runConsistencyChecks(analysis.id, files, termListFile, userId).catch(
       (error) => {
         console.error('Error running consistency checks:', error);
         // Update analysis status to failed
@@ -107,6 +107,7 @@ export class CrossFileConsistencyService {
     analysisId: string,
     files: any[],
     termListFile: any | null,
+    userId: string,
   ) {
     try {
       // Fetch project languages once (needed for any CSV files)
@@ -195,7 +196,7 @@ export class CrossFileConsistencyService {
       );
 
       // Save all check results to the database
-      await this.saveCheckResults(analysisId, checkResults);
+      await this.saveCheckResults(analysisId, checkResults, userId);
 
       // Update analysis statistics
       const stats = this.calculateStatistics(checkResults);
@@ -424,25 +425,31 @@ export class CrossFileConsistencyService {
   private async saveCheckResults(
     analysisId: string,
     checkResults: CheckResult[],
+    userId: string,
   ) {
     if (checkResults.length === 0) {
       return;
     }
 
     await this.prisma.crossFileConsistencyCheck.createMany({
-      data: checkResults.map((result) => ({
-        consistencyAnalysisId: analysisId,
-        checkType: result.checkType,
-        severity: result.severity,
-        description: result.description,
-        sourceText: result.sourceText,
-        targetText: result.targetText,
-        expectedValue: result.expectedValue,
-        actualValue: result.actualValue,
-        affectedFiles: result.affectedFiles as any,
-        context: result.context as any,
-        status: 'pending',
-      })),
+      data: checkResults.map((result) =>
+        encryptConsistencyCheck(
+          {
+            consistencyAnalysisId: analysisId,
+            checkType: result.checkType,
+            severity: result.severity,
+            description: result.description,
+            sourceText: result.sourceText,
+            targetText: result.targetText,
+            expectedValue: result.expectedValue,
+            actualValue: result.actualValue,
+            affectedFiles: result.affectedFiles as any,
+            context: result.context as any,
+            status: 'pending',
+          },
+          userId,
+        ),
+      ),
     });
   }
 
@@ -478,14 +485,8 @@ export class CrossFileConsistencyService {
    * Get all consistency analyses for a project
    */
   async getConsistencyAnalyses(projectId: string, userId: string) {
-    // Verify project exists (no ownership check - any user can access)
-    const project = await this.prisma.project.findUnique({
-      where: { id: projectId },
-    });
-
-    if (!project) {
-      throw new NotFoundException('Project not found');
-    }
+    // Assert that the caller owns this project
+    await assertProjectOwnership(this.prisma, projectId, userId);
 
     return this.prisma.crossFileConsistencyAnalysis.findMany({
       where: { projectId },
@@ -524,7 +525,7 @@ export class CrossFileConsistencyService {
       throw new NotFoundException('Consistency analysis not found');
     }
 
-    // No ownership check - any user can access any analysis
+    await assertProjectOwnership(this.prisma, analysis.projectId, userId);
 
     return analysis;
   }
@@ -574,7 +575,7 @@ export class CrossFileConsistencyService {
       ];
     }
 
-    return this.prisma.crossFileConsistencyCheck.findMany({
+    const checks = await this.prisma.crossFileConsistencyCheck.findMany({
       where,
       include: {
         reviewedBy: {
@@ -590,6 +591,8 @@ export class CrossFileConsistencyService {
         { createdAt: 'desc' },
       ],
     });
+
+    return checks.map((c) => decryptConsistencyCheck(c, userId));
   }
 
   /**
@@ -615,7 +618,11 @@ export class CrossFileConsistencyService {
       throw new NotFoundException('Check not found');
     }
 
-    // No ownership check - any user can update checks
+    await assertProjectOwnership(
+      this.prisma,
+      check.consistencyAnalysis.project.id,
+      userId,
+    );
 
     const updateData: any = {
       updatedAt: new Date(),
@@ -646,7 +653,7 @@ export class CrossFileConsistencyService {
       updateData.comments = comments;
     }
 
-    return this.prisma.crossFileConsistencyCheck.update({
+    const updated = await this.prisma.crossFileConsistencyCheck.update({
       where: { id: checkId },
       data: updateData,
       include: {
@@ -659,6 +666,8 @@ export class CrossFileConsistencyService {
         },
       },
     });
+
+    return decryptConsistencyCheck(updated, userId);
   }
 
   /**

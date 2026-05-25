@@ -75,6 +75,7 @@ model File {
   fileUrl               String
   createdAt             DateTime                @default(now())
   updatedAt             DateTime                @updatedAt
+  deletedAt             DateTime?
   fileName              String
   fileSize              Int
   mimeType              String
@@ -500,4 +501,24 @@ enum file_based_check_run_status {
   processing
   completed
   failed
+}
+
+model ProjectArchive {
+  id              String   @id
+  title           String
+  sourceLanguage  String?
+  targetLanguage  String?
+  clientName      String?
+  userId          String
+  userName        String
+  userEmail       String
+  createdAt       DateTime
+  deletedAt       DateTime @default(now())
+  deletedBy       String
+  totalCostUSD    Decimal  @default(0) @db.Decimal(10, 6)
+  qaAnalysisCount Int      @default(0)
+  fileCount       Int      @default(0)
+
+  @@index([deletedAt])
+  @@index([userId])
 }

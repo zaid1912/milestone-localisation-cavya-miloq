@@ -107,7 +107,6 @@ export default function Welcome() {
           <ToolOption
             icon="Languages"
             title="CavyaQA"
-            badge="beta"
             summary="Rule based + AI quality assurance to catch linguists + stylistic errors. Get the best of both worlds: all the traditional checks + linguistic checks by AI."
             iconBg="bg-gradient-to-br from-[#E9766C] to-[#E9766C]"
             onClick={() => router.push("/qa")}

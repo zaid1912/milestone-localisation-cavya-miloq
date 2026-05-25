@@ -167,11 +167,12 @@ export class QAChecksController {
   })
   async getChecks(
     @Param('qaAnalysisId') qaAnalysisId: string,
+    @Req() req: any,
     @Query('category') category?: CheckCategory,
     @Query('severity') severity?: Severity,
     @Query('status') status?: QACheckStatus,
   ) {
-    return this.qaChecksService.getChecks(qaAnalysisId, {
+    return this.qaChecksService.getChecks(qaAnalysisId, req.user.id, {
       category,
       severity,
       status,
@@ -194,8 +195,8 @@ export class QAChecksController {
     description: 'Statistics retrieved successfully',
     type: CheckStatsDto,
   })
-  async getCheckStats(@Param('qaAnalysisId') qaAnalysisId: string) {
-    return this.qaChecksService.getCheckStats(qaAnalysisId);
+  async getCheckStats(@Param('qaAnalysisId') qaAnalysisId: string, @Req() req: any) {
+    return this.qaChecksService.getCheckStats(qaAnalysisId, req.user.id);
   }
 
   @Get('segment/:segmentId')
@@ -213,8 +214,8 @@ export class QAChecksController {
     description: 'Segment checks retrieved successfully',
     type: [QACheckDto],
   })
-  async getChecksBySegmentId(@Param('segmentId') segmentId: string) {
-    return this.qaChecksService.getChecksBySegmentId(segmentId);
+  async getChecksBySegmentId(@Param('segmentId') segmentId: string, @Req() req: any) {
+    return this.qaChecksService.getChecksBySegmentId(segmentId, req.user.id);
   }
 
   @Patch(':checkId/status')
@@ -240,8 +241,9 @@ export class QAChecksController {
   async updateCheckStatus(
     @Param('checkId') checkId: string,
     @Body() updateDto: UpdateCheckStatusDto,
+    @Req() req: any,
   ) {
-    return this.qaChecksService.updateCheckStatus(checkId, updateDto.status);
+    return this.qaChecksService.updateCheckStatus(checkId, updateDto.status, req.user.id);
   }
 
   @Post('qa-analysis/:qaAnalysisId/rerun')
@@ -281,10 +283,12 @@ export class QAChecksController {
   async rerunChecks(
     @Param('qaAnalysisId') qaAnalysisId: string,
     @Body() body: RerunChecksDto = {},
+    @Req() req: any,
   ) {
     try {
       await this.qaChecksService.rerunChecks(
         qaAnalysisId,
+        req.user.id,
         body.categories,
         body.checkTypes,
       );
@@ -345,8 +349,8 @@ export class QAChecksController {
     status: 404,
     description: 'Check not found',
   })
-  async getCheckById(@Param('checkId') checkId: string) {
-    return this.qaChecksService.getCheckById(checkId);
+  async getCheckById(@Param('checkId') checkId: string, @Req() req: any) {
+    return this.qaChecksService.getCheckById(checkId, req.user.id);
   }
 
   @Patch(':checkId/confirm')
@@ -399,8 +403,8 @@ export class QAChecksController {
     status: 404,
     description: 'Check not found',
   })
-  async getCheckComments(@Param('checkId') checkId: string) {
-    return this.qaChecksService.getCheckComments(checkId);
+  async getCheckComments(@Param('checkId') checkId: string, @Req() req: any) {
+    return this.qaChecksService.getCheckComments(checkId, req.user.id);
   }
 
   @Post(':checkId/comments')

@@ -161,6 +161,23 @@ export interface ProjectResponse {
   projectInstructions?: string;
 }
 
+export interface ArchivedProject {
+  id: string;
+  title: string;
+  sourceLanguage: string | null;
+  targetLanguage: string | null;
+  clientName: string | null;
+  userId: string;
+  userName: string;
+  userEmail: string;
+  createdAt: string;
+  deletedAt: string;
+  deletedBy: string;
+  totalCostUSD: number;
+  qaAnalysisCount: number;
+  fileCount: number;
+}
+
 export const projectsApi = {
   create: async (data: CreateProjectRequest): Promise<ProjectResponse> => {
     const response = await api.post<ProjectResponse>("/projects", data);
@@ -209,7 +226,33 @@ export const projectsApi = {
     const response = await api.delete<{ message: string }>(`/projects/${id}`);
     return response.data;
   },
+
+  getArchived: async (): Promise<ArchivedProject[]> => {
+    const response = await api.get<ArchivedProject[]>("/projects/archived");
+    return response.data;
+  },
 };
+
+export interface StyleGuideAnalysis {
+  tone: string;
+  genderHandling: string;
+  styleGuideHighlights: string;
+  audience: string;
+}
+
+export const styleGuideApi = {
+  analyze: async (file: File): Promise<StyleGuideAnalysis> => {
+    const form = new FormData();
+    form.append("file", file);
+    const response = await api.post<StyleGuideAnalysis>(
+      "/style-guide/analyze",
+      form,
+      { headers: { "Content-Type": "multipart/form-data" } },
+    );
+    return response.data;
+  },
+};
+
 export interface RunQARequest {
   projectId: string;
   xliffFile: File;

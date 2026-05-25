@@ -1,6 +1,8 @@
 import {
   Injectable,
   BadRequestException,
+  ConflictException,
+  ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
@@ -11,6 +13,8 @@ import { UploadFileDto, XLIFFUploadResponseDto } from './dto/upload-file.dto';
 import { FileType } from '@prisma/client';
 import { AIProvidersService } from '../ai-providers/ai-providers.service';
 import { AuthService } from '../auth/auth.service';
+import { toLanguageCode } from './language-codes';
+import { assertProjectOwnership } from '../common/access/project-access.util';
 
 @Injectable()
 export class FilesService {
@@ -42,14 +46,11 @@ export class FilesService {
     // Phase 1: File validation and upload (0-100%)
     await progressCallback(5);
 
-    // Validate project exists (everyone can upload to any project)
-    const project = await this.prisma.project.findFirst({
+    await assertProjectOwnership(this.prisma, uploadDto.projectId, userId);
+
+    const project = await this.prisma.project.findFirstOrThrow({
       where: { id: uploadDto.projectId },
     });
-
-    if (!project) {
-      throw new NotFoundException('Project not found');
-    }
 
     await progressCallback(20);
 
@@ -104,33 +105,24 @@ export class FilesService {
       sourceLanguage !== 'auto-detected' &&
       targetLanguage !== 'auto-detected'
     ) {
-      if (isCsvUpload) {
-        await this.prisma.project.update({
-          where: { id: uploadDto.projectId },
-          data: {
-            sourceLanguage,
-            targetLanguage,
-          },
-        });
-      } else {
-        const currentProjectName = project.title;
+      const currentProjectName = project.title;
 
-        // Pattern to match language codes: _xx_to_yy or _xx-XX_to_yy-YY
-        // This pattern matches all occurrences, not just the last one
-        const languagePattern =
-          /_[a-z]{2,3}(-[A-Z]{2})?_to_[a-z]{2,3}(-[A-Z]{2})?/gi;
+      const languagePattern = /_[\w ()-]+_to_[\w ()-]+$/i;
+      const baseProjectName = currentProjectName.replace(languagePattern, '');
+      const sourceSuffix = isCsvUpload
+        ? toLanguageCode(sourceLanguage)
+        : sourceLanguage;
+      const targetSuffix = isCsvUpload
+        ? toLanguageCode(targetLanguage)
+        : targetLanguage;
+      const newProjectName = `${baseProjectName}_${sourceSuffix}_to_${targetSuffix}`;
 
-        // Remove ALL existing language codes from the project name
-        const baseProjectName = currentProjectName.replace(languagePattern, '');
-
-        // Append the new language codes
-        const newProjectName = `${baseProjectName}_${sourceLanguage}_to_${targetLanguage}`;
-
-        await this.prisma.project.update({
-          where: { id: uploadDto.projectId },
-          data: { title: newProjectName },
-        });
-      }
+      await this.prisma.project.update({
+        where: { id: uploadDto.projectId },
+        data: isCsvUpload
+          ? { title: newProjectName, sourceLanguage, targetLanguage }
+          : { title: newProjectName },
+      });
     }
 
     // Validate Term List file content (only if provided)
@@ -248,14 +240,11 @@ export class FilesService {
     // Phase 1: File validation and upload (0-20%)
     await progressCallback(5);
 
-    // Validate project exists (everyone can upload to any project)
-    const project = await this.prisma.project.findFirst({
+    await assertProjectOwnership(this.prisma, uploadDto.projectId, userId);
+
+    const project = await this.prisma.project.findFirstOrThrow({
       where: { id: uploadDto.projectId },
     });
-
-    if (!project) {
-      throw new NotFoundException('Project not found');
-    }
 
     await progressCallback(10);
 
@@ -288,15 +277,8 @@ export class FilesService {
     ) {
       const currentProjectName = project.title;
 
-      // Pattern to match language codes: _xx_to_yy or _xx-XX_to_yy-YY
-      // This pattern matches all occurrences, not just the last one
-      const languagePattern =
-        /_[a-z]{2,3}(-[A-Z]{2})?_to_[a-z]{2,3}(-[A-Z]{2})?/gi;
-
-      // Remove ALL existing language codes from the project name
+      const languagePattern = /_[\w ()-]+_to_[\w ()-]+$/i;
       const baseProjectName = currentProjectName.replace(languagePattern, '');
-
-      // Append the new language codes
       const newProjectName = `${baseProjectName}_${sourceLanguageFromXliff}_to_${targetLanguageFromXliff}`;
 
       // Update the project name in the database
@@ -625,14 +607,7 @@ export class FilesService {
     uploadDto: UploadFileDto,
     userId: string,
   ): Promise<XLIFFUploadResponseDto> {
-    // Validate project exists
-    const project = await this.prisma.project.findFirst({
-      where: { id: uploadDto.projectId },
-    });
-
-    if (!project) {
-      throw new NotFoundException('Project not found');
-    }
+    await assertProjectOwnership(this.prisma, uploadDto.projectId, userId);
 
     // Check if project already has a term list file
     const existingTermList = await this.prisma.file.findFirst({
@@ -718,14 +693,12 @@ export class FilesService {
     uploadDto: UploadFileDto,
     userId: string,
   ): Promise<XLIFFUploadResponseDto> {
-    // Validate project exists (everyone can upload to any project)
-    const project = await this.prisma.project.findFirst({
+    // Assert caller owns the project before uploading
+    await assertProjectOwnership(this.prisma, uploadDto.projectId, userId);
+
+    const project = await this.prisma.project.findFirstOrThrow({
       where: { id: uploadDto.projectId },
     });
-
-    if (!project) {
-      throw new NotFoundException('Project not found');
-    }
 
     // Check if project already has uploaded files (prevent duplicate uploads)
     const existingFiles = await this.prisma.file.findFirst({
@@ -1021,17 +994,9 @@ export class FilesService {
   }
 
   async getFilesByProject(projectId: string, userId: string, userRole: string) {
-    // Everyone can access files from any project
-    const project = await this.prisma.project.findFirst({
-      where: { id: projectId },
-    });
-
-    if (!project) {
-      throw new NotFoundException('Project not found');
-    }
-
+    await assertProjectOwnership(this.prisma, projectId, userId);
     return this.prisma.file.findMany({
-      where: { projectId },
+      where: { projectId, deletedAt: null },
       orderBy: { createdAt: 'desc' },
     });
   }
@@ -1044,7 +1009,6 @@ export class FilesService {
   }
 
   async getFileById(id: string, userId: string) {
-    // Everyone can access any file
     const file = await this.prisma.file.findFirst({
       where: { id },
     });
@@ -1053,36 +1017,48 @@ export class FilesService {
       throw new NotFoundException('File not found');
     }
 
+    await assertProjectOwnership(this.prisma, file.projectId, userId);
     return file;
   }
 
   async deleteFile(id: string, userId: string) {
     const file = await this.prisma.file.findFirst({
-      where: { id, userId },
+      where: { id, userId, deletedAt: null },
     });
-
     if (!file) {
-      throw new NotFoundException('File not found or access denied');
+      throw new NotFoundException('File not found or already removed');
     }
 
-    // Delete from Supabase storage
-    await this.supabaseService.deleteFile(file.fileUrl);
+    const activeAnalysis = await this.prisma.qAAnalysis.findFirst({
+      where: {
+        status: { in: ['pending', 'processing'] },
+        OR: [{ sourceFileId: id }, { termListFileId: id }],
+      },
+    });
+    if (activeAnalysis) {
+      throw new ConflictException(
+        'Cannot remove this file while an analysis using it is running. Wait for it to finish first.',
+      );
+    }
 
-    // Delete from database
-    await this.prisma.file.delete({ where: { id } });
+    await this.prisma.file.update({
+      where: { id },
+      data: { deletedAt: new Date() },
+    });
+
+    try {
+      await this.supabaseService.deleteFile(file.fileUrl);
+    } catch (e) {
+      console.warn(
+        `[deleteFile] storage delete failed for ${file.fileUrl}: ${(e as Error).message}`,
+      );
+    }
 
     return { message: 'File deleted successfully' };
   }
 
   async deleteAllProjectFiles(projectId: string, userId: string) {
-    // Validate project exists (everyone can delete files from any project)
-    const project = await this.prisma.project.findFirst({
-      where: { id: projectId },
-    });
-
-    if (!project) {
-      throw new NotFoundException('Project not found');
-    }
+    await assertProjectOwnership(this.prisma, projectId, userId);
 
     // Get all files for the project
     const files = await this.prisma.file.findMany({
@@ -1125,14 +1101,7 @@ export class FilesService {
     userId: string,
     userRole: string,
   ) {
-    // Everyone can check upload status for any project
-    const project = await this.prisma.project.findFirst({
-      where: { id: projectId },
-    });
-
-    if (!project) {
-      throw new NotFoundException('Project not found');
-    }
+    await assertProjectOwnership(this.prisma, projectId, userId);
 
     // Check if project has uploaded files
     const files = await this.prisma.file.findMany({

@@ -5,13 +5,21 @@ import {
   ConflictException,
 } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
+import { SupabaseService } from '../supabase/supabase.service';
 import { CreateProjectDto } from './dto/create-project.dto';
 import { UpdateProjectDto } from './dto/update-project.dto';
 import { ProjectStatus } from '@prisma/client';
+import {
+  assertProjectOwnership,
+  maskClientName,
+} from '../common/access/project-access.util';
 
 @Injectable()
 export class ProjectsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly supabaseService: SupabaseService,
+  ) {}
 
   async create(createProjectDto: CreateProjectDto, userId: string) {
     return this.prisma.project.create({
@@ -44,7 +52,7 @@ export class ProjectsService {
 
     // If no pagination parameters, return all projects (backward compatibility)
     if (!page || !limit) {
-      return this.prisma.project.findMany({
+      const rows = await this.prisma.project.findMany({
         where: whereClause,
         include: {
           files: {
@@ -68,6 +76,7 @@ export class ProjectsService {
         },
         orderBy: { createdAt: 'desc' },
       });
+      return userRole === 'admin' ? maskClientName(rows, userId) : rows;
     }
 
     // Pagination logic
@@ -109,7 +118,7 @@ export class ProjectsService {
     const totalPages = Math.ceil(total / limit);
 
     return {
-      data,
+      data: userRole === 'admin' ? maskClientName(data, userId) : data,
       meta: {
         total,
         page,
@@ -120,11 +129,8 @@ export class ProjectsService {
   }
 
   async findOne(id: string, userId: string, userRole: string) {
-    // Admins can view any project, regular users only their own
-    const whereClause = userRole === 'admin' ? { id } : { id, userId };
-
     const project = await this.prisma.project.findFirst({
-      where: whereClause,
+      where: { id },
       include: {
         files: {
           select: {
@@ -148,6 +154,13 @@ export class ProjectsService {
     });
 
     if (!project) {
+      throw new NotFoundException('Project not found');
+    }
+
+    if (project.userId !== userId) {
+      if (userRole === 'admin') {
+        throw new ForbiddenException('Project is private to its creator.');
+      }
       throw new NotFoundException('Project not found');
     }
 
@@ -189,27 +202,73 @@ export class ProjectsService {
   }
 
   async remove(id: string, userId: string, userRole: string) {
-    // Determine access based on role
     const isAdmin = userRole === 'admin';
     const whereClause = isAdmin ? { id } : { id, userId };
 
-    const project = await this.prisma.project.findFirst({
-      where: whereClause,
-    });
-
+    const project = await this.prisma.project.findFirst({ where: whereClause });
     if (!project) {
       throw new NotFoundException('Project not found');
     }
 
-    await this.prisma.project.delete({
-      where: { id },
+    const activeJob = await this.prisma.job.findFirst({
+      where: {
+        projectId: id,
+        status: { in: ['pending', 'processing'] },
+      },
     });
+    if (activeJob) {
+      throw new ConflictException(
+        'Cannot delete project with an active analysis. Wait for it to finish or cancel it first.',
+      );
+    }
+
+    const [creator, costAgg, qaCount, files, fileCount] = await Promise.all([
+      this.prisma.user.findUnique({ where: { id: project.userId } }),
+      this.prisma.qAAnalysis.aggregate({
+        where: { projectId: id },
+        _sum: { totalCostUSD: true },
+      }),
+      this.prisma.qAAnalysis.count({ where: { projectId: id } }),
+      this.prisma.file.findMany({ where: { projectId: id }, select: { fileUrl: true } }),
+      this.prisma.file.count({ where: { projectId: id } }),
+    ]);
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.projectArchive.create({
+        data: {
+          id: project.id,
+          title: project.title,
+          sourceLanguage: project.sourceLanguage ?? null,
+          targetLanguage: project.targetLanguage ?? null,
+          clientName: project.clientName ?? null,
+          userId: project.userId,
+          userName: creator?.name ?? 'Unknown',
+          userEmail: creator?.email ?? '',
+          createdAt: project.createdAt,
+          deletedBy: userId,
+          totalCostUSD: costAgg._sum.totalCostUSD ?? 0,
+          qaAnalysisCount: qaCount,
+          fileCount,
+        },
+      });
+      await tx.project.delete({ where: { id } });
+    });
+
+    for (const f of files) {
+      try {
+        await this.supabaseService.deleteFile(f.fileUrl);
+      } catch (e) {
+        console.warn(
+          `[remove] storage delete failed for ${f.fileUrl}: ${(e as Error).message}`,
+        );
+      }
+    }
 
     return { message: 'Project deleted successfully' };
   }
 
   // Get usage overview for all projects (admin only)
-  async getAdminUsageOverview() {
+  async getAdminUsageOverview(callerId: string) {
     // Get all projects with basic info and file counts
     const projects = await this.prisma.project.findMany({
       include: {
@@ -292,6 +351,7 @@ export class ProjectsService {
 
       return {
         id: project.id,
+        userId: project.userId,
         title: project.title,
         clientName: project.clientName,
         status: project.status,
@@ -307,9 +367,44 @@ export class ProjectsService {
           qaAnalysesCount: project._count.qaAnalyses,
           files: filesByType,
         },
+        deleted: false,
       };
     });
 
-    return projectsWithMetrics;
+    const archived = await this.prisma.projectArchive.findMany({
+      orderBy: { deletedAt: 'desc' },
+    });
+
+    const archivedItems = archived.map((a) => ({
+      id: a.id,
+      userId: a.userId,
+      title: a.title,
+      clientName: a.clientName,
+      status: 'deleted',
+      creator: a.userName,
+      user: { id: a.userId, name: a.userName, email: a.userEmail },
+      createdAt: a.createdAt,
+      updatedAt: a.deletedAt,
+      deletedAt: a.deletedAt,
+      metrics: {
+        totalCostUSD: Number(a.totalCostUSD) || 0,
+        totalTokens: 0,
+        claudeTokens: 0,
+        geminiTokens: 0,
+        qaAnalysesCount: a.qaAnalysisCount,
+        files: { xliff: 0, termList: 0, styleGuide: 0, result: 0, total: a.fileCount },
+      },
+      deleted: true,
+    }));
+
+    const merged = [...projectsWithMetrics, ...archivedItems];
+    return maskClientName(merged, callerId);
+  }
+
+  async findArchived(callerId: string) {
+    const rows = await this.prisma.projectArchive.findMany({
+      orderBy: { deletedAt: 'desc' },
+    });
+    return maskClientName(rows, callerId);
   }
 }

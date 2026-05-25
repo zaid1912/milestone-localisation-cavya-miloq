@@ -9,7 +9,9 @@ import {
   UseGuards,
   Request,
   Query,
+  ForbiddenException,
 } from '@nestjs/common';
+import { GetUser } from '../auth/decorators/get-user.decorator';
 import {
   ApiTags,
   ApiOperation,
@@ -109,6 +111,21 @@ export class ProjectsController {
     return this.projectsService.findAll(req.user.id, req.user.role, pageNum, limitNum);
   }
 
+  @Get('archived')
+  @ApiOperation({
+    summary: 'List archived (deleted) projects — admin only',
+    description:
+      'Returns the slim breadcrumb retained after a project is deleted (title, creator snapshot, dates, total cost). Admin role required.',
+  })
+  @ApiResponse({ status: 200, description: 'Archived projects retrieved successfully' })
+  @ApiResponse({ status: 403, description: 'Forbidden — admin role required' })
+  async findArchived(@GetUser('id') userId: string, @GetUser('role') role: string) {
+    if (role !== 'admin') {
+      throw new ForbiddenException('Admin role required');
+    }
+    return this.projectsService.findArchived(userId);
+  }
+
   @Get(':id')
   @ApiOperation({
     summary: 'Get project by ID',
@@ -181,11 +198,9 @@ export class ProjectsController {
     status: 403,
     description: 'Forbidden: Admin access required',
   })
-  async getAdminUsageOverview(@Request() req: any) {
-    const user = req.user;
-
+  async getAdminUsageOverview(@GetUser('id') userId: string, @GetUser('role') role: string) {
     // Check if user is admin
-    if (!user || user.role !== 'admin') {
+    if (!role || role !== 'admin') {
       return {
         status: 403,
         message: 'Forbidden: Admin access required',
@@ -193,6 +208,6 @@ export class ProjectsController {
       };
     }
 
-    return this.projectsService.getAdminUsageOverview();
+    return this.projectsService.getAdminUsageOverview(userId);
   }
 }

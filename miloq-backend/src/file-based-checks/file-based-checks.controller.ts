@@ -80,8 +80,11 @@ export class FileBasedChecksController {
     status: 200,
     description: 'Check runs retrieved successfully',
   })
-  async getCheckRunsByProject(@Param('projectId') projectId: string) {
-    return this.fileBasedChecksService.getCheckRunsByProject(projectId);
+  async getCheckRunsByProject(
+    @Param('projectId') projectId: string,
+    @Req() req: any,
+  ) {
+    return this.fileBasedChecksService.getCheckRunsByProject(projectId, req.user.id);
   }
 
   @Get('runs/:checkRunId')
@@ -102,8 +105,8 @@ export class FileBasedChecksController {
     status: 404,
     description: 'Check run not found',
   })
-  async getCheckRunById(@Param('checkRunId') checkRunId: string) {
-    return this.fileBasedChecksService.getCheckRunById(checkRunId);
+  async getCheckRunById(@Param('checkRunId') checkRunId: string, @Req() req: any) {
+    return this.fileBasedChecksService.getCheckRunById(checkRunId, req.user.id);
   }
 
   @Get('runs/:checkRunId/checks')
@@ -171,6 +174,7 @@ export class FileBasedChecksController {
   })
   async getChecksByRunId(
     @Param('checkRunId') checkRunId: string,
+    @Req() req: any,
     @Query('category') category?: string,
     @Query('checkType') checkType?: string,
     @Query('severity') severity?: string,
@@ -190,7 +194,7 @@ export class FileBasedChecksController {
     const page = pageStr ? parseInt(pageStr, 10) : undefined;
     const limit = limitStr ? parseInt(limitStr, 10) : undefined;
 
-    return this.fileBasedChecksService.getChecksByRunId(checkRunId, {
+    return this.fileBasedChecksService.getChecksByRunId(checkRunId, req.user.id, {
       category,
       checkType,
       severity,
@@ -218,8 +222,8 @@ export class FileBasedChecksController {
     status: 200,
     description: 'Statistics retrieved successfully',
   })
-  async getCheckStats(@Param('checkRunId') checkRunId: string) {
-    return this.fileBasedChecksService.getCheckStats(checkRunId);
+  async getCheckStats(@Param('checkRunId') checkRunId: string, @Req() req: any) {
+    return this.fileBasedChecksService.getCheckStats(checkRunId, req.user.id);
   }
 
   @Get('checks/:checkId')
@@ -240,8 +244,8 @@ export class FileBasedChecksController {
     status: 404,
     description: 'Check not found',
   })
-  async getCheckById(@Param('checkId') checkId: string) {
-    return this.fileBasedChecksService.getCheckById(checkId);
+  async getCheckById(@Param('checkId') checkId: string, @Req() req: any) {
+    return this.fileBasedChecksService.getCheckById(checkId, req.user.id);
   }
 
   @Patch('checks/bulk/confirm')
@@ -326,10 +330,12 @@ export class FileBasedChecksController {
   async updateCheckStatus(
     @Param('checkId') checkId: string,
     @Body() updateDto: UpdateFileBasedCheckStatusDto,
+    @Req() req: any,
   ) {
     return this.fileBasedChecksService.updateCheckStatus(
       checkId,
       updateDto.status,
+      req.user.id,
     );
   }
 
@@ -351,8 +357,8 @@ export class FileBasedChecksController {
     status: 404,
     description: 'Check not found',
   })
-  async getCheckComments(@Param('checkId') checkId: string) {
-    return this.fileBasedChecksService.getCheckComments(checkId);
+  async getCheckComments(@Param('checkId') checkId: string, @Req() req: any) {
+    return this.fileBasedChecksService.getCheckComments(checkId, req.user.id);
   }
 
   @Post('checks/:checkId/comments')

@@ -35,6 +35,14 @@ import { UploadFileDto, XLIFFUploadResponseDto } from './dto/upload-file.dto';
 import { FileType } from '@prisma/client';
 import { GetUser } from '../auth/decorators/get-user.decorator';
 
+function fixFilenameEncoding(file: Express.Multer.File | undefined): void {
+  if (file?.originalname) {
+    file.originalname = Buffer.from(file.originalname, 'latin1').toString(
+      'utf8',
+    );
+  }
+}
+
 @ApiTags('Files')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard)
@@ -111,6 +119,9 @@ export class FilesController {
     @GetUser('id') userId: string,
   ) {
     try {
+      files.xliffFile?.forEach(fixFilenameEncoding);
+      files.termListFile?.forEach(fixFilenameEncoding);
+
       // Validate that at least one file is provided
       const hasXliffFile = files.xliffFile && files.xliffFile.length > 0;
       const hasTermListFile =
@@ -275,6 +286,9 @@ export class FilesController {
     @GetUser('id') userId: string,
   ): Promise<{ jobId: string }> {
     try {
+      files.xliffFile?.forEach(fixFilenameEncoding);
+      files.termListFile?.forEach(fixFilenameEncoding);
+
       // Validate that XLIFF file is provided (Term List is now optional)
       if (!files.xliffFile) {
         throw new BadRequestException('XLIFF file is required');
@@ -518,6 +532,9 @@ export class FilesController {
     @GetUser('id') userId: string,
   ): Promise<XLIFFUploadResponseDto> {
     try {
+      files.xliffFile?.forEach(fixFilenameEncoding);
+      files.termListFile?.forEach(fixFilenameEncoding);
+
       // Validate that at least one file is provided
       if (!files.xliffFile && !files.termListFile) {
         throw new BadRequestException(
