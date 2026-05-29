@@ -14,6 +14,7 @@ import { assertProjectOwnership } from '../common/access/project-access.util';
 import {
   encryptSegment,
   decryptSegment,
+  decryptProject,
 } from '../common/crypto/crypto-records';
 import {
   UpdateSegmentConfirmationDto,
@@ -49,15 +50,15 @@ export class QAAnalysisService {
 
   // Helper method to get project by ID for filename generation
   async getProjectById(projectId: string) {
-    const project = await this.prisma.project.findFirst({
+    const projectRow = await this.prisma.project.findFirst({
       where: { id: projectId },
     });
 
-    if (!project) {
+    if (!projectRow) {
       throw new NotFoundException('Project not found');
     }
 
-    return project;
+    return decryptProject(projectRow, projectRow.userId) as typeof projectRow;
   }
 
   // Helper method to get QA analysis with project for filename generation
@@ -361,13 +362,15 @@ export class QAAnalysisService {
     await assertProjectOwnership(this.prisma, projectId, userId);
 
     // Get project details
-    const project = await this.prisma.project.findFirst({
+    const projectRow = await this.prisma.project.findFirst({
       where: { id: projectId },
     });
 
-    if (!project) {
+    if (!projectRow) {
       throw new NotFoundException('Project not found');
     }
+
+    const project = decryptProject(projectRow, projectRow.userId) as typeof projectRow;
 
     // Get QA analysis and segments
     const qaAnalysis = await this.prisma.qAAnalysis.findFirst({
@@ -1067,13 +1070,15 @@ export class QAAnalysisService {
   ) {
     await assertProjectOwnership(this.prisma, projectId, userId);
 
-    const project = await this.prisma.project.findFirst({
+    const projectRow = await this.prisma.project.findFirst({
       where: { id: projectId },
     });
 
-    if (!project) {
+    if (!projectRow) {
       throw new NotFoundException('Project not found');
     }
+
+    const project = decryptProject(projectRow, projectRow.userId) as typeof projectRow;
 
     // Verify source file exists and belongs to project.
     const sourceFile = await this.prisma.file.findFirst({
@@ -1265,11 +1270,11 @@ export class QAAnalysisService {
   ): Promise<{ jobId: string }> {
     await assertProjectOwnership(this.prisma, projectId, userId);
 
-    const project = await this.prisma.project.findFirst({
+    const projectRowForJob = await this.prisma.project.findFirst({
       where: { id: projectId },
     });
 
-    if (!project) {
+    if (!projectRowForJob) {
       throw new NotFoundException('Project not found');
     }
 
@@ -1824,13 +1829,15 @@ export class QAAnalysisService {
     // Verify project exists and caller owns it
     await assertProjectOwnership(this.prisma, projectId, userId);
 
-    const project = await this.prisma.project.findFirst({
+    const projectRowCpr = await this.prisma.project.findFirst({
       where: { id: projectId },
     });
 
-    if (!project) {
+    if (!projectRowCpr) {
       throw new NotFoundException('Project not found');
     }
+
+    const project = decryptProject(projectRowCpr, projectRowCpr.userId) as typeof projectRowCpr;
 
     // Get all QA analyses for this project
     const qaAnalyses = await this.prisma.qAAnalysis.findMany({
@@ -2260,13 +2267,15 @@ export class QAAnalysisService {
     // Verify project exists and caller owns it
     await assertProjectOwnership(this.prisma, projectId, userId);
 
-    const project = await this.prisma.project.findFirst({
+    const projectRowScr = await this.prisma.project.findFirst({
       where: { id: projectId },
     });
 
-    if (!project) {
+    if (!projectRowScr) {
       throw new NotFoundException('Project not found');
     }
+
+    const project = decryptProject(projectRowScr, projectRowScr.userId) as typeof projectRowScr;
 
     // Data structures for Sheet 1: Issues per file
     // Map: fileName -> { aiQaIssues: [], ruleBasedIssues: [] }

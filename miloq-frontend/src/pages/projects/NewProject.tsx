@@ -153,7 +153,7 @@ export default function NewProject() {
         form.setValue("clientName", newClient.name, {
           shouldValidate: true,
           shouldDirty: true,
-          shouldTouch: true
+          shouldTouch: true,
         });
       }, 100);
 
@@ -206,15 +206,25 @@ export default function NewProject() {
               <AlertDescription className="text-sm text-foreground dark:text-foreground">
                 <ul className="list-disc list-inside space-y-2">
                   <li>
-                    <strong>Each project can only be run for a single language pair.</strong>
-                    {" "}Add your project ID and the language pair will be added to the end once you upload the XLIFF files.
+                    <strong>
+                      Each project can only be run for a single language pair.
+                    </strong>{" "}
+                    Add your project ID and the language pair will be added to
+                    the end once you upload the file(s).
                   </li>
                   <li>
-                    <strong>Example:</strong> <code className="bg-accent/20 dark:bg-accent/30 px-1.5 py-0.5 rounded">BK_145666</code> will become{" "}
-                    <code className="bg-accent/20 dark:bg-accent/30 px-1.5 py-0.5 rounded">BK_145666_en_to_no</code>
+                    <strong>Example:</strong>{" "}
+                    <code className="bg-accent/20 dark:bg-accent/30 px-1.5 py-0.5 rounded">
+                      BK_145666
+                    </code>{" "}
+                    will become{" "}
+                    <code className="bg-accent/20 dark:bg-accent/30 px-1.5 py-0.5 rounded">
+                      BK_145666_en_to_no
+                    </code>
                   </li>
                   <li>
-                    <strong>For each new language pair</strong> (even for the same client), create a new project.
+                    <strong>For each new language pair</strong> (even for the
+                    same client), create a new project.
                   </li>
                 </ul>
               </AlertDescription>
@@ -287,7 +297,12 @@ export default function NewProject() {
             <Button variant="outline" asChild>
               <Link to="/projects">Cancel</Link>
             </Button>
-            <Button id="tour-create-project-btn" type="submit" disabled={isLoading} variant="secondary">
+            <Button
+              id="tour-create-project-btn"
+              type="submit"
+              disabled={isLoading}
+              variant="secondary"
+            >
               {isLoading ? (
                 <>
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />

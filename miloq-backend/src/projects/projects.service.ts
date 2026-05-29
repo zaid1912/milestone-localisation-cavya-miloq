@@ -13,6 +13,10 @@ import {
   assertProjectOwnership,
   maskClientName,
 } from '../common/access/project-access.util';
+import {
+  encryptProject,
+  decryptProject,
+} from '../common/crypto/crypto-records';
 
 @Injectable()
 export class ProjectsService {
@@ -22,18 +26,21 @@ export class ProjectsService {
   ) {}
 
   async create(createProjectDto: CreateProjectDto, userId: string) {
-    return this.prisma.project.create({
-      data: {
+    const created = await this.prisma.project.create({
+      data: encryptProject(
+        {
+          userId,
+          title: createProjectDto.title,
+          description: createProjectDto.description,
+          sourceLanguage: createProjectDto.sourceLanguage || '',
+          targetLanguage: createProjectDto.targetLanguage || '',
+          clientName: createProjectDto.clientName,
+          status: createProjectDto.status || ProjectStatus.draft,
+          progress: createProjectDto.progress || 0,
+          creator: createProjectDto.creator,
+        },
         userId,
-        title: createProjectDto.title,
-        description: createProjectDto.description,
-        sourceLanguage: createProjectDto.sourceLanguage || '',
-        targetLanguage: createProjectDto.targetLanguage || '',
-        clientName: createProjectDto.clientName,
-        status: createProjectDto.status || ProjectStatus.draft,
-        progress: createProjectDto.progress || 0,
-        creator: createProjectDto.creator,
-      },
+      ),
       include: {
         user: {
           select: {
@@ -44,6 +51,7 @@ export class ProjectsService {
         },
       },
     });
+    return decryptProject(created, userId);
   }
 
   async findAll(userId: string, userRole: string, page?: number, limit?: number) {
@@ -76,7 +84,10 @@ export class ProjectsService {
         },
         orderBy: { createdAt: 'desc' },
       });
-      return userRole === 'admin' ? maskClientName(rows, userId) : rows;
+      const decrypted = rows.map((p) => decryptProject(p, p.userId));
+      return userRole === 'admin'
+        ? maskClientName(decrypted, userId)
+        : decrypted;
     }
 
     // Pagination logic
@@ -117,8 +128,13 @@ export class ProjectsService {
 
     const totalPages = Math.ceil(total / limit);
 
+    const decryptedData = data.map((p) => decryptProject(p, p.userId));
+
     return {
-      data: userRole === 'admin' ? maskClientName(data, userId) : data,
+      data:
+        userRole === 'admin'
+          ? maskClientName(decryptedData, userId)
+          : decryptedData,
       meta: {
         total,
         page,
@@ -164,7 +180,7 @@ export class ProjectsService {
       throw new NotFoundException('Project not found');
     }
 
-    return project;
+    return decryptProject(project, project.userId);
   }
 
   async update(id: string, updateProjectDto: UpdateProjectDto, userId: string, userRole?: string) {
@@ -195,10 +211,11 @@ export class ProjectsService {
       }
     }
 
-    return this.prisma.project.update({
+    const updated = await this.prisma.project.update({
       where: { id },
-      data: updateProjectDto,
+      data: encryptProject({ ...updateProjectDto }, project.userId),
     });
+    return decryptProject(updated, project.userId);
   }
 
   async remove(id: string, userId: string, userRole: string) {
@@ -233,18 +250,22 @@ export class ProjectsService {
       this.prisma.file.count({ where: { projectId: id } }),
     ]);
 
+    // Snapshot plaintext clientName into the archive (archive is admin-only
+    // billing breadcrumb and is already protected by per-row masking).
+    const decryptedProject = decryptProject(project, project.userId);
+
     await this.prisma.$transaction(async (tx) => {
       await tx.projectArchive.create({
         data: {
-          id: project.id,
-          title: project.title,
-          sourceLanguage: project.sourceLanguage ?? null,
-          targetLanguage: project.targetLanguage ?? null,
-          clientName: project.clientName ?? null,
-          userId: project.userId,
+          id: decryptedProject.id,
+          title: decryptedProject.title,
+          sourceLanguage: decryptedProject.sourceLanguage ?? null,
+          targetLanguage: decryptedProject.targetLanguage ?? null,
+          clientName: decryptedProject.clientName ?? null,
+          userId: decryptedProject.userId,
           userName: creator?.name ?? 'Unknown',
           userEmail: creator?.email ?? '',
-          createdAt: project.createdAt,
+          createdAt: decryptedProject.createdAt,
           deletedBy: userId,
           totalCostUSD: costAgg._sum.totalCostUSD ?? 0,
           qaAnalysisCount: qaCount,
@@ -308,6 +329,23 @@ export class ProjectsService {
       },
     });
 
+    // Aggregate style-guide auto-fill costs per project
+    const allStyleGuideStats = await this.prisma.style_guide_analyses.groupBy({
+      by: ['projectId'],
+      where: { projectId: { not: null } },
+      _sum: { costUSD: true },
+      _count: { _all: true },
+    });
+    const styleGuideMap = new Map(
+      allStyleGuideStats.map((s) => [
+        s.projectId as string,
+        {
+          costUSD: Number(s._sum.costUSD) || 0,
+          calls: s._count._all,
+        },
+      ]),
+    );
+
     // Create a map for quick lookup
     const statsMap = new Map(
       allQAStats.map((stat) => [
@@ -322,8 +360,13 @@ export class ProjectsService {
       ]),
     );
 
+    // Decrypt each project with its own owner's userId before downstream
+    // shaping; the per-row maskClientName below still applies for admins
+    // viewing projects they didn't create.
+    const decryptedProjects = projects.map((p) => decryptProject(p, p.userId));
+
     // Map projects to include metrics
-    const projectsWithMetrics = projects.map((project) => {
+    const projectsWithMetrics = decryptedProjects.map((project) => {
       const qaStats = statsMap.get(project.id) || {
         claudeInputTokens: 0,
         claudeOutputTokens: 0,
@@ -366,6 +409,8 @@ export class ProjectsService {
           geminiTokens: totalGeminiTokens,
           qaAnalysesCount: project._count.qaAnalyses,
           files: filesByType,
+          styleGuideCostUSD: styleGuideMap.get(project.id)?.costUSD || 0,
+          styleGuideAutofills: styleGuideMap.get(project.id)?.calls || 0,
         },
         deleted: false,
       };
@@ -393,6 +438,8 @@ export class ProjectsService {
         geminiTokens: 0,
         qaAnalysesCount: a.qaAnalysisCount,
         files: { xliff: 0, termList: 0, styleGuide: 0, result: 0, total: a.fileCount },
+        styleGuideCostUSD: 0,
+        styleGuideAutofills: 0,
       },
       deleted: true,
     }));

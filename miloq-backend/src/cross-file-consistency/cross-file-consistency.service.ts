@@ -21,6 +21,7 @@ import { assertProjectOwnership } from '../common/access/project-access.util';
 import {
   encryptConsistencyCheck,
   decryptConsistencyCheck,
+  decryptProject,
 } from '../common/crypto/crypto-records';
 
 @Injectable()
@@ -111,13 +112,16 @@ export class CrossFileConsistencyService {
   ) {
     try {
       // Fetch project languages once (needed for any CSV files)
-      const projectForLanguages =
+      const projectForLanguagesRow =
         files.length > 0
           ? await this.prisma.project.findUnique({
               where: { id: files[0].projectId },
               select: { sourceLanguage: true, targetLanguage: true },
             })
           : null;
+      const projectForLanguages = projectForLanguagesRow
+        ? (decryptProject(projectForLanguagesRow as any, '') as typeof projectForLanguagesRow)
+        : null;
 
       // Parse all source files (XLIFF or CSV)
       const xliffFilesData: XLIFFFileData[] = await Promise.all(

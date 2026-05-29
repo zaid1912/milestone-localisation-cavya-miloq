@@ -80,6 +80,8 @@ interface ProjectUsageMetrics {
       result: number;
       total: number;
     };
+    styleGuideCostUSD?: number;
+    styleGuideAutofills?: number;
   };
   deleted?: boolean;
   deletedAt?: string;
@@ -90,6 +92,7 @@ type SortField =
   | "creator"
   | "client"
   | "cost"
+  | "styleGuide"
   | "tokens"
   | "files"
   | "analyses"
@@ -174,6 +177,10 @@ export default function Usage() {
           aValue = a.metrics.totalCostUSD;
           bValue = b.metrics.totalCostUSD;
           break;
+        case "styleGuide":
+          aValue = a.metrics.styleGuideCostUSD ?? 0;
+          bValue = b.metrics.styleGuideCostUSD ?? 0;
+          break;
         case "tokens":
           aValue = a.metrics.totalTokens;
           bValue = b.metrics.totalTokens;
@@ -225,12 +232,17 @@ export default function Usage() {
   const totals = useMemo(() => {
     return projects.reduce(
       (acc, project) => ({
-        cost: acc.cost + project.metrics.totalCostUSD,
+        cost:
+          acc.cost +
+          project.metrics.totalCostUSD +
+          (project.metrics.styleGuideCostUSD ?? 0),
         tokens: acc.tokens + project.metrics.totalTokens,
         files: acc.files + project.metrics.files.total,
         analyses: acc.analyses + project.metrics.qaAnalysesCount,
+        styleGuideCost:
+          acc.styleGuideCost + (project.metrics.styleGuideCostUSD ?? 0),
       }),
-      { cost: 0, tokens: 0, files: 0, analyses: 0 },
+      { cost: 0, tokens: 0, files: 0, analyses: 0, styleGuideCost: 0 },
     );
   }, [projects]);
 
@@ -435,6 +447,7 @@ export default function Usage() {
       "Email",
       "Client",
       "Cost (USD)",
+      "Style Guide Cost (USD)",
       "Tokens",
       "Files",
       "Analyses",
@@ -447,6 +460,7 @@ export default function Usage() {
       `"${p.user?.email || ""}"`,
       `"${(p.clientName ?? "").replace(/"/g, '""')}"`,
       p.metrics.totalCostUSD.toFixed(6),
+      (p.metrics.styleGuideCostUSD ?? 0).toFixed(6),
       p.metrics.totalTokens,
       p.metrics.files.total,
       p.metrics.qaAnalysesCount,
@@ -603,7 +617,7 @@ export default function Usage() {
                     <Table className="table-fixed w-full">
                       <TableHeader className="sticky top-0 bg-background z-10">
                         <TableRow>
-                          <TableHead className="w-[20%] px-4">
+                          <TableHead className="w-[17%] px-4">
                             <Button
                               variant="ghost"
                               onClick={() => toggleSort("title")}
@@ -613,7 +627,7 @@ export default function Usage() {
                               {getSortIcon("title")}
                             </Button>
                           </TableHead>
-                          <TableHead className="w-[15%] px-4 hidden sm:table-cell">
+                          <TableHead className="w-[12%] px-4 hidden sm:table-cell">
                             <Button
                               variant="ghost"
                               onClick={() => toggleSort("creator")}
@@ -623,7 +637,7 @@ export default function Usage() {
                               {getSortIcon("creator")}
                             </Button>
                           </TableHead>
-                          <TableHead className="w-[12%] px-4 hidden sm:table-cell">
+                          <TableHead className="w-[10%] px-4 hidden sm:table-cell">
                             <Button
                               variant="ghost"
                               onClick={() => toggleSort("client")}
@@ -633,47 +647,57 @@ export default function Usage() {
                               {getSortIcon("client")}
                             </Button>
                           </TableHead>
-                          <TableHead className="w-[12%] px-4 hidden sm:table-cell">
+                          <TableHead className="w-[11%] px-4 hidden sm:table-cell">
                             <Button
                               variant="ghost"
                               onClick={() => toggleSort("cost")}
                               className="h-8 p-0 hover:bg-transparent hover:text-foreground font-medium w-full justify-end"
                             >
-                              {getSortIcon("cost", "left")}
                               Cost (USD)
+                              {getSortIcon("cost")}
                             </Button>
                           </TableHead>
                           <TableHead className="w-[11%] px-4 hidden lg:table-cell">
                             <Button
                               variant="ghost"
+                              onClick={() => toggleSort("styleGuide")}
+                              className="h-8 p-0 hover:bg-transparent hover:text-foreground font-medium w-full justify-end"
+                            >
+                              Style guide
+                              {getSortIcon("styleGuide")}
+                            </Button>
+                          </TableHead>
+                          <TableHead className="w-[10%] px-4 hidden lg:table-cell">
+                            <Button
+                              variant="ghost"
                               onClick={() => toggleSort("tokens")}
                               className="h-8 p-0 hover:bg-transparent hover:text-foreground font-medium w-full justify-end"
                             >
-                              {getSortIcon("tokens", "left")}
                               Tokens
+                              {getSortIcon("tokens")}
                             </Button>
                           </TableHead>
-                          <TableHead className="w-[8%] px-4 hidden md:table-cell">
+                          <TableHead className="w-[7%] px-4 hidden md:table-cell">
                             <Button
                               variant="ghost"
                               onClick={() => toggleSort("files")}
                               className="h-8 p-0 hover:bg-transparent hover:text-foreground font-medium w-full justify-end"
                             >
-                              {getSortIcon("files", "left")}
                               Files
+                              {getSortIcon("files")}
                             </Button>
                           </TableHead>
-                          <TableHead className="w-[10%] px-4 hidden md:table-cell">
+                          <TableHead className="w-[9%] px-4 hidden md:table-cell">
                             <Button
                               variant="ghost"
                               onClick={() => toggleSort("analyses")}
                               className="h-8 p-0 hover:bg-transparent hover:text-foreground font-medium w-full justify-end"
                             >
-                              {getSortIcon("analyses", "left")}
                               Analyses
+                              {getSortIcon("analyses")}
                             </Button>
                           </TableHead>
-                          <TableHead className="w-[12%] px-4 hidden lg:table-cell">
+                          <TableHead className="w-[13%] px-4 hidden lg:table-cell">
                             <Button
                               variant="ghost"
                               onClick={() => toggleSort("updated")}
@@ -742,6 +766,18 @@ export default function Usage() {
                             </TableCell>
                             <TableCell className="px-4 text-right font-mono text-sm hidden sm:table-cell">
                               {formatCost(project.metrics.totalCostUSD)}
+                            </TableCell>
+                            <TableCell
+                              className="px-4 text-right font-mono text-sm hidden lg:table-cell"
+                              title={
+                                project.metrics.styleGuideAutofills
+                                  ? `${project.metrics.styleGuideAutofills} auto-fill(s)`
+                                  : undefined
+                              }
+                            >
+                              {project.metrics.styleGuideCostUSD
+                                ? formatCost(project.metrics.styleGuideCostUSD)
+                                : "—"}
                             </TableCell>
                             <TableCell className="px-4 text-right font-mono text-sm hidden lg:table-cell">
                               {formatNumber(project.metrics.totalTokens)}

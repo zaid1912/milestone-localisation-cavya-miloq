@@ -92,3 +92,42 @@ export const decryptComment = <T extends Record<string, any>>(
   ...r,
   content: dec(r.content, uid),
 });
+
+// Project (table projects)
+export const encryptProject = <T extends Record<string, any>>(
+  r: T,
+  uid: string,
+): T => ({
+  ...r,
+  clientName: enc(r.clientName, uid),
+  projectInstructions: enc(r.projectInstructions, uid),
+  description: enc(r.description, uid),
+});
+
+export const decryptProject = <T extends Record<string, any>>(
+  r: T,
+  uid: string,
+): T => ({
+  ...r,
+  clientName: dec(r.clientName, uid),
+  projectInstructions: dec(r.projectInstructions, uid),
+  description: dec(r.description, uid),
+});
+
+// Client (table clients) — encrypts the `name` column. Key is the owner's
+// userId (every client row has a userId).
+export const encryptClient = <T extends Record<string, any>>(
+  r: T,
+  uid: string,
+): T => ({
+  ...r,
+  name: enc(r.name, uid),
+});
+
+export const decryptClient = <T extends Record<string, any>>(
+  r: T,
+  uid: string,
+): T => ({
+  ...r,
+  name: dec(r.name, uid),
+});

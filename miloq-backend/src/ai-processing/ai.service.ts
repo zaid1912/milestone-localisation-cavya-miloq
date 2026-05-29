@@ -1205,11 +1205,20 @@ Target: ${segment.targetText}`;
   }
 
   async analyzeStyleGuide(file: Express.Multer.File): Promise<{
-    tone: string;
-    genderHandling: string;
-    styleGuideHighlights: string;
-    audience: string;
+    fields: {
+      tone: string;
+      genderHandling: string;
+      styleGuideHighlights: string;
+      audience: string;
+    };
+    usage: {
+      model: string;
+      inputTokens: number;
+      outputTokens: number;
+      costUSD: number;
+    };
   }> {
+    const model = 'claude-sonnet-4-5-20250929';
     if (!file || !file.buffer || file.buffer.length === 0) {
       throw new BadRequestException('Style guide file appears to be empty');
     }
@@ -1286,7 +1295,7 @@ Target: ${segment.targetText}`;
     let response: Anthropic.Message;
     try {
       response = await this.anthropic.messages.create({
-        model: 'claude-sonnet-4-5-20250929',
+        model,
         max_tokens: 1024,
         tools: [tool],
         tool_choice: { type: 'tool', name: 'auto_fill_instructions' },
@@ -1329,11 +1338,23 @@ Target: ${segment.targetText}`;
       );
     }
 
+    const inputTokens = response.usage?.input_tokens ?? 0;
+    const outputTokens = response.usage?.output_tokens ?? 0;
+    const costUSD = this.calculateCost(
+      inputTokens,
+      outputTokens,
+      'claude',
+      model,
+    );
+
     return {
-      tone: this.fitToCap(input.tone, 350),
-      genderHandling: this.fitToCap(input.genderHandling, 350),
-      styleGuideHighlights: this.fitToCap(input.styleGuideHighlights, 500),
-      audience: this.fitToCap(input.audience, 350),
+      fields: {
+        tone: this.fitToCap(input.tone, 350),
+        genderHandling: this.fitToCap(input.genderHandling, 350),
+        styleGuideHighlights: this.fitToCap(input.styleGuideHighlights, 500),
+        audience: this.fitToCap(input.audience, 350),
+      },
+      usage: { model, inputTokens, outputTokens, costUSD },
     };
   }
 

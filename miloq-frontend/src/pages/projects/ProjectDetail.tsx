@@ -1092,7 +1092,7 @@ export default function ProjectDetail() {
     if (!file) return;
     setIsAnalyzingStyleGuide(true);
     try {
-      const data = await styleGuideApi.analyze(file);
+      const data = await styleGuideApi.analyze(file, id);
       setProjectInstructions((prev) => ({
         ...prev,
         tone: data.tone,

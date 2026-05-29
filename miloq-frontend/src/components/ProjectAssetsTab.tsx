@@ -15,7 +15,6 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
-import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { FileUpload } from "@/components/ui/FileUpload";
 import {
@@ -815,7 +814,7 @@ export const ProjectAssetsTab: React.FC<ProjectAssetsTabProps> = ({
                   <p className="text-xs text-yellow-800">
                     The character limit is 350
                   </p>
-                  <Input
+                  <Textarea
                     id="audience"
                     placeholder="Target audience for the translations..."
                     value={audience}
@@ -824,6 +823,7 @@ export const ProjectAssetsTab: React.FC<ProjectAssetsTabProps> = ({
                     disabled={
                       isRunningQA || isUploading || isAnalyzingStyleGuide
                     }
+                    className="min-h-[120px]"
                   />
                 </div>
 
