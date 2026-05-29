@@ -31,6 +31,7 @@ import {
   decryptFileBasedCheck,
   encryptComment,
   decryptComment,
+  decryptProject,
 } from '../common/crypto/crypto-records';
 
 @Injectable()
@@ -124,13 +125,16 @@ export class FileBasedChecksService {
       // once so we can read its source/target language for any CSV files
       // encountered below (CSV parser needs languages passed in — they're set
       // on the Project row at upload time).
-      const projectForLanguages =
+      const projectForLanguagesRow =
         files.length > 0
           ? await this.prisma.project.findUnique({
               where: { id: files[0].projectId },
               select: { sourceLanguage: true, targetLanguage: true },
             })
           : null;
+      const projectForLanguages = projectForLanguagesRow
+        ? (decryptProject(projectForLanguagesRow as any, '') as typeof projectForLanguagesRow)
+        : null;
 
       let termList: Array<{ source: string; target: string }> | null = null;
 

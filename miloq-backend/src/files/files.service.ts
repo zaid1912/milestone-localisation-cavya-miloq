@@ -15,6 +15,7 @@ import { AIProvidersService } from '../ai-providers/ai-providers.service';
 import { AuthService } from '../auth/auth.service';
 import { toLanguageCode } from './language-codes';
 import { assertProjectOwnership } from '../common/access/project-access.util';
+import { decryptProject } from '../common/crypto/crypto-records';
 
 @Injectable()
 export class FilesService {
@@ -48,9 +49,10 @@ export class FilesService {
 
     await assertProjectOwnership(this.prisma, uploadDto.projectId, userId);
 
-    const project = await this.prisma.project.findFirstOrThrow({
+    const projectRowUfo = await this.prisma.project.findFirstOrThrow({
       where: { id: uploadDto.projectId },
     });
+    const project = decryptProject(projectRowUfo, projectRowUfo.userId) as typeof projectRowUfo;
 
     await progressCallback(20);
 
@@ -242,9 +244,10 @@ export class FilesService {
 
     await assertProjectOwnership(this.prisma, uploadDto.projectId, userId);
 
-    const project = await this.prisma.project.findFirstOrThrow({
+    const projectRowProg = await this.prisma.project.findFirstOrThrow({
       where: { id: uploadDto.projectId },
     });
+    const project = decryptProject(projectRowProg, projectRowProg.userId) as typeof projectRowProg;
 
     await progressCallback(10);
 
@@ -696,9 +699,10 @@ export class FilesService {
     // Assert caller owns the project before uploading
     await assertProjectOwnership(this.prisma, uploadDto.projectId, userId);
 
-    const project = await this.prisma.project.findFirstOrThrow({
+    const projectRowLeg = await this.prisma.project.findFirstOrThrow({
       where: { id: uploadDto.projectId },
     });
+    const project = decryptProject(projectRowLeg, projectRowLeg.userId);
 
     // Check if project already has uploaded files (prevent duplicate uploads)
     const existingFiles = await this.prisma.file.findFirst({
