@@ -308,6 +308,23 @@ export class ProjectsService {
       },
     });
 
+    // Aggregate style-guide auto-fill costs per project
+    const allStyleGuideStats = await this.prisma.style_guide_analyses.groupBy({
+      by: ['projectId'],
+      where: { projectId: { not: null } },
+      _sum: { costUSD: true },
+      _count: { _all: true },
+    });
+    const styleGuideMap = new Map(
+      allStyleGuideStats.map((s) => [
+        s.projectId as string,
+        {
+          costUSD: Number(s._sum.costUSD) || 0,
+          calls: s._count._all,
+        },
+      ]),
+    );
+
     // Create a map for quick lookup
     const statsMap = new Map(
       allQAStats.map((stat) => [
@@ -366,6 +383,8 @@ export class ProjectsService {
           geminiTokens: totalGeminiTokens,
           qaAnalysesCount: project._count.qaAnalyses,
           files: filesByType,
+          styleGuideCostUSD: styleGuideMap.get(project.id)?.costUSD || 0,
+          styleGuideAutofills: styleGuideMap.get(project.id)?.calls || 0,
         },
         deleted: false,
       };
@@ -393,6 +412,8 @@ export class ProjectsService {
         geminiTokens: 0,
         qaAnalysesCount: a.qaAnalysisCount,
         files: { xliff: 0, termList: 0, styleGuide: 0, result: 0, total: a.fileCount },
+        styleGuideCostUSD: 0,
+        styleGuideAutofills: 0,
       },
       deleted: true,
     }));

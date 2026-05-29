@@ -383,7 +383,10 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
     let projectName = "project";
     try {
       const project = await projectsApi.getOne(projectId);
-      projectName = project.title.replace(/[^a-zA-Z0-9_-]/g, "_");
+      // Allow Unicode word characters (Korean, CJK, Arabic, etc.) so
+      // non-Latin project names survive in the downloaded filename. Only
+      // strip OS-reserved separators that would corrupt the filename.
+      projectName = (project.title || "project").replace(/[\\/:*?"<>|]/g, "_");
     } catch {
       // ignore
     }
@@ -458,7 +461,7 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
 
     const date = new Date().toISOString().split("T")[0];
     const runName =
-      selectedRun?.runName?.replace(/[^a-zA-Z0-9_-]/g, "_") || "export";
+      selectedRun?.runName?.replace(/[\\/:*?"<>|]/g, "_") || "export";
     const filename = `Rule-QA-${projectName}-${runName}-${date}.xlsx`;
 
     XLSX.writeFile(workbook, filename);

@@ -241,9 +241,13 @@ export interface StyleGuideAnalysis {
 }
 
 export const styleGuideApi = {
-  analyze: async (file: File): Promise<StyleGuideAnalysis> => {
+  analyze: async (
+    file: File,
+    projectId?: string,
+  ): Promise<StyleGuideAnalysis> => {
     const form = new FormData();
     form.append("file", file);
+    if (projectId) form.append("projectId", projectId);
     const response = await api.post<StyleGuideAnalysis>(
       "/style-guide/analyze",
       form,
