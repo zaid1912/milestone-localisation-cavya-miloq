@@ -979,6 +979,10 @@ Common Issues:
         skip_empty_lines: true,
         relax_column_count: true,
         bom: true,
+        // Tolerate malformed quoting (e.g. a stray ";" after a closing quote). Without this the parser hard-fails
+        // with CSV_INVALID_CLOSING_QUOTE. The residual junk is cleaned at
+        // parse time in parseCSVForBilingual via cleanBilingualCell().
+        relax_quotes: true,
       });
 
       if (!rows || rows.length === 0) {
@@ -1038,6 +1042,9 @@ Common Issues:
       skip_empty_lines: true,
       relax_column_count: true,
       bom: true,
+      // See validateBilingualCSVContent: tolerate malformed quoting instead
+      // of throwing. cleanBilingualCell() below removes any residual quotes
+      relax_quotes: true,
     });
 
     if (!rows || rows.length === 0) {
@@ -1052,8 +1059,8 @@ Common Issues:
       const row = rows[i];
       if (!row || row.length < 2) continue;
 
-      const sourceText = (row[0] || '').trim();
-      const targetText = (row[1] || '').trim();
+      const sourceText = this.cleanBilingualCell(row[0]);
+      const targetText = this.cleanBilingualCell(row[1]);
 
       // Skip rows with no source text (no segment to QA)
       if (!sourceText) continue;
@@ -1076,6 +1083,24 @@ Common Issues:
       sourceLanguage,
       targetLanguage,
     };
+  }
+
+  /**
+   * Normalises a single CSV cell coming out of the (lenient) bilingual parser.
+   *
+   * With `relax_quotes: true`, a malformed field such as `"Política";` is
+   * returned verbatim (leading quote, closing quote, and the stray trailing
+   * `;` all preserved) rather than throwing.
+   */
+  private cleanBilingualCell(value: string | undefined | null): string {
+    let v = (value || '').trim();
+
+    if (v.startsWith('"')) {
+      const closingIdx = v.indexOf('"', 1);
+      v = closingIdx !== -1 ? v.slice(1, closingIdx) : v.slice(1);
+    }
+
+    return v.trim();
   }
 
   /**

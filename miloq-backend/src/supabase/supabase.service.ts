@@ -188,7 +188,8 @@ export class SupabaseService {
   private sanitizeFileName(fileName: string): string {
     // Extract file extension
     const lastDotIndex = fileName.lastIndexOf('.');
-    const name = lastDotIndex > 0 ? fileName.substring(0, lastDotIndex) : fileName;
+    const name =
+      lastDotIndex > 0 ? fileName.substring(0, lastDotIndex) : fileName;
     const extension = lastDotIndex > 0 ? fileName.substring(lastDotIndex) : '';
 
     // Replace Unicode and special characters with safe alternatives
@@ -205,13 +206,18 @@ export class SupabaseService {
       .replace(/[ñ]/g, 'n')
       .replace(/[ç]/g, 'c')
       .replace(/[ß]/g, 'ss')
-      .replace(/[äöü]/g, match => ({ 'ä': 'ae', 'ö': 'oe', 'ü': 'ue' }[match] || match))
+      .replace(
+        /[äöü]/g,
+        (match) => ({ ä: 'ae', ö: 'oe', ü: 'ue' })[match] || match,
+      )
       // Replace remaining non-ASCII characters with underscore
       .replace(/[^\x00-\x7F]/g, '_')
-      // Replace special characters that might cause issues in URLs/paths
-      .replace(/[<>:"/\\|?*]/g, '_')
       // Replace spaces and other whitespace with underscores
       .replace(/\s+/g, '_')
+      // Whitelist storage-safe characters only. Supabase Storage rejects keys
+      // containing characters like [ ] ( ) and others ("Invalid key" error),
+      // so keep only alphanumerics, dot, dash and underscore; replace the rest.
+      .replace(/[^a-zA-Z0-9._-]/g, '_')
       // Remove multiple consecutive underscores
       .replace(/_+/g, '_')
       // Remove leading/trailing underscores
@@ -222,9 +228,10 @@ export class SupabaseService {
 
     // Limit filename length to prevent issues (keep under 200 chars total)
     const maxNameLength = 180 - extension.length;
-    const truncatedName = finalName.length > maxNameLength
-      ? finalName.substring(0, maxNameLength)
-      : finalName;
+    const truncatedName =
+      finalName.length > maxNameLength
+        ? finalName.substring(0, maxNameLength)
+        : finalName;
 
     return truncatedName + extension;
   }
