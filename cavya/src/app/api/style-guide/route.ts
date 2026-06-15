@@ -15,6 +15,7 @@ import {
   shouldChunkTextContent,
   splitTextIntoChunks,
 } from "@/utils/pdfChunking";
+import { streamWithHeartbeat } from "@/lib/streamWithHeartbeat";
 
 interface StyleGuideRequest {
   content: string;
@@ -37,7 +38,15 @@ interface StyleGuideRequest {
 // Match Vercel project-level Function Max Duration setting
 export const maxDuration = 800;
 
+// The HTTP response is streamed with keep-alive heartbeats so corporate
+// proxies (e.g. Zscaler) don't reset the idle connection during the long AI
+// generation. `core` holds the original, unchanged handler logic; the exported
+// POST wraps it. See lib/streamWithHeartbeat.ts.
 export async function POST(request: NextRequest) {
+  return streamWithHeartbeat(() => core(request));
+}
+
+async function core(request: NextRequest) {
   // Hoisted so the outer catch can clean up the placeholder row if the AI call throws.
   let placeholderStyleGuideId: string | null = null;
   let supabaseForCleanup: Awaited<ReturnType<typeof createClient>> | null =
