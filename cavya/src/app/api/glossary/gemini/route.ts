@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { streamWithHeartbeat } from "@/lib/streamWithHeartbeat";
 import { NextRequest } from "next/server";
 import { getActiveModel, MAX_NUMBER_OF_REVISIONS } from "@/utils/constants";
 import {
@@ -16,6 +17,10 @@ import { createAdminClient } from "@/utils/supabase/admin";
 export const maxDuration = 800;
 
 export async function POST(request: NextRequest) {
+  return streamWithHeartbeat(() => core(request));
+}
+
+async function core(request: NextRequest) {
   // Hoisted so the outer catch can clean up the placeholder row if the AI call throws.
   let placeholderGlossaryId: string | null = null;
   let supabaseForCleanup: Awaited<ReturnType<typeof createClient>> | null =

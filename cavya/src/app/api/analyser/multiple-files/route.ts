@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { streamWithHeartbeat } from "@/lib/streamWithHeartbeat";
 
 import { createClient } from "@/utils/supabase/server";
 import { MAX_NUMBER_OF_REVISIONS } from "@/utils/constants";
@@ -30,6 +31,10 @@ interface AnalyserMultipleFilesRequest {
 }
 
 export async function POST(request: NextRequest) {
+  return streamWithHeartbeat(() => core(request));
+}
+
+async function core(request: NextRequest) {
   // Hoisted so the outer catch can clean up the placeholder row if the AI call throws.
   let placeholderAnalyserId: string | null = null;
   let supabaseForCleanup: Awaited<ReturnType<typeof createClient>> | null = null;
