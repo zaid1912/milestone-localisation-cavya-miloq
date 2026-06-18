@@ -30,6 +30,8 @@ export const CHUNKING_CONFIG = {
 
   // Maximum chunks per request
   MAX_CHUNKS: 10,
+
+  CHUNK_CONCURRENCY: 4,
 } as const;
 
 /**
@@ -420,6 +422,40 @@ export function estimateChunkingTime(
   const mergingOverhead = Math.min(totalChunks * 2, 10); // Max 10 seconds overhead
 
   return processingTime + mergingOverhead;
+}
+
+/**
+ * Run an async mapper over items with a bounded number of concurrent tasks.
+ *
+ * Results are returned in the SAME order as `items` (regardless of which
+ * task finishes first), so chunk ordering is preserved for merging. If any
+ * task rejects, the returned promise rejects (matching the previous
+ * sequential behavior where one failed chunk failed the whole request).
+ *
+ * @param items - Items to process
+ * @param limit - Maximum number of in-flight tasks at any time
+ * @param fn - Async mapper receiving (item, index)
+ * @returns Results in input order
+ */
+export async function mapWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  fn: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results: R[] = new Array(items.length);
+  const effectiveLimit = Math.max(1, Math.min(limit, items.length));
+  let nextIndex = 0;
+
+  const worker = async (): Promise<void> => {
+    for (;;) {
+      const current = nextIndex++;
+      if (current >= items.length) return;
+      results[current] = await fn(items[current], current);
+    }
+  };
+
+  await Promise.all(Array.from({ length: effectiveLimit }, () => worker()));
+  return results;
 }
 
 /**

@@ -14,6 +14,8 @@ import { createAdminClient } from "@/utils/supabase/admin";
 import {
   shouldChunkTextContent,
   splitTextIntoChunks,
+  mapWithConcurrency,
+  CHUNKING_CONFIG,
 } from "@/utils/pdfChunking";
 import { streamWithHeartbeat } from "@/lib/streamWithHeartbeat";
 
@@ -414,82 +416,99 @@ async function core(request: NextRequest) {
           chunkCheck.totalChunks,
         );
 
-        const styleGuideResults: string[] = [];
-        let totalInputTokens = 0;
-        let totalOutputTokens = 0;
+        // The prompt template is identical for every chunk — fetch it once
+        // instead of re-querying the DB per chunk.
+        const promptTemplate = await fetchPromptFromDB(
+          supabase,
+          "style_guide_prompt",
+        );
 
-        // Process each chunk
-        for (let i = 0; i < textChunks.length; i++) {
-          console.log(
-            `Processing chunk ${i + 1}/${textChunks.length} (${textChunks[i].length} characters)...`,
-          );
+        // Process chunks concurrently (bounded). Chunks are independent and
+        // concatenated afterwards, so running them in parallel makes total
+        // time ≈ the slowest chunk instead of the sum.
+        const chunkOutcomes = await mapWithConcurrency(
+          textChunks,
+          CHUNKING_CONFIG.CHUNK_CONCURRENCY,
+          async (chunkText, i) => {
+            console.log(
+              `Processing chunk ${i + 1}/${textChunks.length} (${chunkText.length} characters)...`,
+            );
 
-          const promptTemplate = await fetchPromptFromDB(
-            supabase,
-            "style_guide_prompt",
-          );
+            const chunkPayload = {
+              content: chunkText,
+              source_language,
+              target_languages: Array.isArray(target_languages)
+                ? target_languages.join(", ")
+                : String(target_languages),
+              documentType,
+              client,
+              audience,
+            };
 
-          const chunkPayload = {
-            content: textChunks[i],
-            source_language,
-            target_languages: Array.isArray(target_languages)
-              ? target_languages.join(", ")
-              : String(target_languages),
-            documentType,
-            client,
-            audience,
-          };
+            const sanitizedPayload = Object.fromEntries(
+              Object.entries(chunkPayload).map(([key, value]) => [
+                key,
+                value ?? "",
+              ]),
+            );
 
-          const sanitizedPayload = Object.fromEntries(
-            Object.entries(chunkPayload).map(([key, value]) => [
-              key,
-              value ?? "",
-            ]),
-          );
+            const chunkPrompt = processPromptTemplate(
+              promptTemplate.preprompt_text,
+              promptTemplate.prompt_text,
+              sanitizedPayload,
+            );
 
-          const chunkPrompt = processPromptTemplate(
-            promptTemplate.preprompt_text,
-            promptTemplate.prompt_text,
-            sanitizedPayload,
-          );
+            // Add chunking context to the prompt
+            const chunkNote =
+              textChunks.length > 1
+                ? `\n\nNote: This is part ${i + 1} of ${
+                    textChunks.length
+                  } of the document. Generate style guide recommendations for this section.`
+                : "";
 
-          // Add chunking context to the prompt
-          const chunkNote =
-            textChunks.length > 1
-              ? `\n\nNote: This is part ${i + 1} of ${
-                  textChunks.length
-                } of the document. Generate style guide recommendations for this section.`
-              : "";
+            const chunkCompletion = await generateCompletion(
+              MODEL?.keyname,
+              16384,
+              [
+                {
+                  role: "user",
+                  content:
+                    chunkPrompt + styleGuideTemplate.prompt_text + chunkNote,
+                },
+              ],
+              MODEL.temperature,
+              systemPrompt(),
+              1, // Allow 1 continuation max per chunk
+            );
 
-          const chunkCompletion = await generateCompletion(
-            MODEL?.keyname,
-            16384,
-            [
-              {
-                role: "user",
-                content:
-                  chunkPrompt + styleGuideTemplate.prompt_text + chunkNote,
-              },
-            ],
-            MODEL.temperature,
-            systemPrompt(),
-            1, // Allow 1 continuation max per chunk
-          );
+            const chunkResult = chunkCompletion?.content
+              .map((block) => ("text" in block ? block.text : ""))
+              .join("\n");
 
-          const chunkResult = chunkCompletion?.content
-            .map((block) => ("text" in block ? block.text : ""))
-            .join("\n");
+            console.log(
+              `Chunk ${i + 1} completed: ${
+                chunkCompletion?.usage?.input_tokens
+              } input tokens, ${chunkCompletion?.usage?.output_tokens} output tokens`,
+            );
 
-          styleGuideResults.push(chunkResult);
-          totalInputTokens += chunkCompletion?.usage?.input_tokens || 0;
-          totalOutputTokens += chunkCompletion?.usage?.output_tokens || 0;
+            return {
+              text: chunkResult ?? "",
+              inputTokens: chunkCompletion?.usage?.input_tokens || 0,
+              outputTokens: chunkCompletion?.usage?.output_tokens || 0,
+            };
+          },
+        );
 
-          console.log(
-            `Chunk ${i + 1} completed: ${
-              chunkCompletion?.usage?.input_tokens
-            } input tokens, ${chunkCompletion?.usage?.output_tokens} output tokens`,
-          );
-        }
+        // Results come back in input order, so chunk ordering is preserved.
+        const styleGuideResults: string[] = chunkOutcomes.map((o) => o.text);
+        const totalInputTokens = chunkOutcomes.reduce(
+          (sum, o) => sum + o.inputTokens,
+          0,
+        );
+        const totalOutputTokens = chunkOutcomes.reduce(
+          (sum, o) => sum + o.outputTokens,
+          0,
+        );
 
         // Merge style guide results (concatenate with section markers)
         console.log(
