@@ -7,6 +7,7 @@ import sgMail from "@sendgrid/mail";
 import { nanoid } from "nanoid";
 import { RESET_PASSWORD_EMAIL_HTML } from "@/utils/constants";
 import { isEmailBlocked } from "@/utils/signupBlocklist";
+import { isAwaitingEmailConfirmation } from "@/utils/emailConfirmation";
 
 sgMail.setApiKey(process.env.SENDGRID_API_KEY!);
 
@@ -20,10 +21,22 @@ export async function login(formData: FormData) {
     password: formData.get("password") as string,
   };
 
-  const { error } = await supabase.auth.signInWithPassword(data);
+  const { data: authData, error } =
+    await supabase.auth.signInWithPassword(data);
 
   if (error) {
     return { error: error.message }; // Return error instead of redirecting
+  }
+
+  // Block sign-in until the email is confirmed. Existing users were
+  // grandfathered to confirmed, so this only stops new unconfirmed signups.
+  const userId = authData.user?.id;
+  if (userId && (await isAwaitingEmailConfirmation(userId))) {
+    await supabase.auth.signOut();
+    return {
+      error:
+        "Please confirm your email address first — check your inbox for the confirmation link.",
+    };
   }
 
   return { success: true };

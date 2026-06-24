@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/utils/supabase/server";
+import { createAdminClient } from "@/utils/supabase/admin";
 import sgMail from "@sendgrid/mail";
 
 // Initialize SendGrid
@@ -12,7 +13,7 @@ export async function POST(request: NextRequest) {
     if (!token || !email) {
       return NextResponse.json(
         { error: "Token and email are required" },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
@@ -29,11 +30,34 @@ export async function POST(request: NextRequest) {
     if (confirmationError || !confirmationData) {
       return NextResponse.json(
         { error: "Invalid confirmation token" },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
-    if (confirmationData.confirmed_at) {
+    const isAlreadyConfirmed = Boolean(confirmationData.confirmed_at);
+    const isExpired = new Date(confirmationData.expires_at) < new Date();
+
+    // Reject only a FRESH token that has expired. An already-confirmed token is
+    // still honored so we can backfill email_confirmed for accounts that were
+    // confirmed before this flag was actually being written.
+    if (!isAlreadyConfirmed && isExpired) {
+      return NextResponse.json(
+        { error: "Confirmation token has expired" },
+        { status: 400 },
+      );
+    }
+
+    // Mark the user confirmed — this is the flag login enforcement reads.
+    const admin = createAdminClient();
+    await admin.auth.admin.updateUserById(confirmationData.user_id, {
+      email_confirm: true,
+    });
+    await admin
+      .from("user_meta")
+      .update({ email_confirmed: true })
+      .eq("id", confirmationData.user_id);
+
+    if (isAlreadyConfirmed) {
       return NextResponse.json({
         success: true,
         message: "Email already confirmed",
@@ -41,15 +65,6 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    // Check if token is expired
-    if (new Date(confirmationData.expires_at) < new Date()) {
-      return NextResponse.json(
-        { error: "Confirmation token has expired" },
-        { status: 400 }
-      );
-    }
-
-    // Update confirmation status
     const { error: updateError } = await supabase
       .from("email_confirmations")
       .update({ confirmed_at: new Date().toISOString() })
@@ -77,7 +92,7 @@ export async function POST(request: NextRequest) {
     console.error("Email confirmation error:", error);
     return NextResponse.json(
       { error: "Failed to confirm email" },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }
