@@ -1,8 +1,7 @@
-// Stopgap blocklist: silently denies known abusers at signup (they farmed free
-// credits via Gmail +aliases). Tuning notes:
+// Stopgap blocklist: silently denies known abusers at signup by email (they
+// farmed free credits via Gmail +aliases). Tuning notes:
 //   - substrings must be DISTINCTIVE ("robg" is safe, "ines" hits martines/vinesh)
 //   - for non-distinctive addresses use an exact canonical entry instead
-//   - IP prefixes match the whole range — watch out for shared proxies
 
 const GMAIL_DOMAINS = new Set(["gmail.com", "googlemail.com"]);
 
@@ -31,7 +30,6 @@ const BLOCKED_EMAIL_SUBSTRINGS: readonly string[] = ["robg"]; // distinctive tok
 const BLOCKED_EMAIL_CANONICALS = new Set<string>([
   canonicalizeEmail("ines.translate@gmail.com"), // exact: "ines" too broad as a substring
 ]);
-const BLOCKED_IP_PREFIXES: readonly string[] = ["147.161"]; // matches 147.161.*.*
 
 function localPartOf(canonical: string): string {
   const at = canonical.indexOf("@");
@@ -44,19 +42,4 @@ export function isEmailBlocked(email: string | null | undefined): boolean {
   if (BLOCKED_EMAIL_CANONICALS.has(canonical)) return true;
   const local = localPartOf(canonical);
   return BLOCKED_EMAIL_SUBSTRINGS.some((s) => local.includes(s));
-}
-
-export function isIpBlocked(ip: string | null | undefined): boolean {
-  if (!ip) return false;
-  const trimmed = ip.trim();
-  return BLOCKED_IP_PREFIXES.some(
-    (p) => trimmed === p || trimmed.startsWith(p + "."),
-  );
-}
-
-export function isSignupBlocked(params: {
-  email?: string | null;
-  ip?: string | null;
-}): boolean {
-  return isEmailBlocked(params.email) || isIpBlocked(params.ip);
 }

@@ -3,7 +3,7 @@
 import { createClient } from "@/utils/supabase/server";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { getIp } from "@/utils/getIps";
-import { isSignupBlocked } from "@/utils/signupBlocklist";
+import { isEmailBlocked } from "@/utils/signupBlocklist";
 import { NextRequest, NextResponse } from "next/server";
 
 export async function GET(request: NextRequest) {
@@ -48,7 +48,7 @@ export async function GET(request: NextRequest) {
   const ip = getIp(request);
 
   // Silently deny known abusers via Google: end session, bounce to login.
-  if (isSignupBlocked({ email: user.email, ip })) {
+  if (isEmailBlocked(user.email)) {
     await supabase.auth.signOut();
     return NextResponse.redirect(new URL("/", requestUrl));
   }

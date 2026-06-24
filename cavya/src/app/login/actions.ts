@@ -6,9 +6,7 @@ import { randomBytes } from "crypto";
 import sgMail from "@sendgrid/mail";
 import { nanoid } from "nanoid";
 import { RESET_PASSWORD_EMAIL_HTML } from "@/utils/constants";
-import { headers } from "next/headers";
-import { getIp } from "@/utils/getIps";
-import { isSignupBlocked } from "@/utils/signupBlocklist";
+import { isEmailBlocked } from "@/utils/signupBlocklist";
 
 sgMail.setApiKey(process.env.SENDGRID_API_KEY!);
 
@@ -43,8 +41,7 @@ export async function signup(formData: FormData) {
 
   try {
     // Silently deny known abusers: fake the success response, create nothing.
-    const ip = getIp({ headers: await headers() });
-    if (isSignupBlocked({ email, ip })) {
+    if (isEmailBlocked(email)) {
       return {
         success: true,
         message: "Check your email to confirm your account.",
