@@ -6,10 +6,25 @@ import { toast } from "sonner";
 import { Card, CardContent, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
-import { Bot, Save, Settings } from "lucide-react";
+import { Bot, Save, Settings, Plus } from "lucide-react";
 import { apiRequest } from "@/lib/api";
 
 interface AIModel {
@@ -19,6 +34,7 @@ interface AIModel {
   label: string;
   is_active: boolean;
   is_primary: boolean;
+  is_fallback: boolean;
   description: string | null;
   temperature: number;
   temperature_glossary: number | null;
@@ -79,6 +95,16 @@ export default function SettingsPage() {
   const [isSaving, setIsSaving] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [activeTab, setActiveTab] = useState("ai");
+  const [isAddModelOpen, setIsAddModelOpen] = useState(false);
+  const [isAddingModel, setIsAddingModel] = useState(false);
+  const [newModel, setNewModel] = useState({
+    provider_id: 0,
+    keyname: "",
+    label: "",
+    temperature: 0.7,
+    temperature_glossary: 1,
+    temperature_analyser: 0.1,
+  });
   const router = useRouter();
 
   useEffect(() => {
@@ -208,6 +234,59 @@ export default function SettingsPage() {
     }
   };
 
+  const handleSetFallback = async (model: AIModel) => {
+    try {
+      await apiRequest({
+        method: "POST",
+        url: "/api/settings",
+        body: {
+          selectedFallbackModelKey: model.keyname,
+          fallbackProviderId: model.provider_id,
+        },
+      });
+      toast.success(`${model.label} set as fallback`);
+      const models = await getAIModels();
+      setAiModels(models);
+    } catch (error) {
+      console.error("Error setting fallback model:", error);
+      toast.error(
+        error instanceof Error ? error.message : "Failed to set fallback model",
+      );
+    }
+  };
+
+  const handleAddModel = async () => {
+    if (!newModel.provider_id || !newModel.keyname.trim() || !newModel.label.trim()) {
+      toast.error("Provider, model ID, and label are required");
+      return;
+    }
+    setIsAddingModel(true);
+    try {
+      await apiRequest({
+        method: "POST",
+        url: "/api/ai-models",
+        body: newModel,
+      });
+      toast.success(`${newModel.label} added successfully`);
+      setIsAddModelOpen(false);
+      setNewModel({
+        provider_id: 0,
+        keyname: "",
+        label: "",
+        temperature: 0.7,
+        temperature_glossary: 1,
+        temperature_analyser: 0.1,
+      });
+      const models = await getAIModels();
+      setAiModels(models);
+    } catch (error) {
+      console.error("Error adding model:", error);
+      toast.error(error instanceof Error ? error.message : "Failed to add model");
+    } finally {
+      setIsAddingModel(false);
+    }
+  };
+
   // Check if there are any changes to save
   const hasChanges = () => {
     const currentPrimaryModel = aiModels.find((m) => m.is_primary);
@@ -238,6 +317,25 @@ export default function SettingsPage() {
     (model) =>
       model.keyname.toLowerCase().includes("gemini") ||
       model.label.toLowerCase().includes("gemini")
+  );
+
+  // Provider options for the Add Model form, derived from whatever
+  // provider_ids already exist among the fetched models — avoids needing a
+  // dedicated ai_provider lookup endpoint. Uses the same substring
+  // heuristic the claudeModels/geminiModels filters above already rely on.
+  const providerOptions = Array.from(
+    new Map(
+      aiModels.map((m) => {
+        const isGemini =
+          m.keyname.toLowerCase().includes("gemini") ||
+          m.label.toLowerCase().includes("gemini");
+        const isClaude =
+          m.keyname.toLowerCase().includes("claude") ||
+          m.label.toLowerCase().includes("claude");
+        const name = isGemini ? "Gemini" : isClaude ? "Claude" : `Provider ${m.provider_id}`;
+        return [m.provider_id, { provider_id: m.provider_id, name }];
+      }),
+    ).values(),
   );
 
   const renderModelSection = (models: AIModel[], title: string) => (
@@ -272,6 +370,23 @@ export default function SettingsPage() {
                     <span className="ml-2 text-xs bg-primary text-white py-0.5 px-1.5 rounded-lg">
                       Primary
                     </span>
+                  )}
+                  {model.is_fallback && (
+                    <span className="ml-2 text-xs bg-amber-500 text-white py-0.5 px-1.5 rounded-lg">
+                      Fallback
+                    </span>
+                  )}
+                  {!model.is_primary && !model.is_fallback && model.is_active && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        handleSetFallback(model);
+                      }}
+                      className="ml-2 text-xs text-muted-foreground underline hover:text-foreground"
+                    >
+                      Set as fallback
+                    </button>
                   )}
                 </Label>
 
@@ -438,9 +553,120 @@ export default function SettingsPage() {
                       <div className="space-y-6">
                         <div className="space-y-6">
                           <div>
-                            <h3 className="text-sm font-bold mb-4">
-                              Available Providers
-                            </h3>
+                            <div className="flex items-center justify-between mb-4">
+                              <h3 className="text-sm font-bold">
+                                Available Providers
+                              </h3>
+                              <Dialog open={isAddModelOpen} onOpenChange={setIsAddModelOpen}>
+                                <DialogTrigger asChild>
+                                  <Button variant="outline" size="sm" className="flex items-center gap-1">
+                                    <Plus className="h-4 w-4" />
+                                    Add Model
+                                  </Button>
+                                </DialogTrigger>
+                                <DialogContent>
+                                  <DialogHeader>
+                                    <DialogTitle>Add AI Model</DialogTitle>
+                                  </DialogHeader>
+                                  <div className="space-y-4">
+                                    <div className="space-y-2">
+                                      <Label htmlFor="new-model-provider">Provider</Label>
+                                      <Select
+                                        value={newModel.provider_id ? String(newModel.provider_id) : undefined}
+                                        onValueChange={(value) =>
+                                          setNewModel((prev) => ({ ...prev, provider_id: Number(value) }))
+                                        }
+                                      >
+                                        <SelectTrigger id="new-model-provider">
+                                          <SelectValue placeholder="Select a provider" />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                          {providerOptions.map((p) => (
+                                            <SelectItem key={p.provider_id} value={String(p.provider_id)}>
+                                              {p.name}
+                                            </SelectItem>
+                                          ))}
+                                        </SelectContent>
+                                      </Select>
+                                    </div>
+                                    <div className="space-y-2">
+                                      <Label htmlFor="new-model-keyname">Model ID (keyname)</Label>
+                                      <Input
+                                        id="new-model-keyname"
+                                        placeholder="e.g. claude-sonnet-5"
+                                        value={newModel.keyname}
+                                        onChange={(e) =>
+                                          setNewModel((prev) => ({ ...prev, keyname: e.target.value }))
+                                        }
+                                      />
+                                    </div>
+                                    <div className="space-y-2">
+                                      <Label htmlFor="new-model-label">Display label</Label>
+                                      <Input
+                                        id="new-model-label"
+                                        placeholder="e.g. Claude Sonnet 5"
+                                        value={newModel.label}
+                                        onChange={(e) =>
+                                          setNewModel((prev) => ({ ...prev, label: e.target.value }))
+                                        }
+                                      />
+                                    </div>
+                                    <div className="grid grid-cols-3 gap-3">
+                                      <div className="space-y-2">
+                                        <Label htmlFor="new-model-temp" className="text-xs">Style Guide Temp</Label>
+                                        <Input
+                                          id="new-model-temp"
+                                          type="number"
+                                          min="0"
+                                          max="1"
+                                          step="0.1"
+                                          value={newModel.temperature}
+                                          onChange={(e) =>
+                                            setNewModel((prev) => ({ ...prev, temperature: parseFloat(e.target.value) }))
+                                          }
+                                        />
+                                      </div>
+                                      <div className="space-y-2">
+                                        <Label htmlFor="new-model-temp-glossary" className="text-xs">Glossary Temp</Label>
+                                        <Input
+                                          id="new-model-temp-glossary"
+                                          type="number"
+                                          min="0"
+                                          max="1"
+                                          step="0.1"
+                                          value={newModel.temperature_glossary}
+                                          onChange={(e) =>
+                                            setNewModel((prev) => ({ ...prev, temperature_glossary: parseFloat(e.target.value) }))
+                                          }
+                                        />
+                                      </div>
+                                      <div className="space-y-2">
+                                        <Label htmlFor="new-model-temp-analyser" className="text-xs">Analyser Temp</Label>
+                                        <Input
+                                          id="new-model-temp-analyser"
+                                          type="number"
+                                          min="0"
+                                          max="1"
+                                          step="0.1"
+                                          value={newModel.temperature_analyser}
+                                          onChange={(e) =>
+                                            setNewModel((prev) => ({ ...prev, temperature_analyser: parseFloat(e.target.value) }))
+                                          }
+                                        />
+                                      </div>
+                                    </div>
+                                  </div>
+                                  <DialogFooter>
+                                    <Button
+                                      onClick={handleAddModel}
+                                      disabled={isAddingModel}
+                                    >
+                                      {isAddingModel ? "Validating & saving..." : "Add Model"}
+                                    </Button>
+                                  </DialogFooter>
+                                </DialogContent>
+                              </Dialog>
+                            </div>
                             <RadioGroup
                               value={selectedModelKey}
                               onValueChange={setSelectedModelKey}

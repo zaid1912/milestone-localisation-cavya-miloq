@@ -1,7 +1,12 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { SupabaseClient } from "@supabase/supabase-js";
 import filterDocTypesFromPrompt from "./glossary/filterDocTypesFromPrompt";
-import { getActiveModel } from "@/utils/modelLoader";
+import {
+  getActiveModel,
+  getFallbackModel,
+  ANTHROPIC_PROVIDER_ID,
+  GEMINI_PROVIDER_ID,
+} from "@/utils/modelLoader";
 import OpenAI from "openai";
 import { getAllDocDescriptions } from "./actions/doctype-actions";
 import { customLog } from "@/utils/customlog";
@@ -63,13 +68,47 @@ export async function generateCompletion(
   console.log("Max tokens:", maxTokens);
   console.log("Temperature:", temperature);
 
-  let response = await anthropic.messages.create({
-    model,
-    system: systemPrompt,
-    max_tokens: maxTokens,
-    messages,
-    temperature: temperature,
-  });
+  // usedModel tracks which keyname actually served the request — starts as
+  // the requested primary, and only changes if that primary is rejected as
+  // invalid/retired and a fallback rescues the call. Every subsequent call
+  // in this function (the continuation loop below) must use usedModel, not
+  // the original `model` param, so a rescued request stays on the working
+  // model for its full duration.
+  let usedModel = model;
+  let response: Anthropic.Message;
+  try {
+    response = await anthropic.messages.create({
+      model,
+      system: systemPrompt,
+      max_tokens: maxTokens,
+      messages,
+      temperature: temperature,
+    });
+  } catch (error) {
+    if (error instanceof Anthropic.NotFoundError) {
+      const fallback = await getFallbackModel(ANTHROPIC_PROVIDER_ID);
+      if (!fallback) {
+        // No fallback configured for Claude — surface the original error
+        // exactly as before this change.
+        throw error;
+      }
+      console.warn(
+        `[MODEL_FALLBACK] Primary Claude model "${model}" was rejected by Anthropic (likely deprecated/retired). Retrying with configured fallback "${fallback.keyname}".`,
+      );
+      usedModel = fallback.keyname;
+      response = await anthropic.messages.create({
+        model: usedModel,
+        system: systemPrompt,
+        max_tokens: maxTokens,
+        messages,
+        temperature: temperature,
+      });
+    } else {
+      // Rate limits, overloads, network errors, refusals — not fixed by
+      // switching models. Let the caller handle these exactly as before.
+      throw error;
+    }
+  }
 
   // Handle truncation: if the model hit the token limit, continue generation
   let continuations = 0;
@@ -100,7 +139,7 @@ export async function generateCompletion(
     ];
 
     const continuationResponse = await anthropic.messages.create({
-      model,
+      model: usedModel,
       system: systemPrompt,
       max_tokens: maxTokens,
       messages: continuationMessages,
@@ -141,6 +180,28 @@ export async function generateCompletion(
 }
 
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY!);
+
+async function resolveGeminiModel(modelName: string): Promise<string> {
+  try {
+    await genAI
+      .getGenerativeModel({ model: modelName })
+      .generateContent("ping");
+    return modelName;
+  } catch (error) {
+    const err = error as { status?: number };
+    if (err?.status === 404) {
+      const fallback = await getFallbackModel(GEMINI_PROVIDER_ID);
+      if (!fallback) {
+        throw error;
+      }
+      console.warn(
+        `[MODEL_FALLBACK] Primary Gemini model "${modelName}" was rejected by Google (likely deprecated/retired). Retrying with configured fallback "${fallback.keyname}".`,
+      );
+      return fallback.keyname;
+    }
+    throw error;
+  }
+}
 
 async function uploadFileToGemini(fileBlob: Blob, apiKey: string) {
   const formData = new FormData();
@@ -203,8 +264,11 @@ export async function generateGeminiCompletion(
   isDocument: boolean = false,
 ) {
   console.log("TEMPERATURE", temperature);
+
+  const resolvedModelName = await resolveGeminiModel(modelName);
+
   const model = genAI.getGenerativeModel({
-    model: modelName,
+    model: resolvedModelName,
     generationConfig: {
       maxOutputTokens: maxTokens,
       temperature,
@@ -481,8 +545,10 @@ export async function generateGeminiCompletionForMultipleFiles(
   maxTokens: number = 4000,
   temperature: number = 0.2,
 ) {
+  const resolvedModelName = await resolveGeminiModel(modelName);
+
   const model = genAI.getGenerativeModel({
-    model: modelName,
+    model: resolvedModelName,
     generationConfig: {
       maxOutputTokens: maxTokens,
       temperature,
