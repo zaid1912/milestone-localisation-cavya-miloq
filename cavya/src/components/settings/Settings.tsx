@@ -21,6 +21,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
@@ -105,6 +115,10 @@ export default function SettingsPage() {
     temperature_glossary: 1,
     temperature_analyser: 0.1,
   });
+  const [modelToDeactivate, setModelToDeactivate] = useState<AIModel | null>(
+    null
+  );
+  const [isDeactivating, setIsDeactivating] = useState(false);
   const router = useRouter();
 
   useEffect(() => {
@@ -287,6 +301,27 @@ export default function SettingsPage() {
     }
   };
 
+  const handleDeactivate = async (model: AIModel) => {
+    setIsDeactivating(true);
+    try {
+      await apiRequest({
+        method: "POST",
+        url: `/api/ai-models/${model.id}/deactivate`,
+      });
+      toast.success(`${model.label} deactivated`);
+      setModelToDeactivate(null);
+      const models = await getAIModels();
+      setAiModels(models);
+    } catch (error) {
+      console.error("Error deactivating model:", error);
+      toast.error(
+        error instanceof Error ? error.message : "Failed to deactivate model"
+      );
+    } finally {
+      setIsDeactivating(false);
+    }
+  };
+
   // Check if there are any changes to save
   const hasChanges = () => {
     const currentPrimaryModel = aiModels.find((m) => m.is_primary);
@@ -359,36 +394,53 @@ export default function SettingsPage() {
                 disabled={!model.is_active}
               />
               <div className="grid gap-1.5 flex-1">
-                <Label
-                  htmlFor={model.keyname}
-                  className={`font-medium cursor-pointer ${
-                    !model.is_active ? "text-muted-foreground" : ""
-                  }`}
-                >
-                  {model.label}
+                <div className="flex flex-wrap items-center gap-2">
+                  <Label
+                    htmlFor={model.keyname}
+                    className={`font-medium cursor-pointer ${
+                      !model.is_active ? "text-muted-foreground" : ""
+                    }`}
+                  >
+                    {model.label}
+                  </Label>
                   {model.is_primary && (
-                    <span className="ml-2 text-xs bg-primary text-white py-0.5 px-1.5 rounded-lg">
+                    <span className="text-xs bg-primary text-white py-0.5 px-1.5 rounded-lg">
                       Primary
                     </span>
                   )}
                   {model.is_fallback && (
-                    <span className="ml-2 text-xs bg-amber-500 text-white py-0.5 px-1.5 rounded-lg">
+                    <span className="text-xs bg-amber-500 text-white py-0.5 px-1.5 rounded-lg">
                       Fallback
                     </span>
                   )}
                   {!model.is_primary && !model.is_fallback && model.is_active && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        handleSetFallback(model);
-                      }}
-                      className="ml-2 text-xs text-muted-foreground underline hover:text-foreground"
-                    >
-                      Set as fallback
-                    </button>
+                    <>
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="h-7 px-2.5 text-xs"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          handleSetFallback(model);
+                        }}
+                      >
+                        Set as fallback
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="destructive"
+                        size="sm"
+                        className="h-7 px-2.5 text-xs"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          setModelToDeactivate(model);
+                        }}
+                      >
+                        Deactivate
+                      </Button>
+                    </>
                   )}
-                </Label>
+                </div>
 
                 {!model.is_active && (
                   <p className="text-xs text-muted-foreground">
@@ -559,7 +611,7 @@ export default function SettingsPage() {
                               </h3>
                               <Dialog open={isAddModelOpen} onOpenChange={setIsAddModelOpen}>
                                 <DialogTrigger asChild>
-                                  <Button variant="outline" size="sm" className="flex items-center gap-1">
+                                  <Button size="sm" className="flex items-center gap-1">
                                     <Plus className="h-4 w-4" />
                                     Add Model
                                   </Button>
@@ -736,6 +788,38 @@ export default function SettingsPage() {
           </Tabs>
         </div>
       </div>
+
+      <AlertDialog
+        open={modelToDeactivate !== null}
+        onOpenChange={(open) => !open && setModelToDeactivate(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Deactivate {modelToDeactivate?.label}?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              It&apos;ll be hidden from AI Providers and can no longer be
+              selected as primary or fallback for this provider. You can
+              reactivate it later via Supabase if needed.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={isDeactivating}>
+              Cancel
+            </AlertDialogCancel>
+            <AlertDialogAction
+              disabled={isDeactivating}
+              onClick={(e) => {
+                e.preventDefault();
+                if (modelToDeactivate) handleDeactivate(modelToDeactivate);
+              }}
+            >
+              {isDeactivating ? "Deactivating..." : "Deactivate"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </main>
   );
 }

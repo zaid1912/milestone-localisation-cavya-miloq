@@ -75,15 +75,46 @@ export async function generateCompletion(
   // the original `model` param, so a rescued request stays on the working
   // model for its full duration.
   let usedModel = model;
+
+  // Newer Claude models (Sonnet 5, Opus 4.7+, etc.) reject a non-default
+  // `temperature` outright with a 400 ("`temperature` is deprecated for
+  // this model")
+  let effectiveTemperature: number | undefined = temperature;
+
+  const buildParams = (modelToUse: string, msgs: typeof messages) => ({
+    model: modelToUse,
+    system: systemPrompt,
+    max_tokens: maxTokens,
+    messages: msgs,
+    ...(effectiveTemperature !== undefined
+      ? { temperature: effectiveTemperature }
+      : {}),
+  });
+
+  const isTemperatureRejected = (error: unknown): boolean =>
+    effectiveTemperature !== undefined &&
+    error instanceof Anthropic.BadRequestError &&
+    typeof error.message === "string" &&
+    error.message.toLowerCase().includes("temperature");
+
+  const createMessage = async (modelToUse: string, msgs: typeof messages) => {
+    try {
+      return await anthropic.messages.create(buildParams(modelToUse, msgs));
+    } catch (error) {
+      if (isTemperatureRejected(error)) {
+        console.warn(
+          `[MODEL_FALLBACK] Model "${modelToUse}" rejected the configured temperature (${effectiveTemperature}) as unsupported. Retrying without a temperature override for the rest of this request.`,
+        );
+        effectiveTemperature = undefined;
+        return await anthropic.messages.create(buildParams(modelToUse, msgs));
+      }
+      throw error;
+    }
+  };
+
   let response: Anthropic.Message;
   try {
-    response = await anthropic.messages.create({
-      model,
-      system: systemPrompt,
-      max_tokens: maxTokens,
-      messages,
-      temperature: temperature,
-    });
+    response = await createMessage(model, messages);
   } catch (error) {
     if (error instanceof Anthropic.NotFoundError) {
       const fallback = await getFallbackModel(ANTHROPIC_PROVIDER_ID);
@@ -96,13 +127,7 @@ export async function generateCompletion(
         `[MODEL_FALLBACK] Primary Claude model "${model}" was rejected by Anthropic (likely deprecated/retired). Retrying with configured fallback "${fallback.keyname}".`,
       );
       usedModel = fallback.keyname;
-      response = await anthropic.messages.create({
-        model: usedModel,
-        system: systemPrompt,
-        max_tokens: maxTokens,
-        messages,
-        temperature: temperature,
-      });
+      response = await createMessage(usedModel, messages);
     } else {
       // Rate limits, overloads, network errors, refusals — not fixed by
       // switching models. Let the caller handle these exactly as before.
@@ -138,13 +163,10 @@ export async function generateCompletion(
       },
     ];
 
-    const continuationResponse = await anthropic.messages.create({
-      model: usedModel,
-      system: systemPrompt,
-      max_tokens: maxTokens,
-      messages: continuationMessages,
-      temperature: temperature,
-    });
+    const continuationResponse = await createMessage(
+      usedModel,
+      continuationMessages,
+    );
 
     // Merge the continuation text into the original response
     const continuationText = continuationResponse.content
