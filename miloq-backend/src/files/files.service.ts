@@ -483,7 +483,10 @@ export class FilesService {
         data: {
           projectId: uploadDto.projectId,
           userId,
-          aiProvider: aiConfig.mode,
+          aiProvider:
+            await this.aiProvidersService.resolveProviderLabel(
+              effectiveAIMode,
+            ),
           projectInstructions: parsedProjectInstructions
             ? JSON.stringify(parsedProjectInstructions)
             : null,
@@ -878,7 +881,10 @@ export class FilesService {
         data: {
           projectId: uploadDto.projectId,
           userId,
-          aiProvider: aiConfig.mode, // Use the actual AI mode selected
+          aiProvider:
+            await this.aiProvidersService.resolveProviderLabel(
+              effectiveAIMode,
+            ), // Actual AI mode used, expanded to the specific model when generic
           projectInstructions: parsedProjectInstructions
             ? JSON.stringify(parsedProjectInstructions)
             : null,

@@ -108,6 +108,11 @@ model AppSettings {
   aiMode               String   @default("dual") @map("ai_mode")
   selectedClaudeId     Int?     @map("selected_claude_id")
   selectedGeminiId     Int?     @map("selected_gemini_id")
+  // Admin-designated fallback provider per vendor — used when the selected
+  // provider is rejected by Anthropic/Google as invalid/retired. Mirrors
+  // selectedClaudeId/selectedGeminiId; null means no fallback configured.
+  fallbackClaudeId     Int?     @map("fallback_claude_id")
+  fallbackGeminiId     Int?     @map("fallback_gemini_id")
   autoRunRulesChecks   Boolean  @default(true) @map("auto_run_rules_checks")
   createdAt            DateTime @default(now()) @map("created_at")
   updatedAt            DateTime @updatedAt @map("updated_at")
