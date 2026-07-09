@@ -976,6 +976,10 @@ export interface AIProvider {
 export interface AppSettings {
   id: number;
   aiMode: string; // 'dual' | 'claude' | 'gemini'
+  selectedClaudeId: number | null;
+  selectedGeminiId: number | null;
+  fallbackClaudeId: number | null;
+  fallbackGeminiId: number | null;
   autoRunRulesChecks: boolean; // Whether to automatically run rules checks after QA analysis
 }
 
@@ -997,6 +1001,31 @@ export const aiProvidersApi = {
     const response = await api.put<AIProvider>(`/ai-providers/${id}/status`, {
       isActive,
     });
+    return response.data;
+  },
+
+  createProvider: async (dto: {
+    name: string;
+    vendor: "claude" | "gemini";
+    modelName: string;
+    description?: string;
+    temperature?: number;
+  }): Promise<AIProvider> => {
+    const response = await api.post<AIProvider>("/ai-providers", dto);
+    return response.data;
+  },
+
+  updateProviderSelection: async (dto: {
+    aiMode?: string;
+    selectedClaudeId?: number | null;
+    selectedGeminiId?: number | null;
+    fallbackClaudeId?: number | null;
+    fallbackGeminiId?: number | null;
+  }): Promise<AppSettings> => {
+    const response = await api.put<AppSettings>(
+      "/ai-providers/settings/providers",
+      dto,
+    );
     return response.data;
   },
 

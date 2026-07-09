@@ -739,60 +739,114 @@ Target: ${segment.targetText}`;
     try {
       this.logger.log('Sending batch request to Claude AI...');
 
-      // Get current AI mode
-      const aiConfig = await this.aiProvidersService.getCurrentAIConfig();
-      const { mode } = aiConfig;
+      // Admin-selected primary Claude provider (falls back to the legacy
+      // "any provider whose key mentions claude" heuristic if nothing has
+      // been explicitly selected yet in Settings).
+      const claudeProvider =
+        await this.aiProvidersService.getSelectedProvider('claude');
 
-      // Get all providers from database
-      const allProviders = await this.aiProvidersService.getAllProviders();
-
-      let claudeProvider;
-
-      // Select Claude model based on mode
-      if (mode === 'claude-sonnet' || mode === 'dual') {
-        claudeProvider = allProviders.find((p) => p.providerKey === 'claude');
-      } else if (mode === 'claude-sonnet-4.5') {
-        claudeProvider = allProviders.find(
-          (p) => p.providerKey === 'claude-sonnet-4.5',
-        );
-      } else if (mode === 'claude-haiku') {
-        claudeProvider = allProviders.find(
-          (p) => p.providerKey === 'claude-haiku',
-        );
-      } else {
-        // Fallback: find any Claude provider
-        claudeProvider = allProviders.find((p) =>
-          p.providerKey.toLowerCase().includes('claude'),
-        );
-      }
-
-      // Fallback to default model if no provider found
-      const modelName = claudeProvider?.modelName || 'claude-sonnet-4-20250514';
+      // Fallback to a hardcoded default only if no provider row resolved
+      // at all (e.g. a brand-new deployment with no ai_providers rows).
+      let modelName = claudeProvider?.modelName || 'claude-sonnet-4-20250514';
       // Increase max tokens significantly for glossary-heavy responses
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion
-      const maxTokens = (claudeProvider?.config as any)?.maxTokens || 16000;
+      let maxTokens = (claudeProvider?.config as any)?.maxTokens || 16000;
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion
-      const temperature = (claudeProvider?.config as any)?.temperature || 0.1;
+      let temperature = (claudeProvider?.config as any)?.temperature || 0.1;
 
-      this.logger.log(`Using Claude model: ${modelName} (mode: ${mode})`);
+      this.logger.log(`Using Claude model: ${modelName}`);
       this.logger.log(
         `Prompt length: ${prompt.length} characters, estimated ${Math.ceil(prompt.length / 3)} tokens`,
       );
 
-      const response = await this.anthropic.messages.create({
-        model: modelName,
-        max_tokens: maxTokens,
-        temperature: temperature,
-        messages: [
-          {
-            role: 'user',
-            content: prompt,
-          },
-        ],
-      });
+      // Claude Opus 4.7+ and Claude Sonnet 5 reject a non-default
+      // temperature outright (400 invalid_request_error: "`temperature`
+      // is deprecated for this model"). Rather than hardcoding which
+      // model IDs this applies to, react to the rejection and retry once
+      // without temperature — same reasoning as the model-not-found
+      // fallback below.
+      const isTemperatureRejected = (error: unknown): boolean =>
+        error instanceof Anthropic.BadRequestError &&
+        typeof (error as any)?.message === 'string' &&
+        (error as any).message.toLowerCase().includes('temperature');
 
-      const result = response.content[0];
-      if (result.type === 'text') {
+      const createMessage = async (
+        modelToUse: string,
+        maxTokensToUse: number,
+        temperatureToUse: number | undefined,
+      ) => {
+        try {
+          return await this.anthropic.messages.create({
+            model: modelToUse,
+            max_tokens: maxTokensToUse,
+            ...(temperatureToUse !== undefined
+              ? { temperature: temperatureToUse }
+              : {}),
+            messages: [
+              {
+                role: 'user',
+                content: prompt,
+              },
+            ],
+          });
+        } catch (error) {
+          if (temperatureToUse !== undefined && isTemperatureRejected(error)) {
+            this.logger.warn(
+              `[MODEL_FALLBACK] Model "${modelToUse}" rejected the configured temperature (deprecated for this model). Retrying without it.`,
+            );
+            return await this.anthropic.messages.create({
+              model: modelToUse,
+              max_tokens: maxTokensToUse,
+              messages: [
+                {
+                  role: 'user',
+                  content: prompt,
+                },
+              ],
+            });
+          }
+          throw error;
+        }
+      };
+
+      let response;
+      try {
+        response = await createMessage(modelName, maxTokens, temperature);
+      } catch (apiError: any) {
+        // Anthropic rejects an invalid/retired model with a 404
+        // (not_found_error). Rather than hardcoding which model IDs this
+        // applies to, react to the provider's own rejection and retry
+        // once against the admin-configured fallback for this vendor, if
+        // any — otherwise the original error surfaces exactly as before.
+        if (apiError instanceof Anthropic.NotFoundError) {
+          const fallbackProvider =
+            await this.aiProvidersService.getFallbackProvider('claude');
+          if (!fallbackProvider) {
+            throw apiError;
+          }
+          this.logger.warn(
+            `[MODEL_FALLBACK] Primary Claude model "${modelName}" was rejected by Anthropic (likely deprecated/retired). Retrying with configured fallback "${fallbackProvider.modelName}".`,
+          );
+          modelName = fallbackProvider.modelName;
+          // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion
+          maxTokens = (fallbackProvider.config as any)?.maxTokens || maxTokens;
+          // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion
+          temperature =
+            (fallbackProvider.config as any)?.temperature ?? temperature;
+          response = await createMessage(modelName, maxTokens, temperature);
+        } else {
+          throw apiError;
+        }
+      }
+
+      // Claude Sonnet 5 returns a leading `thinking` block ahead of the
+      // text response even though this call never requests extended
+      // thinking — the text block is no longer reliably at index 0, so
+      // find it by type instead of assuming position.
+      const result = response.content.find(
+        (block): block is Anthropic.TextBlock => block.type === 'text',
+      );
+      if (result) {
         const inputTokens = response.usage.input_tokens;
         const outputTokens = response.usage.output_tokens;
 
@@ -829,42 +883,45 @@ Target: ${segment.targetText}`;
     try {
       this.logger.log('Sending batch request to Gemini AI...');
 
-      // Get current AI mode
-      const aiConfig = await this.aiProvidersService.getCurrentAIConfig();
-      const { mode } = aiConfig;
+      // Admin-selected primary Gemini provider (falls back to the legacy
+      // "any provider whose key mentions gemini" heuristic if nothing has
+      // been explicitly selected yet in Settings).
+      const geminiProvider =
+        await this.aiProvidersService.getSelectedProvider('gemini');
 
-      // Get all providers from database
-      const allProviders = await this.aiProvidersService.getAllProviders();
+      // Fallback to a hardcoded default only if no provider row resolved
+      // at all (e.g. a brand-new deployment with no ai_providers rows).
+      let modelName = geminiProvider?.modelName || 'gemini-2.5-flash';
 
-      let geminiProvider;
+      this.logger.log(`Using Gemini model: ${modelName}`);
 
-      // Select Gemini model based on mode
-      if (mode === 'gemini-flash' || mode === 'dual') {
-        geminiProvider = allProviders.find((p) => p.providerKey === 'gemini');
-      } else if (mode === 'gemini-3-flash-preview') {
-        geminiProvider = allProviders.find(
-          (p) => p.providerKey === 'gemini-3-flash-preview',
-        );
-      } else if (mode === 'gemini-lite') {
-        geminiProvider = allProviders.find(
-          (p) => p.providerKey === 'gemini-lite',
-        );
-      } else {
-        // Fallback: find any Gemini provider
-        geminiProvider = allProviders.find((p) =>
-          p.providerKey.toLowerCase().includes('gemini'),
-        );
+      let result;
+      try {
+        const model = this.gemini.getGenerativeModel({ model: modelName });
+        result = await model.generateContent(prompt);
+      } catch (apiError: any) {
+        // Google rejects an invalid/retired model with a 404. Same
+        // reasoning as the Claude path: react to the rejection rather
+        // than hardcoding model IDs, and retry once against the
+        // admin-configured fallback for this vendor, if any.
+        if (apiError?.status === 404) {
+          const fallbackProvider =
+            await this.aiProvidersService.getFallbackProvider('gemini');
+          if (!fallbackProvider) {
+            throw apiError;
+          }
+          this.logger.warn(
+            `[MODEL_FALLBACK] Primary Gemini model "${modelName}" was rejected by Google (likely deprecated/retired). Retrying with configured fallback "${fallbackProvider.modelName}".`,
+          );
+          modelName = fallbackProvider.modelName;
+          const fallbackModel = this.gemini.getGenerativeModel({
+            model: modelName,
+          });
+          result = await fallbackModel.generateContent(prompt);
+        } else {
+          throw apiError;
+        }
       }
-
-      // Fallback to default model if no provider found
-      const modelName = geminiProvider?.modelName || 'gemini-2.5-flash';
-
-      this.logger.log(`Using Gemini model: ${modelName} (mode: ${mode})`);
-
-      const model = this.gemini.getGenerativeModel({
-        model: modelName,
-      });
-      const result = await model.generateContent(prompt);
       const response = result.response;
 
       this.logger.log('Gemini AI batch response received successfully');

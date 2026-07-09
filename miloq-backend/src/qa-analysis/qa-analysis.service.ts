@@ -1202,7 +1202,8 @@ export class QAAnalysisService {
         termListFileId,
         analysisName:
           analysisName || `QA Analysis ${new Date().toLocaleString()}`,
-        aiProvider: effectiveAiMode, // Store the actual AI mode used (user preference or global)
+        aiProvider:
+          await this.aiProvidersService.resolveProviderLabel(effectiveAiMode), // Actual AI mode used, expanded to the specific model when generic
         projectInstructions: projectInstructions
           ? JSON.stringify(projectInstructions)
           : null,
