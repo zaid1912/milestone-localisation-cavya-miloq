@@ -82,6 +82,8 @@ interface ProjectUsageMetrics {
     };
     styleGuideCostUSD?: number;
     styleGuideAutofills?: number;
+    /** Analyses whose model has no pricing row; their cost is NOT in totalCostUSD. */
+    unpricedAnalyses?: number;
   };
   deleted?: boolean;
   deletedAt?: string;
@@ -446,8 +448,8 @@ export default function Usage() {
       "Creator",
       "Email",
       "Client",
-      "Cost (USD)",
-      "Style Guide Cost (USD)",
+      "Estimated Cost (USD)",
+      "Estimated Style Guide Cost (USD)",
       "Tokens",
       "Files",
       "Analyses",
@@ -492,7 +494,9 @@ export default function Usage() {
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Total Cost</CardTitle>
+            <CardTitle className="text-sm font-medium" title="Estimated from list prices at the time of each run. Excludes any account-level discounts, and excludes analyses whose model has no pricing configured.">
+              Estimated Cost
+            </CardTitle>
             <DollarSign className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
@@ -653,7 +657,7 @@ export default function Usage() {
                               onClick={() => toggleSort("cost")}
                               className="h-8 p-0 hover:bg-transparent hover:text-foreground font-medium w-full justify-end"
                             >
-                              Cost (USD)
+                              <span title="Estimated from list prices at the time of each run. Excludes any account-level discounts, and excludes analyses whose model has no pricing configured.">Est. Cost (USD)</span>
                               {getSortIcon("cost")}
                             </Button>
                           </TableHead>
@@ -766,6 +770,14 @@ export default function Usage() {
                             </TableCell>
                             <TableCell className="px-4 text-right font-mono text-sm hidden sm:table-cell">
                               {formatCost(project.metrics.totalCostUSD)}
+                              {!!project.metrics.unpricedAnalyses && (
+                                <span
+                                  className="ml-1 text-amber-600"
+                                  title={`${project.metrics.unpricedAnalyses} analysis/analyses ran on a model with no pricing configured, so their cost is not included in this figure.`}
+                                >
+                                  *
+                                </span>
+                              )}
                             </TableCell>
                             <TableCell
                               className="px-4 text-right font-mono text-sm hidden lg:table-cell"
@@ -830,7 +842,9 @@ export default function Usage() {
                       <TableHead>Client</TableHead>
                       <TableHead>Creator</TableHead>
                       <TableHead>Deleted</TableHead>
-                      <TableHead className="text-right">Total Cost</TableHead>
+                      <TableHead className="text-right" title="Estimated from list prices at the time of each run. Excludes any account-level discounts, and excludes analyses whose model has no pricing configured.">
+                        Est. Cost
+                      </TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -894,7 +908,7 @@ export default function Usage() {
                   <ChartContainer
                     config={{
                       cost: {
-                        label: "Cost (USD)",
+                        label: "Est. Cost (USD)",
                         color: "hsl(var(--chart-1))",
                       },
                     }}

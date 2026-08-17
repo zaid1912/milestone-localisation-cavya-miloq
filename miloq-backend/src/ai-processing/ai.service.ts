@@ -15,10 +15,37 @@ import { GoogleGenerativeAI } from '@google/generative-ai';
 import { ParsedXliffData } from '../files/file-validation.service';
 import { AIProvidersService } from '../ai-providers/ai-providers.service';
 import { PromptsService } from '../prompts/prompts.service';
+import { PrismaService } from '../database/prisma.service';
+import { selectRate, computeCostUSD, type ModelRate } from './pricing';
+import {
+  resolveBatchSize,
+  DEFAULT_OUTPUT_TOKENS_PER_SEGMENT,
+} from './batch-sizing';
+import { runWithSplitRetry } from './split-retry';
+import {
+  createTokenAccumulator,
+  addUsage,
+  summarize,
+  type TokenAccumulator,
+  type ProviderTotals,
+} from './token-accumulator';
 import {
   assembleFinalResults,
   prefilterAndDedupeSegments,
 } from './segment-prefilter';
+import { resolveLanguageCode } from '../common/constants/language-codes';
+
+/**
+ * Claude stopped because it hit max_tokens, so the response is cut off
+ * mid-line. Thrown instead of parsing the partial: the line-based parser
+ * would silently drop every segment after the cut and mark them SKIPPED.
+ */
+export class TruncatedResponseError extends Error {
+  constructor(readonly maxTokens: number) {
+    super(`Claude response was truncated at max_tokens=${maxTokens}`);
+    this.name = 'TruncatedResponseError';
+  }
+}
 
 export interface IndividualAIResult {
   result: 'YES' | 'NO' | 'SKIPPED';
@@ -36,12 +63,6 @@ export interface SegmentAnalysisResult {
   geminiResult: IndividualAIResult;
 }
 
-export interface TokenUsage {
-  inputTokens: number;
-  outputTokens: number;
-  costUSD: number;
-}
-
 export interface QAAnalysisResult {
   segments: SegmentAnalysisResult[];
   totalSegments: number;
@@ -49,9 +70,11 @@ export interface QAAnalysisResult {
   issuesFound: number;
   notSureCount: number;
   tokenUsage: {
-    claude?: TokenUsage;
-    gemini?: TokenUsage;
-    totalCostUSD: number;
+    claude?: ProviderTotals;
+    gemini?: ProviderTotals;
+    /** Null when any call ran on a model with no pricing row. */
+    totalCostUSD: number | null;
+    pricingSource: 'table' | 'missing';
   };
 }
 
@@ -61,64 +84,16 @@ export class AIService {
   private anthropic: Anthropic;
   private gemini: GoogleGenerativeAI;
 
-  // Token tracking for current analysis
-  private currentAnalysisTokens = {
-    claude: { inputTokens: 0, outputTokens: 0, costUSD: 0 },
-    gemini: { inputTokens: 0, outputTokens: 0, costUSD: 0 },
-  };
-
-  // Model-specific pricing per 1K tokens (divide per-million prices by 1000)
-  private readonly PRICING_BY_MODEL: Record<
-    string,
-    { input: number; output: number }
-  > = {
-    // Claude Sonnet 4.5 (claude-sonnet-4-5-20250929)
-    'claude-sonnet-4-5-20250929': {
-      input: 0.003, // $3 per 1M tokens
-      output: 0.015, // $15 per 1M tokens
-    },
-    // Claude Sonnet 3.5 (claude-sonnet-4-20250514) - using Sonnet 4 pricing from image
-    'claude-sonnet-4-20250514': {
-      input: 0.003, // $3 per 1M tokens
-      output: 0.015, // $15 per 1M tokens
-    },
-    // Claude Haiku 4.5
-    'claude-haiku-4-5-20251001': {
-      input: 0.001, // $0.1 per 1M tokens
-      output: 0.005, // $5 per 1M tokens
-    },
-    // Gemini 2.5 Flash
-    'gemini-2.5-flash': {
-      input: 0.0003, // $0.30 per 1M tokens (text/image/video)
-      output: 0.0025, // $2.50 per 1M tokens
-    },
-    'gemini-2.0-flash-exp': {
-      input: 0.0003, // $0.30 per 1M tokens (text/image/video)
-      output: 0.0025, // $2.50 per 1M tokens
-    },
-    // Gemini 2.5 Flash Lite
-    'gemini-2.5-flash-lite': {
-      input: 0.0001, // $0.10 per 1M tokens (text/image/video)
-      output: 0.0004, // $0.40 per 1M tokens
-    },
-  };
-
-  // Fallback pricing for unknown models (use most conservative pricing)
-  private readonly DEFAULT_PRICING = {
-    claude: {
-      input: 0.003, // Default to Sonnet pricing
-      output: 0.015,
-    },
-    gemini: {
-      input: 0.0003, // Default to Flash pricing
-      output: 0.0025,
-    },
-  };
+  // Per-model rates are cached for the life of the process, keyed by
+  // model + day, so a 2,000-batch analysis does not hit the database once
+  // per call. Rates only change when an admin edits model_pricing.
+  private rateCache = new Map<string, ModelRate | null>();
 
   constructor(
     private configService: ConfigService,
     private aiProvidersService: AIProvidersService,
     private promptsService: PromptsService,
+    private prisma: PrismaService,
   ) {
     const claudeApiKey = this.configService.get<string>('CLAUDE_API_KEY');
     const geminiApiKey = this.configService.get<string>('GEMINI_API_KEY');
@@ -144,71 +119,49 @@ export class AIService {
     this.logger.log('AI services (Claude & Gemini) initialized');
   }
 
-  private calculateCost(
-    inputTokens: number,
-    outputTokens: number,
-    provider: 'claude' | 'gemini',
-    modelName?: string,
-  ): number {
-    let pricing;
+  /**
+   * The rate that applied to `modelName` at `at`, or null when model_pricing
+   * has no row covering it.
+   *
+   * A miss is logged at error level and returns null rather than throwing:
+   * the analysis still completes and reports its cost as unknown. Blocking
+   * happens at provider-activation time instead, so a miss here should be
+   * unreachable in practice.
+   */
+  private async getRate(
+    modelName: string,
+    at: Date,
+  ): Promise<ModelRate | null> {
+    const key = `${modelName}|${at.toISOString().slice(0, 10)}`;
+    const cached = this.rateCache.get(key);
+    if (cached !== undefined) return cached;
 
-    // Try to get model-specific pricing first
-    if (modelName && this.PRICING_BY_MODEL[modelName]) {
-      pricing = this.PRICING_BY_MODEL[modelName];
-      this.logger.log(`Using specific pricing for model: ${modelName}`);
-    } else {
-      // Fallback to default provider pricing
-      pricing = this.DEFAULT_PRICING[provider];
-      if (modelName) {
-        this.logger.warn(
-          `No specific pricing found for model ${modelName}, using default ${provider} pricing`,
-        );
-      }
-    }
-
-    const inputCost = (inputTokens / 1000) * pricing.input;
-    const outputCost = (outputTokens / 1000) * pricing.output;
-    return parseFloat((inputCost + outputCost).toFixed(6));
-  }
-
-  private resetTokenTracking(): void {
-    this.currentAnalysisTokens = {
-      claude: { inputTokens: 0, outputTokens: 0, costUSD: 0 },
-      gemini: { inputTokens: 0, outputTokens: 0, costUSD: 0 },
-    };
-  }
-
-  private addTokenUsage(
-    provider: 'claude' | 'gemini',
-    inputTokens: number,
-    outputTokens: number,
-    modelName?: string,
-  ): void {
-    this.currentAnalysisTokens[provider].inputTokens += inputTokens;
-    this.currentAnalysisTokens[provider].outputTokens += outputTokens;
-    this.currentAnalysisTokens[provider].costUSD += this.calculateCost(
-      inputTokens,
-      outputTokens,
-      provider,
-      modelName,
+    const rows = await this.prisma.modelPricing.findMany({
+      where: { modelName },
+    });
+    const rate = selectRate(
+      rows.map((r) => ({
+        inputPerMTok: Number(r.inputPerMTok),
+        outputPerMTok: Number(r.outputPerMTok),
+        cacheReadPerMTok:
+          r.cacheReadPerMTok === null ? null : Number(r.cacheReadPerMTok),
+        cacheWrite5mPerMTok:
+          r.cacheWrite5mPerMTok === null ? null : Number(r.cacheWrite5mPerMTok),
+        effectiveFrom: r.effectiveFrom,
+        effectiveTo: r.effectiveTo,
+      })),
+      at,
     );
-  }
 
-  private getTokenUsageSummary() {
-    const claudeUsed =
-      this.currentAnalysisTokens.claude.inputTokens > 0 ||
-      this.currentAnalysisTokens.claude.outputTokens > 0;
-    const geminiUsed =
-      this.currentAnalysisTokens.gemini.inputTokens > 0 ||
-      this.currentAnalysisTokens.gemini.outputTokens > 0;
-
-    return {
-      claude: claudeUsed ? this.currentAnalysisTokens.claude : undefined,
-      gemini: geminiUsed ? this.currentAnalysisTokens.gemini : undefined,
-      totalCostUSD:
-        this.currentAnalysisTokens.claude.costUSD +
-        this.currentAnalysisTokens.gemini.costUSD,
-    };
+    if (!rate) {
+      this.logger.error(
+        `[PRICING_MISSING] No model_pricing row covers "${modelName}" at ` +
+          `${at.toISOString()}. The analysis will complete but its cost will ` +
+          `be recorded as unpriced.`,
+      );
+    }
+    this.rateCache.set(key, rate);
+    return rate;
   }
 
   async processQAAnalysis(
@@ -227,8 +180,10 @@ export class AIService {
     userAiModeOverride?: string, // Optional: User's preferred AI mode (overrides global setting)
   ): Promise<QAAnalysisResult> {
     try {
-      // Reset token tracking for this analysis
-      this.resetTokenTracking();
+      // Token totals live on a per-analysis accumulator rather than on the
+      // service instance: AIService is a singleton and analyses run
+      // concurrently, so a shared counter is corrupted by the other run.
+      const acc = createTokenAccumulator();
 
       // Get current AI configuration from settings (or use user's preference)
       let mode: string;
@@ -270,15 +225,16 @@ export class AIService {
           ...xliffData,
           segments: uniqueForAI,
         };
-        const { prompts, segmentBatches } = await this.buildBatchPrompts(
-          aiXliffData,
-          glossaryPairs,
-          project,
-          projectInstructions,
-          audience,
-          20, // maxSegmentsPerBatch - aggressively reduced to avoid token limit
-          processedTagParams,
-        );
+        const { prompts, segmentBatches, buildPrompt } =
+          await this.buildBatchPrompts(
+            aiXliffData,
+            glossaryPairs,
+            project,
+            projectInstructions,
+            audience,
+            20, // maxSegmentsPerBatch - aggressively reduced to avoid token limit
+            processedTagParams,
+          );
 
         this.logger.log(
           `Received ${prompts.length} prompts and ${segmentBatches.length} batches from buildBatchPrompts`,
@@ -288,6 +244,7 @@ export class AIService {
           aiResults = await this.processDualAIBatched(
             prompts,
             segmentBatches,
+            acc,
             progressCallback,
           );
         } else if (
@@ -300,6 +257,8 @@ export class AIService {
             prompts,
             segmentBatches,
             'claude',
+            acc,
+            buildPrompt,
             progressCallback,
           );
         } else if (
@@ -312,6 +271,8 @@ export class AIService {
             prompts,
             segmentBatches,
             'gemini',
+            acc,
+            buildPrompt,
             progressCallback,
           );
         } else {
@@ -349,7 +310,7 @@ export class AIService {
         confirmedSegments: confirmedCount,
         issuesFound: issuesCount,
         notSureCount: notSureCount,
-        tokenUsage: this.getTokenUsageSummary(),
+        tokenUsage: summarize(acc),
       };
 
       this.logger.log(
@@ -369,6 +330,7 @@ export class AIService {
   private async processDualAIBatched(
     prompts: string[],
     segmentBatches: any[][],
+    acc: TokenAccumulator,
     progressCallback?: (progress: number) => Promise<void>,
   ): Promise<SegmentAnalysisResult[]> {
     const allResults: SegmentAnalysisResult[] = [];
@@ -380,14 +342,14 @@ export class AIService {
 
       // Process batch with both AI providers in parallel
       const [claudeResponse, geminiResponse] = await Promise.all([
-        this.processWithClaude(prompts[i]).catch((error) => {
+        this.processWithClaude(prompts[i], acc).catch((error) => {
           console.error(
             `Claude processing failed for batch ${i + 1}:`,
             error.message,
           );
           throw error;
         }),
-        this.processWithGemini(prompts[i]).catch((error) => {
+        this.processWithGemini(prompts[i], acc).catch((error) => {
           console.error(
             `Gemini processing failed for batch ${i + 1}:`,
             error.message,
@@ -426,10 +388,52 @@ export class AIService {
     return allResults;
   }
 
+  /**
+   * Run one batch, recovering from truncation by splitting. The recursion
+   * itself lives in split-retry.ts so it can be unit-tested without the API.
+   */
+  private async runBatchWithSplit(
+    segments: any[],
+    prompt: string,
+    provider: 'claude' | 'gemini',
+    acc: TokenAccumulator,
+    buildPrompt: (segs: any[]) => Promise<string>,
+  ): Promise<Map<string, IndividualAIResult>> {
+    return runWithSplitRetry<IndividualAIResult>(segments, {
+      runOnce: async (segs) => {
+        // The first attempt reuses the already-built prompt; retries re-render
+        // through the same builder so a split batch cannot drift in shape.
+        const text = segs === segments ? prompt : await buildPrompt(segs);
+        const aiResponse =
+          provider === 'claude'
+            ? await this.processWithClaude(text, acc)
+            : await this.processWithGemini(text, acc);
+        return this.parseIndividualAIResponse(
+          aiResponse,
+          segs,
+          provider === 'claude' ? 'Claude' : 'Gemini',
+        );
+      },
+      isTruncation: (e) => e instanceof TruncatedResponseError,
+      onSplit: (total, first, second, depth) =>
+        this.logger.warn(
+          `[TRUNCATED] Splitting ${total} segments into ${first} + ${second} ` +
+            `and retrying (depth ${depth}).`,
+        ),
+      onGiveUp: (total, depth) =>
+        this.logger.error(
+          `[TRUNCATED] Could not fit ${total} segment(s) within max_tokens even ` +
+            `after splitting (depth ${depth}). They will be reported as SKIPPED.`,
+        ),
+    });
+  }
+
   private async processSingleAIBatched(
     prompts: string[],
     segmentBatches: any[][],
     provider: 'claude' | 'gemini',
+    acc: TokenAccumulator,
+    buildPrompt: (segs: any[]) => Promise<string>,
     progressCallback?: (progress: number) => Promise<void>,
   ): Promise<SegmentAnalysisResult[]> {
     const allResults: SegmentAnalysisResult[] = [];
@@ -439,19 +443,12 @@ export class AIService {
     for (let i = 0; i < prompts.length; i++) {
       this.logger.log(`Processing batch ${i + 1}/${prompts.length}`);
 
-      let aiResponse: string;
-
-      if (provider === 'claude') {
-        aiResponse = await this.processWithClaude(prompts[i]);
-      } else {
-        aiResponse = await this.processWithGemini(prompts[i]);
-      }
-
-      // Parse AI response for this batch
-      const aiResults = this.parseIndividualAIResponse(
-        aiResponse,
+      const aiResults = await this.runBatchWithSplit(
         segmentBatches[i],
-        provider === 'claude' ? 'Claude' : 'Gemini',
+        prompts[i],
+        provider,
+        acc,
+        buildPrompt,
       );
 
       // Convert single AI results to SegmentAnalysisResult format for this batch
@@ -485,15 +482,16 @@ export class AIService {
 
   private async processDualAI(
     batchPrompt: string,
+    acc: TokenAccumulator,
     segments: any[],
   ): Promise<SegmentAnalysisResult[]> {
     // Process with both AI providers in parallel
     const [claudeResponse, geminiResponse] = await Promise.all([
-      this.processWithClaude(batchPrompt).catch((error) => {
+      this.processWithClaude(batchPrompt, acc).catch((error) => {
         console.error('Claude processing failed:', error.message);
         throw error;
       }),
-      this.processWithGemini(batchPrompt).catch((error) => {
+      this.processWithGemini(batchPrompt, acc).catch((error) => {
         console.error('Gemini processing failed:', error.message);
         throw error;
       }),
@@ -517,15 +515,16 @@ export class AIService {
 
   private async processSingleAI(
     batchPrompt: string,
+    acc: TokenAccumulator,
     segments: any[],
     provider: 'claude' | 'gemini',
   ): Promise<SegmentAnalysisResult[]> {
     let aiResponse: string;
 
     if (provider === 'claude') {
-      aiResponse = await this.processWithClaude(batchPrompt);
+      aiResponse = await this.processWithClaude(batchPrompt, acc);
     } else {
-      aiResponse = await this.processWithGemini(batchPrompt);
+      aiResponse = await this.processWithGemini(batchPrompt, acc);
     }
 
     // Parse AI response
@@ -566,7 +565,13 @@ export class AIService {
     audience?: string,
     maxSegmentsPerBatch: number = 20,
     tagParams?: Record<string, any>,
-  ): Promise<{ prompts: string[]; segmentBatches: any[][] }> {
+  ): Promise<{
+    prompts: string[];
+    segmentBatches: any[][];
+    /** Re-renders the prompt for an arbitrary segment list (used by the
+     *  truncation retry, which splits a batch after prompts were built). */
+    buildPrompt: (segs: any[]) => Promise<string>;
+  }> {
     this.logger.log(
       `buildBatchPrompts called with maxSegmentsPerBatch: ${maxSegmentsPerBatch}, total segments: ${xliffData.segments.length}`,
     );
@@ -604,10 +609,18 @@ export class AIService {
         `Roman language detected (${xliffData.targetLanguage}), using batch size: ${adjustedMaxSegmentsPerBatch}`,
       );
     } else {
-      // Fallback for unknown languages: use conservative batch size
+      // Fallback for unknown languages: use conservative batch size.
+      // Warn rather than log, and say whether the value even resolved to an
+      // ISO code — an unresolvable language silently pinning every project to
+      // the conservative size is exactly the bug this replaced.
       adjustedMaxSegmentsPerBatch = 15;
-      this.logger.log(
-        `Unknown language (${xliffData.targetLanguage}), using conservative batch size: ${adjustedMaxSegmentsPerBatch}`,
+      const resolved = resolveLanguageCode(xliffData.targetLanguage);
+      this.logger.warn(
+        `Unclassified target language "${xliffData.targetLanguage}"` +
+          (resolved
+            ? ` (resolved to "${resolved}", in no script list)`
+            : ` (did not resolve to an ISO code)`) +
+          `, using conservative batch size: ${adjustedMaxSegmentsPerBatch}`,
       );
     }
 
@@ -626,10 +639,25 @@ export class AIService {
     const calculatedBatchSize = Math.floor(
       (maxTokensPerBatch - fixedTokens) / tokensPerSegment,
     );
-    let safeBatchSize = Math.min(
-      Math.max(calculatedBatchSize, 5),
-      adjustedMaxSegmentsPerBatch,
+    // Bound by OUTPUT as well as input. The response has to fit inside the
+    // provider's max_tokens or it truncates mid-line and the parser silently
+    // drops every segment after the cut.
+    const claudeProviderForSizing =
+      await this.aiProvidersService.getSelectedProvider('claude');
+    const providerMaxTokens =
+      (claudeProviderForSizing?.config as { maxTokens?: number })?.maxTokens ||
+      16000;
+    const estOutputPerSegment = Number(
+      process.env.QA_EST_OUTPUT_TOKENS_PER_SEGMENT ??
+        DEFAULT_OUTPUT_TOKENS_PER_SEGMENT,
     );
+
+    let safeBatchSize = resolveBatchSize({
+      scriptCap: adjustedMaxSegmentsPerBatch,
+      inputCap: Math.max(calculatedBatchSize, 5),
+      maxTokens: providerMaxTokens,
+      estOutputTokensPerSegment: estOutputPerSegment,
+    });
 
     // CRITICAL FIX: Reduce batch size significantly when glossary is present
     // Glossary validation responses are much longer (~5x) than simple YES/NO
@@ -638,11 +666,14 @@ export class AIService {
       this.logger.log(
         `Glossary detected (${glossaryPairs.length} terms): reducing batch size from ${safeBatchSize} to ${glossaryAdjustedSize}`,
       );
-      safeBatchSize = Math.max(glossaryAdjustedSize, 5); // Minimum 5 segments
+      safeBatchSize = Math.max(glossaryAdjustedSize, 1); // Minimum 1 segment
     }
 
     this.logger.log(
-      `Token estimation: base=${basePromptTokens}, glossary=${glossaryTokens}, segment=${avgSegmentTokens}, calculated batch size=${calculatedBatchSize}, using=${safeBatchSize}`,
+      `Token estimation: base=${basePromptTokens}, glossary=${glossaryTokens}, ` +
+        `segment=${avgSegmentTokens}, inputCap=${calculatedBatchSize}, ` +
+        `scriptCap=${adjustedMaxSegmentsPerBatch}, maxTokens=${providerMaxTokens}, ` +
+        `estOutPerSeg=${estOutputPerSegment}, using=${safeBatchSize}`,
     );
 
     // Use the safeBatchSize (which respects language-based limits)
@@ -658,12 +689,11 @@ export class AIService {
       `Split ${xliffData.segments.length} segments into ${segmentBatches.length} batches of max ${finalBatchSize} segments`,
     );
 
-    // Build prompts for each batch
-    const prompts: string[] = [];
-    for (const batch of segmentBatches) {
-      // Build segments WITHOUT glossary (glossary will be added once to the prompt template)
-      // IMPORTANT: Use format that AI should mimic in response (ID: result)
-      const segmentsPrompts = batch
+    // A single rendering path, reusable for an arbitrary segment list. The
+    // truncation retry re-renders a half-batch that did not exist when this
+    // ran, and must produce a byte-identical prompt shape to the normal path.
+    const buildPrompt = async (segs: any[]): Promise<string> => {
+      const segmentsPrompts = segs
         .map((segment) => {
           return `ID: ${segment.segmentId}
 Source: ${segment.sourceText}
@@ -671,26 +701,26 @@ Target: ${segment.targetText}`;
         })
         .join('\n\n---SEGMENT_SEPARATOR---\n\n');
 
-      // Use the prompt from database and substitute variables
-      // Include glossary ONCE per batch in the template variables
       const variables: any = {
         segmentsPrompts,
-        glossaryPairsJson: glossaryJson, // Add glossary as a template variable
+        glossaryPairsJson: glossaryJson,
       };
-
-      // Add variables based on existing tags
       if (tagParams?.Audience) variables.targetAudience = tagParams.Audience;
       if (tagParams?.Tone) variables.tone = tagParams.Tone;
       if (tagParams?.Gender) variables.gender = tagParams.Gender;
       if (tagParams?.Context) variables.context = tagParams.Context;
       if (tagParams?.Style) variables.styleGuideHighlights = tagParams.Style;
 
-      const batchPrompt = await this.promptsService.getPromptWithVariables(
+      return this.promptsService.getPromptWithVariables(
         'qa-analysis',
         variables,
         tagParams,
       );
+    };
 
+    const prompts: string[] = [];
+    for (const batch of segmentBatches) {
+      const batchPrompt = await buildPrompt(batch);
       prompts.push(batchPrompt);
 
       // Log first prompt with glossary for debugging
@@ -708,7 +738,7 @@ Target: ${segment.targetText}`;
     this.logger.log(
       `buildBatchPrompts returning ${prompts.length} prompts for ${segmentBatches.length} batches`,
     );
-    return { prompts, segmentBatches };
+    return { prompts, segmentBatches, buildPrompt };
   }
 
   private async buildBatchPrompt(
@@ -735,7 +765,10 @@ Target: ${segment.targetText}`;
     return prompts[0];
   }
 
-  private async processWithClaude(prompt: string): Promise<string> {
+  private async processWithClaude(
+    prompt: string,
+    acc: TokenAccumulator,
+  ): Promise<string> {
     try {
       this.logger.log('Sending batch request to Claude AI...');
 
@@ -866,8 +899,50 @@ Target: ${segment.targetText}`;
         console.log(result.text);
         console.log('=== FULL CLAUDE RESPONSE END ===');
 
-        // Track token usage with model name for accurate pricing
-        this.addTokenUsage('claude', inputTokens, outputTokens, modelName);
+        // Price the full usage object. cache_read/cache_creation are billed at
+        // their own rates and are excluded from input_tokens, so ignoring them
+        // would understate cost badly once prompt caching is enabled.
+        const usage = {
+          inputTokens,
+          outputTokens,
+          cacheReadInputTokens:
+            (response.usage as { cache_read_input_tokens?: number })
+              ?.cache_read_input_tokens ?? 0,
+          cacheCreationInputTokens:
+            (response.usage as { cache_creation_input_tokens?: number })
+              ?.cache_creation_input_tokens ?? 0,
+        };
+
+        this.logger.log(
+          `Claude batch usage - in:${usage.inputTokens} out:${usage.outputTokens} ` +
+            `cacheRead:${usage.cacheReadInputTokens} cacheWrite:${usage.cacheCreationInputTokens}`,
+        );
+
+        // Bill what was actually consumed, then refuse to parse a partial.
+        if (response.stop_reason === 'max_tokens') {
+          const rateForTruncated = await this.getRate(modelName, new Date());
+          addUsage(
+            acc,
+            'claude',
+            usage,
+            modelName,
+            rateForTruncated ? computeCostUSD(usage, rateForTruncated) : null,
+          );
+          this.logger.warn(
+            `[TRUNCATED] Claude hit max_tokens (${maxTokens}). Splitting the ` +
+              `batch and retrying rather than parsing a cut-off response.`,
+          );
+          throw new TruncatedResponseError(maxTokens);
+        }
+
+        const rate = await this.getRate(modelName, new Date());
+        addUsage(
+          acc,
+          'claude',
+          usage,
+          modelName,
+          rate ? computeCostUSD(usage, rate) : null,
+        );
 
         return result.text;
       } else {
@@ -879,7 +954,10 @@ Target: ${segment.targetText}`;
     }
   }
 
-  private async processWithGemini(prompt: string): Promise<string> {
+  private async processWithGemini(
+    prompt: string,
+    acc: TokenAccumulator,
+  ): Promise<string> {
     try {
       this.logger.log('Sending batch request to Gemini AI...');
 
@@ -926,11 +1004,23 @@ Target: ${segment.targetText}`;
 
       this.logger.log('Gemini AI batch response received successfully');
 
-      // Track token usage with model name for accurate pricing
+      // Track token usage with model name for accurate pricing.
+      // Gemini reports no cache counters, so those stay zero.
       const usageMetadata = response.usageMetadata;
-      const inputTokens = usageMetadata?.promptTokenCount || 0;
-      const outputTokens = usageMetadata?.candidatesTokenCount || 0;
-      this.addTokenUsage('gemini', inputTokens, outputTokens, modelName);
+      const usage = {
+        inputTokens: usageMetadata?.promptTokenCount || 0,
+        outputTokens: usageMetadata?.candidatesTokenCount || 0,
+        cacheReadInputTokens: 0,
+        cacheCreationInputTokens: 0,
+      };
+      const rate = await this.getRate(modelName, new Date());
+      addUsage(
+        acc,
+        'gemini',
+        usage,
+        modelName,
+        rate ? computeCostUSD(usage, rate) : null,
+      );
 
       return response.text();
     } catch (error) {
@@ -1125,21 +1215,16 @@ Target: ${segment.targetText}`;
 
   // Language detection helper methods
   private isArabicLanguage(languageCode: string): boolean {
-    if (!languageCode) return false;
-
-    const normalizedCode = languageCode.toLowerCase().trim();
-
-    // Check for Arabic language codes (ISO 639-1: 'ar', and variants like 'ar-SA', 'ar-EG', etc.)
-    return normalizedCode === 'ar' || normalizedCode.startsWith('ar-');
+    // Accepts an ISO code ("ar", "ar-SA") or a display name ("Arabic").
+    return resolveLanguageCode(languageCode) === 'ar';
   }
 
   private isRomanLanguage(languageCode: string): boolean {
-    if (!languageCode) return false;
-
-    const normalizedCode = languageCode.toLowerCase().trim();
-
-    // Extract base language code (e.g., 'en' from 'en-US')
-    const baseCode = normalizedCode.split('-')[0];
+    // Resolves an ISO code ("en-US") or a display name ("English (USA)") to a
+    // base code; null means unrecognised, and callers fall back to their
+    // conservative default rather than guessing at the script.
+    const baseCode = resolveLanguageCode(languageCode);
+    if (!baseCode) return false;
 
     // List of Roman/Latin script languages (ISO 639-1 codes)
     const romanLanguages = new Set([
@@ -1198,12 +1283,11 @@ Target: ${segment.targetText}`;
   }
 
   private isNonRomanLanguage(languageCode: string): boolean {
-    if (!languageCode) return false;
-
-    const normalizedCode = languageCode.toLowerCase().trim();
-
-    // Extract base language code
-    const baseCode = normalizedCode.split('-')[0];
+    // Resolves an ISO code ("en-US") or a display name ("English (USA)") to a
+    // base code; null means unrecognised, and callers fall back to their
+    // conservative default rather than guessing at the script.
+    const baseCode = resolveLanguageCode(languageCode);
+    if (!baseCode) return false;
 
     // List of non-Roman script languages
     const nonRomanLanguages = new Set([
@@ -1397,12 +1481,16 @@ Target: ${segment.targetText}`;
 
     const inputTokens = response.usage?.input_tokens ?? 0;
     const outputTokens = response.usage?.output_tokens ?? 0;
-    const costUSD = this.calculateCost(
+    const autofillUsage = {
       inputTokens,
       outputTokens,
-      'claude',
-      model,
-    );
+      cacheReadInputTokens: 0,
+      cacheCreationInputTokens: 0,
+    };
+    const autofillRate = await this.getRate(model, new Date());
+    const costUSD = autofillRate
+      ? computeCostUSD(autofillUsage, autofillRate)
+      : 0;
 
     return {
       fields: {

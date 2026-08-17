@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import Anthropic from '@anthropic-ai/sdk';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { PrismaService } from '../database/prisma.service';
+import { selectRate } from '../ai-processing/pricing';
 
 export interface AIProvider {
   id: number;
@@ -236,6 +237,24 @@ export class AIProvidersService {
       );
     }
 
+    // A provider can only be *newly* selected as primary/fallback if its model
+    // is priced. Deliberately scoped to ids this request is actually changing:
+    // validating the whole resulting config would let one pre-existing unpriced
+    // provider block every unrelated settings edit (e.g. flipping aiMode).
+    for (const id of [
+      dto.selectedClaudeId,
+      dto.fallbackClaudeId,
+      dto.selectedGeminiId,
+      dto.fallbackGeminiId,
+    ]) {
+      if (id === undefined || id === null) continue;
+      const provider = await this.prisma.aIProviders.findUnique({
+        where: { id },
+        select: { modelName: true },
+      });
+      if (provider) await this.assertPriced(provider.modelName);
+    }
+
     return await this.prisma.appSettings.update({
       where: { id: settings.id },
       data: {
@@ -309,6 +328,7 @@ export class AIProvidersService {
     maxTokens?: number;
   }): Promise<AIProvider> {
     await this.validateModel(dto.vendor, dto.modelName);
+    await this.assertPriced(dto.modelName);
 
     const providerKey = await this.generateProviderKey(
       dto.vendor,
@@ -353,6 +373,40 @@ export class AIProvidersService {
       candidate = `${base}-${suffix}`;
     }
     return candidate;
+  }
+
+  /**
+   * Refuse to put a model into rotation with no price.
+   *
+   * Cost is computed from the model_pricing table; a model with no covering
+   * row would run and report an unknown cost. Catching that here — when an
+   * admin adds or selects the model — keeps the runtime path free of a
+   * decision it cannot make, and makes the gap loud instead of silent.
+   */
+  private async assertPriced(modelName: string): Promise<void> {
+    const rows = await this.prisma.modelPricing.findMany({
+      where: { modelName },
+    });
+    const rate = selectRate(
+      rows.map((r) => ({
+        inputPerMTok: Number(r.inputPerMTok),
+        outputPerMTok: Number(r.outputPerMTok),
+        cacheReadPerMTok:
+          r.cacheReadPerMTok === null ? null : Number(r.cacheReadPerMTok),
+        cacheWrite5mPerMTok:
+          r.cacheWrite5mPerMTok === null ? null : Number(r.cacheWrite5mPerMTok),
+        effectiveFrom: r.effectiveFrom,
+        effectiveTo: r.effectiveTo,
+      })),
+      new Date(),
+    );
+    if (!rate) {
+      throw new BadRequestException(
+        `No pricing is configured for model "${modelName}". Add a model_pricing ` +
+          `row covering today before using this model, otherwise its analyses ` +
+          `would be recorded with an unknown cost.`,
+      );
+    }
   }
 
   private async validateModel(

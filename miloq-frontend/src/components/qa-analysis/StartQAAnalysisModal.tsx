@@ -296,6 +296,19 @@ export function StartQAAnalysisModal({
             error,
           );
 
+          // Handle 409 Conflict — an analysis is already running for this
+          // file. Not a failure: the run the user wants is already underway,
+          // so skip the failure count and leave the in-flight job alone.
+          if (error.response?.status === 409) {
+            toast({
+              title: "Already running",
+              description:
+                error.response.data?.message ??
+                "A QA analysis is already running for this file.",
+            });
+            continue;
+          }
+
           // Handle 402 Payment Required status
           if (error.response?.status === 402) {
             toast({

@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-unsafe-assignment */
 import {
   Injectable,
   BadRequestException,
@@ -52,7 +53,10 @@ export class FilesService {
     const projectRowUfo = await this.prisma.project.findFirstOrThrow({
       where: { id: uploadDto.projectId },
     });
-    const project = decryptProject(projectRowUfo, projectRowUfo.userId) as typeof projectRowUfo;
+    const project = decryptProject(
+      projectRowUfo,
+      projectRowUfo.userId,
+    ) as typeof projectRowUfo;
 
     await progressCallback(20);
 
@@ -247,7 +251,10 @@ export class FilesService {
     const projectRowProg = await this.prisma.project.findFirstOrThrow({
       where: { id: uploadDto.projectId },
     });
-    const project = decryptProject(projectRowProg, projectRowProg.userId) as typeof projectRowProg;
+    const project = decryptProject(
+      projectRowProg,
+      projectRowProg.userId,
+    ) as typeof projectRowProg;
 
     await progressCallback(10);
 
@@ -484,9 +491,7 @@ export class FilesService {
           projectId: uploadDto.projectId,
           userId,
           aiProvider:
-            await this.aiProvidersService.resolveProviderLabel(
-              effectiveAIMode,
-            ),
+            await this.aiProvidersService.resolveProviderLabel(effectiveAIMode),
           projectInstructions: parsedProjectInstructions
             ? JSON.stringify(parsedProjectInstructions)
             : null,
@@ -506,6 +511,13 @@ export class FilesService {
           geminiOutputTokens:
             analysisResult.tokenUsage.gemini?.outputTokens || 0,
           totalCostUSD: analysisResult.tokenUsage.totalCostUSD,
+          modelName: analysisResult.tokenUsage.claude?.modelName ?? null,
+          cacheReadInputTokens:
+            analysisResult.tokenUsage.claude?.cacheReadInputTokens ?? 0,
+          cacheCreationInputTokens:
+            analysisResult.tokenUsage.claude?.cacheCreationInputTokens ?? 0,
+          pricingSource: analysisResult.tokenUsage.pricingSource,
+          costIsEstimate: true,
         } as any, // Temporary type assertion to bypass TypeScript error
       });
 
@@ -882,9 +894,7 @@ export class FilesService {
           projectId: uploadDto.projectId,
           userId,
           aiProvider:
-            await this.aiProvidersService.resolveProviderLabel(
-              effectiveAIMode,
-            ), // Actual AI mode used, expanded to the specific model when generic
+            await this.aiProvidersService.resolveProviderLabel(effectiveAIMode), // Actual AI mode used, expanded to the specific model when generic
           projectInstructions: parsedProjectInstructions
             ? JSON.stringify(parsedProjectInstructions)
             : null,
@@ -904,6 +914,13 @@ export class FilesService {
           geminiOutputTokens:
             analysisResult.tokenUsage.gemini?.outputTokens || 0,
           totalCostUSD: analysisResult.tokenUsage.totalCostUSD,
+          modelName: analysisResult.tokenUsage.claude?.modelName ?? null,
+          cacheReadInputTokens:
+            analysisResult.tokenUsage.claude?.cacheReadInputTokens ?? 0,
+          cacheCreationInputTokens:
+            analysisResult.tokenUsage.claude?.cacheCreationInputTokens ?? 0,
+          pricingSource: analysisResult.tokenUsage.pricingSource,
+          costIsEstimate: true,
         },
       });
 

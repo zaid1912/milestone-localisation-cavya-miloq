@@ -2,6 +2,7 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   HttpException,
   HttpStatus,
@@ -9,6 +10,7 @@ import {
   forwardRef,
 } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
+import { isDuplicateRun } from './duplicate-guard';
 import { Prisma } from '@prisma/client';
 import { assertProjectOwnership } from '../common/access/project-access.util';
 import {
@@ -1221,6 +1223,13 @@ export class QAAnalysisService {
         geminiInputTokens: analysisResult.tokenUsage.gemini?.inputTokens || 0,
         geminiOutputTokens: analysisResult.tokenUsage.gemini?.outputTokens || 0,
         totalCostUSD: analysisResult.tokenUsage.totalCostUSD,
+        modelName: analysisResult.tokenUsage.claude?.modelName ?? null,
+        cacheReadInputTokens:
+          analysisResult.tokenUsage.claude?.cacheReadInputTokens ?? 0,
+        cacheCreationInputTokens:
+          analysisResult.tokenUsage.claude?.cacheCreationInputTokens ?? 0,
+        pricingSource: analysisResult.tokenUsage.pricingSource,
+        costIsEstimate: true,
       } as any,
     });
 
@@ -1302,11 +1311,37 @@ export class QAAnalysisService {
       }
     }
 
+    // Refuse a second concurrent run of the same file. Running an identical
+    // analysis twice costs the same again and produces nothing new — on
+    // 2026-08-13 one 47.5k-segment file was analysed twice for $208. Keyed on
+    // sourceFileId rather than projectId because starting several *different*
+    // files in one project concurrently is a supported flow.
+    const stalenessHours = Number(process.env.QA_JOB_STALENESS_HOURS ?? 6);
+    const existingJob = await this.prisma.job.findFirst({
+      where: {
+        projectId,
+        sourceFileId,
+        status: { in: ['pending', 'in-progress'] },
+      },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true, progress: true, status: true, createdAt: true },
+    });
+
+    if (isDuplicateRun(existingJob, new Date(), stalenessHours)) {
+      throw new ConflictException({
+        message:
+          'A QA analysis is already running for this file. Wait for it to finish, or open the in-progress run.',
+        jobId: existingJob!.id,
+        progress: existingJob!.progress,
+      });
+    }
+
     // Create job record
     const job = await this.prisma.job.create({
       data: {
         userId,
         projectId,
+        sourceFileId,
         status: 'pending',
         progress: 0,
       },

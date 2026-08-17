@@ -103,6 +103,27 @@ model AIProviders {
   @@map("ai_providers")
 }
 
+/// Per-model token prices, date-bounded so introductory pricing and future
+/// rate changes are both representable and a historical run can be priced at
+/// the rate that was actually in force. Replaces the hardcoded PRICING_BY_MODEL
+/// table, whose silent fallback billed any unknown model at Sonnet rates.
+model ModelPricing {
+  id                  Int       @id @default(autoincrement())
+  modelName           String    @map("model_name")
+  inputPerMTok        Decimal   @map("input_per_mtok") @db.Decimal(10, 4)
+  outputPerMTok       Decimal   @map("output_per_mtok") @db.Decimal(10, 4)
+  cacheReadPerMTok    Decimal?  @map("cache_read_per_mtok") @db.Decimal(10, 4)
+  cacheWrite5mPerMTok Decimal?  @map("cache_write_5m_per_mtok") @db.Decimal(10, 4)
+  effectiveFrom       DateTime  @map("effective_from")
+  effectiveTo         DateTime? @map("effective_to")
+  notes               String?
+  createdAt           DateTime  @default(now()) @map("created_at")
+  updatedAt           DateTime  @updatedAt @map("updated_at")
+
+  @@index([modelName, effectiveFrom])
+  @@map("model_pricing")
+}
+
 model AppSettings {
   id                   Int      @id @default(autoincrement())
   aiMode               String   @default("dual") @map("ai_mode")
@@ -122,39 +143,47 @@ model AppSettings {
 }
 
 model QAAnalysis {
-  id                  String           @id @default(uuid())
-  projectId           String
-  userId              String
-  sourceFileId        String?
-  termListFileId      String?
-  analysisName        String?
-  aiProvider          String           @default("dual")
-  styleGuide          String?
-  toneInstruction     String?
-  projectInstructions String?
-  audience            String?
-  sourceLanguage      String?
-  targetLanguage      String?
-  status              String           @default("processing")
-  totalSegments       Int
-  confirmedSegments   Int              @default(0)
-  issuesFound         Int              @default(0)
-  notSureCount        Int              @default(0)
-  checksPerformed     Boolean          @default(false)
-  claudeInputTokens   Int?             @default(0)
-  claudeOutputTokens  Int?             @default(0)
-  geminiInputTokens   Int?             @default(0)
-  geminiOutputTokens  Int?             @default(0)
-  totalCostUSD        Decimal?         @default(0) @db.Decimal(10, 6)
-  createdAt           DateTime         @default(now())
-  updatedAt           DateTime         @updatedAt
-  project             Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  sourceFile          File?            @relation("QAAnalysisSourceFile", fields: [sourceFileId], references: [id])
-  termListFile        File?            @relation("QAAnalysisTermListFile", fields: [termListFileId], references: [id])
-  user                User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  qaChecks            QACheck[]
-  ruleBasedChecks     RuleBasedCheck[]
-  segmentResults      SegmentResult[]
+  id                       String           @id @default(uuid())
+  projectId                String
+  userId                   String
+  sourceFileId             String?
+  termListFileId           String?
+  analysisName             String?
+  aiProvider               String           @default("dual")
+  styleGuide               String?
+  toneInstruction          String?
+  projectInstructions      String?
+  audience                 String?
+  sourceLanguage           String?
+  targetLanguage           String?
+  status                   String           @default("processing")
+  totalSegments            Int
+  confirmedSegments        Int              @default(0)
+  issuesFound              Int              @default(0)
+  notSureCount             Int              @default(0)
+  checksPerformed          Boolean          @default(false)
+  claudeInputTokens        Int?             @default(0)
+  claudeOutputTokens       Int?             @default(0)
+  geminiInputTokens        Int?             @default(0)
+  geminiOutputTokens       Int?             @default(0)
+  totalCostUSD             Decimal?         @default(0) @db.Decimal(10, 6)
+  // Usage/pricing provenance. camelCase with no @map, matching this table's
+  // existing columns. totalCostUSD is null when pricingSource is 'missing' —
+  // an unknown model reports no cost rather than a wrong one.
+  modelName                String?
+  cacheReadInputTokens     Int?             @default(0)
+  cacheCreationInputTokens Int?             @default(0)
+  pricingSource            String?
+  costIsEstimate           Boolean          @default(true)
+  createdAt                DateTime         @default(now())
+  updatedAt                DateTime         @updatedAt
+  project                  Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  sourceFile               File?            @relation("QAAnalysisSourceFile", fields: [sourceFileId], references: [id])
+  termListFile             File?            @relation("QAAnalysisTermListFile", fields: [termListFileId], references: [id])
+  user                     User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  qaChecks                 QACheck[]
+  ruleBasedChecks          RuleBasedCheck[]
+  segmentResults           SegmentResult[]
 
   @@map("qa_analyses")
 }
@@ -184,14 +213,16 @@ model SegmentResult {
 }
 
 model Job {
-  id          String    @id @default(cuid())
-  userId      String
-  projectId   String?
-  status      String    @default("pending")
-  createdAt   DateTime  @default(now())
-  completedAt DateTime?
-  progress    Int       @default(0)
+  id           String    @id @default(cuid())
+  userId       String
+  projectId    String?
+  sourceFileId String?
+  status       String    @default("pending")
+  createdAt    DateTime  @default(now())
+  completedAt  DateTime?
+  progress     Int       @default(0)
 
+  @@index([projectId, sourceFileId, status])
   @@map("jobs")
 }
 
