@@ -23,6 +23,9 @@ export interface AppSettings {
   fallbackClaudeId: number | null;
   fallbackGeminiId: number | null;
   autoRunRulesChecks: boolean;
+  /** Pre-flight spend gate; Prisma returns Decimal, hence the widened type. */
+  costGateThresholdUsd?: unknown;
+  estOutputTokensPerSegment?: unknown;
 }
 
 export type Vendor = 'claude' | 'gemini';

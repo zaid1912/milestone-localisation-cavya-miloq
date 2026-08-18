@@ -128,6 +128,14 @@ export class AIService {
    * happens at provider-activation time instead, so a miss here should be
    * unreachable in practice.
    */
+
+  async getRateForEstimate(
+    modelName: string,
+    at: Date,
+  ): Promise<ModelRate | null> {
+    return this.getRate(modelName, at);
+  }
+
   private async getRate(
     modelName: string,
     at: Date,

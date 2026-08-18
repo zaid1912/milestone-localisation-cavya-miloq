@@ -712,6 +712,30 @@ export class QAAnalysisController {
     );
   }
 
+  @Get('project/:projectId/estimate')
+  @ApiOperation({
+    summary: 'Estimate the cost of running QA analysis on a file',
+    description:
+      'Pre-flight estimate of combined input+output cost. Returns whether the ' +
+      'estimate exceeds the configured spend threshold, so the UI can block ' +
+      'the run before any tokens are spent.',
+  })
+  @ApiParam({ name: 'projectId', description: 'Project ID' })
+  @ApiResponse({ status: 200, description: 'Cost estimate' })
+  async estimateAnalysisCost(
+    @Param('projectId') projectId: string,
+    @Query('sourceFileId') sourceFileId: string,
+    @Query('termListFileId') termListFileId: string | undefined,
+    @GetUser('id') userId: string,
+  ) {
+    return this.qaAnalysisService.estimateAnalysisCost(
+      projectId,
+      userId,
+      sourceFileId,
+      termListFileId ?? null,
+    );
+  }
+
   @Post('project/:projectId/start')
   @ApiOperation({
     summary: 'Start a new QA analysis',

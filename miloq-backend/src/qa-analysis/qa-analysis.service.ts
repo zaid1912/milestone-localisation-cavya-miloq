@@ -11,6 +11,10 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
 import { isDuplicateRun } from './duplicate-guard';
+import {
+  estimateAnalysisCost,
+  DEFAULT_ESTIMATOR_CONFIG,
+} from '../ai-processing/cost-estimator';
 import { Prisma } from '@prisma/client';
 import { assertProjectOwnership } from '../common/access/project-access.util';
 import {
@@ -185,7 +189,10 @@ export class QAAnalysisService {
     // Verify segment exists and caller owns the parent project
     const seg = await this.prisma.segmentResult.findFirst({
       where: { id: segmentId },
-      select: { qaAnalysis: { select: { projectId: true } }, qaAnalysisId: true },
+      select: {
+        qaAnalysis: { select: { projectId: true } },
+        qaAnalysisId: true,
+      },
     });
 
     if (!seg) {
@@ -372,7 +379,10 @@ export class QAAnalysisService {
       throw new NotFoundException('Project not found');
     }
 
-    const project = decryptProject(projectRow, projectRow.userId) as typeof projectRow;
+    const project = decryptProject(
+      projectRow,
+      projectRow.userId,
+    ) as typeof projectRow;
 
     // Get QA analysis and segments
     const qaAnalysis = await this.prisma.qAAnalysis.findFirst({
@@ -836,7 +846,11 @@ export class QAAnalysisService {
     // Verify segment exists and caller owns the parent project
     const segCheck = await this.prisma.segmentResult.findFirst({
       where: { id: segmentId },
-      select: { id: true, comments: true, qaAnalysis: { select: { projectId: true } } },
+      select: {
+        id: true,
+        comments: true,
+        qaAnalysis: { select: { projectId: true } },
+      },
     });
 
     if (!segCheck) {
@@ -862,7 +876,11 @@ export class QAAnalysisService {
     // Verify segment exists and caller owns the parent project
     const segment = await this.prisma.segmentResult.findFirst({
       where: { id: segmentId },
-      select: { id: true, comments: true, qaAnalysis: { select: { projectId: true } } },
+      select: {
+        id: true,
+        comments: true,
+        qaAnalysis: { select: { projectId: true } },
+      },
     });
 
     if (!segment) {
@@ -1080,7 +1098,10 @@ export class QAAnalysisService {
       throw new NotFoundException('Project not found');
     }
 
-    const project = decryptProject(projectRow, projectRow.userId) as typeof projectRow;
+    const project = decryptProject(
+      projectRow,
+      projectRow.userId,
+    ) as typeof projectRow;
 
     // Verify source file exists and belongs to project.
     const sourceFile = await this.prisma.file.findFirst({
@@ -1264,6 +1285,112 @@ export class QAAnalysisService {
   }
 
   // Start a new QA analysis as a background job
+  /**
+   * Pre-flight cost estimate for one source file.
+   *
+   * Reuses the runner's own batch-sizing and pricing functions, so the
+   * estimate cannot drift from what the analysis will actually do. Segment
+   * statistics come from the File row (computed at upload); files uploaded
+   * before that column existed fall back to `null` stats and are reported as
+   * un-estimatable rather than guessed at.
+   */
+  async estimateAnalysisCost(
+    projectId: string,
+    userId: string,
+    sourceFileId: string,
+    termListFileId?: string | null,
+  ) {
+    await assertProjectOwnership(this.prisma, projectId, userId);
+
+    const file = await this.prisma.file.findFirst({
+      where: { id: sourceFileId, projectId },
+      select: {
+        id: true,
+        fileName: true,
+        segmentCount: true,
+        aiSegmentCount: true,
+        segmentChars: true,
+      },
+    });
+    if (!file) throw new NotFoundException('Source file not found');
+
+    const project = await this.prisma.project.findUnique({
+      where: { id: projectId },
+      select: { targetLanguage: true },
+    });
+
+    const settings = await this.aiProvidersService.getAppSettings();
+    const threshold = Number(settings.costGateThresholdUsd ?? 2.5);
+
+    // No precomputed stats (file predates the feature) -> cannot estimate.
+    if (
+      file.segmentCount === null ||
+      file.aiSegmentCount === null ||
+      file.segmentChars === null
+    ) {
+      return {
+        fileId: file.id,
+        fileName: file.fileName,
+        estimable: false as const,
+        thresholdUSD: threshold,
+        exceedsThreshold: false,
+      };
+    }
+
+    const provider =
+      await this.aiProvidersService.getSelectedProvider('claude');
+    const modelName = provider?.modelName ?? 'claude-sonnet-4-5-20250929';
+    const maxTokens =
+      (provider?.config as { maxTokens?: number })?.maxTokens || 16000;
+
+    const rate = await this.aiService.getRateForEstimate(modelName, new Date());
+    if (!rate) {
+      // Unpriced model: refuse to invent a number.
+      return {
+        fileId: file.id,
+        fileName: file.fileName,
+        estimable: false as const,
+        thresholdUSD: threshold,
+        exceedsThreshold: false,
+      };
+    }
+
+    let glossaryTermCount = 0;
+    if (termListFileId) {
+      const termFile = await this.prisma.file.findFirst({
+        where: { id: termListFileId, projectId },
+        select: { segmentCount: true },
+      });
+      glossaryTermCount = termFile?.segmentCount ?? 1;
+    }
+
+    const estimate = estimateAnalysisCost({
+      totalSegments: file.segmentCount,
+      aiSegments: file.aiSegmentCount,
+      segmentChars: file.segmentChars,
+      targetLanguage: project?.targetLanguage ?? '',
+      glossaryTermCount,
+      maxTokens,
+      rate,
+      config: {
+        ...DEFAULT_ESTIMATOR_CONFIG,
+        outputTokensPerSegment: Number(
+          settings.estOutputTokensPerSegment ??
+            DEFAULT_ESTIMATOR_CONFIG.outputTokensPerSegment,
+        ),
+      },
+    });
+
+    return {
+      fileId: file.id,
+      fileName: file.fileName,
+      estimable: true as const,
+      ...estimate,
+      thresholdUSD: threshold,
+      exceedsThreshold: estimate.costUSD > threshold,
+    };
+  }
+
   async startQAAnalysisAsJob(
     projectId: string,
     userId: string,
@@ -1309,6 +1436,30 @@ export class QAAnalysisService {
       } else {
         throw e; // Re-throw unexpected errors
       }
+    }
+
+    // Pre-flight spend gate. Enforced here as well as in the UI: the client
+    // check is trivially bypassed with a direct API call, and this is a
+    // spend control. Files uploaded before segment stats existed report
+    // estimable=false and are allowed through rather than blocked on a
+    // number we cannot compute.
+    const preflight = await this.estimateAnalysisCost(
+      projectId,
+      userId,
+      sourceFileId,
+      termListFileId,
+    );
+    if (preflight.estimable && preflight.exceedsThreshold) {
+      throw new BadRequestException({
+        code: 'COST_LIMIT_EXCEEDED',
+        message:
+          `This file is too large to run automatically. The estimated cost is ` +
+          `$${preflight.costUSD.toFixed(2)}, above the $${preflight.thresholdUSD.toFixed(2)} limit. ` +
+          `Please contact support to run this analysis.`,
+        estimatedCostUSD: preflight.costUSD,
+        thresholdUSD: preflight.thresholdUSD,
+        totalSegments: preflight.totalSegments,
+      });
     }
 
     // Refuse a second concurrent run of the same file. Running an identical
@@ -1873,7 +2024,10 @@ export class QAAnalysisService {
       throw new NotFoundException('Project not found');
     }
 
-    const project = decryptProject(projectRowCpr, projectRowCpr.userId) as typeof projectRowCpr;
+    const project = decryptProject(
+      projectRowCpr,
+      projectRowCpr.userId,
+    ) as typeof projectRowCpr;
 
     // Get all QA analyses for this project
     const qaAnalyses = await this.prisma.qAAnalysis.findMany({
@@ -2311,7 +2465,10 @@ export class QAAnalysisService {
       throw new NotFoundException('Project not found');
     }
 
-    const project = decryptProject(projectRowScr, projectRowScr.userId) as typeof projectRowScr;
+    const project = decryptProject(
+      projectRowScr,
+      projectRowScr.userId,
+    ) as typeof projectRowScr;
 
     // Data structures for Sheet 1: Issues per file
     // Map: fileName -> { aiQaIssues: [], ruleBasedIssues: [] }

@@ -79,6 +79,11 @@ model File {
   fileName              String
   fileSize              Int
   mimeType              String
+  // Pre-flight cost estimation. Computed once at upload from the buffer that
+  // validation already parses, so the estimate never re-downloads the file.
+  segmentCount          Int?
+  aiSegmentCount        Int?
+  segmentChars          Int?
   file_based_check_runs file_based_check_runs[]
   file_based_qa_checks  file_based_qa_checks[]
   project               Project                 @relation(fields: [projectId], references: [id], onDelete: Cascade)
@@ -125,19 +130,23 @@ model ModelPricing {
 }
 
 model AppSettings {
-  id                   Int      @id @default(autoincrement())
-  aiMode               String   @default("dual") @map("ai_mode")
-  selectedClaudeId     Int?     @map("selected_claude_id")
-  selectedGeminiId     Int?     @map("selected_gemini_id")
+  id                        Int      @id @default(autoincrement())
+  aiMode                    String   @default("dual") @map("ai_mode")
+  selectedClaudeId          Int?     @map("selected_claude_id")
+  selectedGeminiId          Int?     @map("selected_gemini_id")
   // Admin-designated fallback provider per vendor — used when the selected
   // provider is rejected by Anthropic/Google as invalid/retired. Mirrors
   // selectedClaudeId/selectedGeminiId; null means no fallback configured.
-  fallbackClaudeId     Int?     @map("fallback_claude_id")
-  fallbackGeminiId     Int?     @map("fallback_gemini_id")
-  autoRunRulesChecks   Boolean  @default(true) @map("auto_run_rules_checks")
-  createdAt            DateTime @default(now()) @map("created_at")
-  updatedAt            DateTime @updatedAt @map("updated_at")
-  enable_grammar_check Boolean? @default(true)
+  fallbackClaudeId          Int?     @map("fallback_claude_id")
+  fallbackGeminiId          Int?     @map("fallback_gemini_id")
+  autoRunRulesChecks        Boolean  @default(true) @map("auto_run_rules_checks")
+  // Pre-flight spend gate. Admin-editable so support can unblock a customer
+  // and the output constant can be recalibrated without a deploy.
+  costGateThresholdUsd      Decimal  @default(2.50) @map("cost_gate_threshold_usd") @db.Decimal(10, 2)
+  estOutputTokensPerSegment Decimal  @default(11.3) @map("est_output_tokens_per_segment") @db.Decimal(10, 2)
+  createdAt                 DateTime @default(now()) @map("created_at")
+  updatedAt                 DateTime @updatedAt @map("updated_at")
+  enable_grammar_check      Boolean? @default(true)
 
   @@map("app_settings")
 }

@@ -41,3 +41,26 @@ describe('resolveLanguageCode', () => {
     expect(resolveLanguageCode('Arabic')).not.toBe('ar-');
   });
 });
+
+describe('toLanguageCode (files module, now sharing this table)', () => {
+  // Behaviour must be unchanged: it stores its result on the project row.
+  const { toLanguageCode } = require('../../files/language-codes');
+
+  it('maps display names to ISO codes', () => {
+    expect(toLanguageCode('German')).toBe('de');
+    expect(toLanguageCode('Russian (Kazakhstan)')).toBe('ru');
+  });
+
+  it('returns already-ISO values unchanged, unlike resolveLanguageCode', () => {
+    expect(toLanguageCode('de-DE')).toBe('de-DE');
+    expect(resolveLanguageCode('de-DE')).toBe('de');
+  });
+
+  it('returns unrecognised names unchanged', () => {
+    expect(toLanguageCode('Klingon')).toBe('Klingon');
+  });
+
+  it('passes empty values straight through', () => {
+    expect(toLanguageCode('')).toBe('');
+  });
+});
