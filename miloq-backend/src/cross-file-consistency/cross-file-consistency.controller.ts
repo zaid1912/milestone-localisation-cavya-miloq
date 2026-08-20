@@ -13,6 +13,7 @@ import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { CrossFileConsistencyService } from './cross-file-consistency.service';
 import { CreateConsistencyAnalysisDto } from './dto/create-consistency-analysis.dto';
 import { UpdateCheckStatusDto } from './dto/update-check-status.dto';
+import { BulkUpdateCheckConfirmationDto } from './dto/bulk-update-check-confirmation.dto';
 
 @Controller()
 @UseGuards(JwtAuthGuard)
@@ -89,7 +90,12 @@ export class CrossFileConsistencyController {
         checkType,
         status,
         severity,
-        isConfirmed: isConfirmed === 'true' ? true : isConfirmed === 'false' ? false : undefined,
+        isConfirmed:
+          isConfirmed === 'true'
+            ? true
+            : isConfirmed === 'false'
+              ? false
+              : undefined,
         search,
       },
     );
@@ -108,6 +114,24 @@ export class CrossFileConsistencyController {
   }
 
   /**
+   * Bulk confirm/unconfirm checks
+   * PATCH /consistency-checks/bulk/confirm
+   *
+   * Declared before the ':checkId' route below so 'bulk' isn't matched as an id.
+   */
+  @Patch('consistency-checks/bulk/confirm')
+  async bulkUpdateCheckConfirmation(
+    @Body() dto: BulkUpdateCheckConfirmationDto,
+    @Request() req: any,
+  ) {
+    return this.consistencyService.bulkUpdateCheckConfirmation(
+      dto.checkIds,
+      req.user.id,
+      dto.isConfirmed,
+    );
+  }
+
+  /**
    * Update check status
    * PATCH /consistency-checks/:checkId
    */
@@ -117,10 +141,6 @@ export class CrossFileConsistencyController {
     @Body() dto: UpdateCheckStatusDto,
     @Request() req: any,
   ) {
-    return this.consistencyService.updateCheckStatus(
-      checkId,
-      req.user.id,
-      dto,
-    );
+    return this.consistencyService.updateCheckStatus(checkId, req.user.id, dto);
   }
 }

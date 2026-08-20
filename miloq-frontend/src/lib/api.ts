@@ -1403,6 +1403,7 @@ export const fileBasedChecksApi = {
       checkType?: string;
       search?: string;
       isConfirmed?: boolean;
+      hasComments?: boolean;
       page?: number;
       limit?: number;
     },
@@ -1416,6 +1417,8 @@ export const fileBasedChecksApi = {
     if (filters?.search) params.append("search", filters.search);
     if (filters?.isConfirmed !== undefined)
       params.append("isConfirmed", String(filters.isConfirmed));
+    if (filters?.hasComments !== undefined)
+      params.append("hasComments", String(filters.hasComments));
     if (filters?.page) params.append("page", String(filters.page));
     if (filters?.limit) params.append("limit", String(filters.limit));
 
@@ -1667,6 +1670,18 @@ export const consistencyAnalysisApi = {
     const response = await api.patch<CrossFileConsistencyCheck>(
       `/consistency-checks/${checkId}`,
       data,
+    );
+    return response.data;
+  },
+
+  // Bulk confirm/unconfirm checks
+  bulkUpdateCheckConfirmation: async (
+    checkIds: string[],
+    isConfirmed: boolean,
+  ): Promise<{ count: number }> => {
+    const response = await api.patch<{ count: number }>(
+      `/consistency-checks/bulk/confirm`,
+      { checkIds, isConfirmed },
     );
     return response.data;
   },

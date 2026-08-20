@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useMemo } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
 import { useProjectStore } from "@/store/useProjectStore";
 import { useRunStore } from "@/store/useRunStore";
@@ -51,6 +51,7 @@ import { CrossFileConsistencyTab } from "@/components/CrossFileConsistencyTab";
 import { ConsolidatedReportTab } from "@/components/ConsolidatedReportTab";
 import { jobTracker } from "@/lib/jobTracker";
 import SegmentDetailPanel from "@/components/projects/SegmentDetailPanel";
+import { CommentIndicator } from "@/components/CommentIndicator";
 import {
   filesApi,
   FileUploadResponse,
@@ -124,6 +125,11 @@ export default function ProjectDetail() {
   const [filteredSegments, setFilteredSegments] = useState<SegmentResult[]>([]);
   const [segmentFilter, setSegmentFilter] = useState<
     "all" | "issues" | "confirmed" | "not_sure"
+  >("all");
+  // Kept separate from segmentFilter so "confirmed and commented" stays
+  // reachable; the status filter is single-select.
+  const [commentFilter, setCommentFilter] = useState<
+    "all" | "with" | "without"
   >("all");
   const [searchTerm, setSearchTerm] = useState("");
   const [isLoadingSegments, setIsLoadingSegments] = useState(false);
@@ -453,6 +459,16 @@ export default function ProjectDetail() {
         break;
     }
 
+    // Apply comment filter. Comments live on the segment as a JSON array and
+    // the full segment list is already loaded, so this needs no server round
+    // trip.
+    if (commentFilter !== "all") {
+      const wantsComments = commentFilter === "with";
+      filtered = filtered.filter(
+        (s) => ((s.comments?.length ?? 0) > 0) === wantsComments,
+      );
+    }
+
     // Apply search
     if (searchTerm) {
       filtered = filtered.filter(
@@ -465,7 +481,12 @@ export default function ProjectDetail() {
     }
 
     setFilteredSegments(filtered);
-  }, [segments, segmentFilter, searchTerm]);
+  }, [segments, segmentFilter, commentFilter, searchTerm]);
+
+  const commentedSegmentCount = useMemo(
+    () => segments.filter((s) => (s.comments?.length ?? 0) > 0).length,
+    [segments],
+  );
 
   // Handle segment row click to open detail panel
   const handleSegmentRowClick = (segment: SegmentResult, index: number) => {
@@ -1950,6 +1971,27 @@ export default function ProjectDetail() {
                                 </SelectItem>
                               </SelectContent>
                             </Select>
+                            <Select
+                              value={commentFilter}
+                              onValueChange={(
+                                value: "all" | "with" | "without",
+                              ) => setCommentFilter(value)}
+                            >
+                              <SelectTrigger className="w-full sm:w-48">
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="all">
+                                  All Comments
+                                </SelectItem>
+                                <SelectItem value="with">
+                                  With comments ({commentedSegmentCount})
+                                </SelectItem>
+                                <SelectItem value="without">
+                                  Without comments
+                                </SelectItem>
+                              </SelectContent>
+                            </Select>
                           </div>
                           <div className="flex-1">
                             <div className="relative">
@@ -2064,6 +2106,11 @@ export default function ProjectDetail() {
                                         {/* Serial Number */}
                                         <td className="p-2 sm:p-3 text-left">
                                           <span className="text-xs sm:text-sm font-medium text-foreground">
+                                            <CommentIndicator
+                                              count={
+                                                segment.comments?.length ?? 0
+                                              }
+                                            />
                                             {segment.segmentOrder}
                                           </span>
                                         </td>

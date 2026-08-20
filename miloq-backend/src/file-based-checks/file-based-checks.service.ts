@@ -133,7 +133,10 @@ export class FileBasedChecksService {
             })
           : null;
       const projectForLanguages = projectForLanguagesRow
-        ? (decryptProject(projectForLanguagesRow as any, '') as typeof projectForLanguagesRow)
+        ? (decryptProject(
+            projectForLanguagesRow as any,
+            '',
+          ) as typeof projectForLanguagesRow)
         : null;
 
       let termList: Array<{ source: string; target: string }> | null = null;
@@ -490,6 +493,7 @@ export class FileBasedChecksService {
       fileId?: string;
       search?: string;
       isConfirmed?: boolean;
+      hasComments?: boolean;
       page?: number;
       limit?: number;
     },
@@ -528,6 +532,14 @@ export class FileBasedChecksService {
     if (filters?.isConfirmed !== undefined) {
       where.is_confirmed = filters.isConfirmed;
     }
+    // Reviewer comments are a relation, so "has a comment" has to be filtered
+    // here rather than client-side — this list is paginated, and a client-side
+    // filter would only ever see the current page.
+    if (filters?.hasComments !== undefined) {
+      where.file_based_check_comments = filters.hasComments
+        ? { some: {} }
+        : { none: {} };
+    }
     if (filters?.search) {
       const term = filters.search;
       where.OR = [
@@ -561,9 +573,10 @@ export class FileBasedChecksService {
     const decryptedChecks = checks.map((check) => {
       const decrypted = decryptFileBasedCheck(check, ownerId);
       if (decrypted.file_based_check_comments) {
-        decrypted.file_based_check_comments = decrypted.file_based_check_comments.map(
-          (c: any) => decryptComment(c, ownerId),
-        );
+        decrypted.file_based_check_comments =
+          decrypted.file_based_check_comments.map((c: any) =>
+            decryptComment(c, ownerId),
+          );
       }
       return this.transformCheck(decrypted);
     });
@@ -580,7 +593,10 @@ export class FileBasedChecksService {
   /**
    * Get check statistics for a check run
    */
-  async getCheckStats(checkRunId: string, userId: string): Promise<FileBasedCheckStatsDto> {
+  async getCheckStats(
+    checkRunId: string,
+    userId: string,
+  ): Promise<FileBasedCheckStatsDto> {
     const run = await this.prisma.file_based_check_runs.findFirst({
       where: { id: checkRunId },
       select: { project_id: true },
@@ -659,7 +675,9 @@ export class FileBasedChecksService {
   async getCheckById(checkId: string, userId: string) {
     const checkMeta = await this.prisma.file_based_qa_checks.findFirst({
       where: { id: checkId },
-      select: { file_based_check_runs: { select: { project_id: true, user_id: true } } },
+      select: {
+        file_based_check_runs: { select: { project_id: true, user_id: true } },
+      },
     });
     if (!checkMeta) throw new NotFoundException('Check not found');
     await assertProjectOwnership(
@@ -690,9 +708,10 @@ export class FileBasedChecksService {
 
     const decrypted = decryptFileBasedCheck(check, ownerId);
     if (decrypted.file_based_check_comments) {
-      decrypted.file_based_check_comments = decrypted.file_based_check_comments.map(
-        (c: any) => decryptComment(c, ownerId),
-      );
+      decrypted.file_based_check_comments =
+        decrypted.file_based_check_comments.map((c: any) =>
+          decryptComment(c, ownerId),
+        );
     }
 
     return this.transformCheck(decrypted);
@@ -836,7 +855,9 @@ export class FileBasedChecksService {
   async getCheckComments(checkId: string, userId: string) {
     const checkMeta = await this.prisma.file_based_qa_checks.findFirst({
       where: { id: checkId },
-      select: { file_based_check_runs: { select: { project_id: true, user_id: true } } },
+      select: {
+        file_based_check_runs: { select: { project_id: true, user_id: true } },
+      },
     });
     if (!checkMeta) throw new NotFoundException('Check not found');
     await assertProjectOwnership(

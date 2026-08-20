@@ -57,7 +57,10 @@ export class FormattingChecker extends BaseChecker {
       }
 
       // Check 3: Non-breaking spaces
-      const nbSpaces = TextAnalyzer.findNonBreakingSpaces(targetText);
+      const nbSpaces = TextAnalyzer.findNonBreakingSpaces(
+        targetText,
+        segment.targetLanguage,
+      );
       if (nbSpaces.length > 0) {
         results.push(
           this.createCheckResult(

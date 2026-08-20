@@ -21,6 +21,8 @@ import {
   encryptSegment,
   decryptSegment,
   decryptProject,
+  decryptConsistencyCheck,
+  decryptFileBasedCheck,
 } from '../common/crypto/crypto-records';
 import {
   UpdateSegmentConfirmationDto,
@@ -2204,8 +2206,10 @@ export class QAAnalysisService {
         }
       }
 
-      // Get unconfirmed consistency checks
-      const consistencyChecks =
+      // Get unconfirmed consistency checks. description/sourceText/targetText
+      // are encrypted at rest, so they have to be decrypted here or the
+      // spreadsheet ends up full of ciphertext.
+      const consistencyCheckRows =
         await this.prisma.crossFileConsistencyCheck.findMany({
           where: {
             consistencyAnalysisId: consistencyAnalysis.id,
@@ -2213,6 +2217,9 @@ export class QAAnalysisService {
           },
           orderBy: { createdAt: 'asc' },
         });
+      const consistencyChecks = consistencyCheckRows.map((c) =>
+        decryptConsistencyCheck(c, userId),
+      );
 
       // Add consistency checks to the list
       for (const check of consistencyChecks) {
@@ -2312,7 +2319,9 @@ export class QAAnalysisService {
         OTHER: 'Other Check',
       };
 
-      for (const check of fileBasedChecks) {
+      for (const encryptedCheck of fileBasedChecks) {
+        // Encrypted at rest, same as the consistency checks above.
+        const check = decryptFileBasedCheck(encryptedCheck, userId);
         allIssues.push({
           affectedFileAndSegment: `${check.files?.fileName || 'Unknown'} - Segment ${check.segment_order}`,
           type:
@@ -2754,7 +2763,9 @@ export class QAAnalysisService {
         );
 
         // Add file-based checks to file entries
-        for (const check of fileBasedChecks) {
+        for (const encryptedCheck of fileBasedChecks) {
+          // Encrypted at rest, same as the consistency checks below.
+          const check = decryptFileBasedCheck(encryptedCheck, userId);
           const fileName = check.files?.fileName || 'Unknown';
           const commentsText = check.file_based_check_comments
             .map((c) => c.content)
@@ -2814,8 +2825,10 @@ export class QAAnalysisService {
           }
         }
 
-        // Get unconfirmed consistency checks
-        const consistencyChecks =
+        // Get unconfirmed consistency checks. description/sourceText/targetText
+        // are encrypted at rest, so they have to be decrypted here or the
+        // spreadsheet ends up full of ciphertext.
+        const consistencyCheckRows =
           await this.prisma.crossFileConsistencyCheck.findMany({
             where: {
               consistencyAnalysisId: consistencyAnalysis.id,
@@ -2823,6 +2836,9 @@ export class QAAnalysisService {
             },
             orderBy: { createdAt: 'asc' },
           });
+        const consistencyChecks = consistencyCheckRows.map((c) =>
+          decryptConsistencyCheck(c, userId),
+        );
 
         // Add consistency checks to the list
         const checkTypeLabels: Record<string, string> = {

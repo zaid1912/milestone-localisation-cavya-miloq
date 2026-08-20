@@ -28,6 +28,7 @@ import {
 import { toast } from "sonner";
 import { FileBasedCheckModal } from "./FileBasedCheckModal";
 import FileBasedCheckDetailPanel from "./FileBasedCheckDetailPanel";
+import { CommentIndicator } from "../CommentIndicator";
 import {
   fileBasedChecksApi,
   projectsApi,
@@ -161,6 +162,9 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
   const [confirmationFilter, setConfirmationFilter] = useState<
     "all" | "confirmed" | "unconfirmed"
   >("all");
+  const [commentFilter, setCommentFilter] = useState<
+    "all" | "with" | "without"
+  >("all");
   const [page, setPage] = useState(1);
   const [selectedCheckIds, setSelectedCheckIds] = useState<string[]>([]);
   const [selectedCheck, setSelectedCheck] = useState<FileBasedQACheck | null>(
@@ -177,6 +181,7 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
       selectedFileId,
       searchTerm,
       confirmationFilter,
+      commentFilter,
       page,
     ],
     [
@@ -186,6 +191,7 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
       selectedFileId,
       searchTerm,
       confirmationFilter,
+      commentFilter,
       page,
     ],
   );
@@ -226,6 +232,12 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
           confirmationFilter === "confirmed"
             ? true
             : confirmationFilter === "unconfirmed"
+              ? false
+              : undefined,
+        hasComments:
+          commentFilter === "with"
+            ? true
+            : commentFilter === "without"
               ? false
               : undefined,
         page,
@@ -709,6 +721,23 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
               </SelectContent>
             </Select>
 
+            <Select
+              value={commentFilter}
+              onValueChange={(v) => {
+                setCommentFilter(v as "all" | "with" | "without");
+                resetPage();
+              }}
+            >
+              <SelectTrigger className="w-full sm:w-[180px]">
+                <SelectValue placeholder="All Comments" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Comments</SelectItem>
+                <SelectItem value="with">With comments</SelectItem>
+                <SelectItem value="without">Without comments</SelectItem>
+              </SelectContent>
+            </Select>
+
             {stats && stats.byFile.length > 1 && (
               <Select
                 value={selectedFileId || "all"}
@@ -870,6 +899,11 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
                               />
                             </td>
                             <td className="p-3 text-sm text-muted-foreground">
+                              <CommentIndicator
+                                count={
+                                  check.file_based_check_comments?.length ?? 0
+                                }
+                              />
                               {check.segmentOrder}
                             </td>
                             <td className="p-3 text-sm break-words">
