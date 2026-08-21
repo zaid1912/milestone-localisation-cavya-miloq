@@ -1404,6 +1404,7 @@ export const fileBasedChecksApi = {
       search?: string;
       isConfirmed?: boolean;
       hasComments?: boolean;
+      grouped?: boolean;
       page?: number;
       limit?: number;
     },
@@ -1419,6 +1420,8 @@ export const fileBasedChecksApi = {
       params.append("isConfirmed", String(filters.isConfirmed));
     if (filters?.hasComments !== undefined)
       params.append("hasComments", String(filters.hasComments));
+    if (filters?.grouped !== undefined)
+      params.append("grouped", String(filters.grouped));
     if (filters?.page) params.append("page", String(filters.page));
     if (filters?.limit) params.append("limit", String(filters.limit));
 

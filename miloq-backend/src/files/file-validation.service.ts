@@ -889,10 +889,38 @@ export class FileValidationService {
       }
     });
 
-    // If no specific columns found, assume first two columns
+    // The keyword lists above only name one target language ('hindi'), so a
+    // term list headed "English | French" matches a source column and no
+    // target column at all. Resolving only the both-missing case left
+    // targetIndex at -1, every row failed the source-and-target test below,
+    // and the whole list parsed to zero terms with no error — silently
+    // disabling terminology checks for that file. Each side therefore falls
+    // back independently: the neighbouring non-empty column, which is the
+    // layout every real term list uses.
+    const firstNonEmptyOther = (exclude: number, from: number): number => {
+      for (let i = from; i < headers.length; i++) {
+        if (i !== exclude && headers[i].length > 0) return i;
+      }
+      for (let i = 0; i < headers.length; i++) {
+        if (i !== exclude && headers[i].length > 0) return i;
+      }
+      return -1;
+    };
+
     if (sourceIndex === -1 && targetIndex === -1 && headers.length >= 2) {
+      // Neither side named: assume the conventional source-then-target order.
       sourceIndex = 0;
       targetIndex = 1;
+    } else if (targetIndex === -1 && sourceIndex !== -1) {
+      targetIndex = firstNonEmptyOther(sourceIndex, sourceIndex + 1);
+    } else if (sourceIndex === -1 && targetIndex !== -1) {
+      sourceIndex = firstNonEmptyOther(targetIndex, 0);
+    }
+
+    // A single-column sheet has no pair to read. Bail out explicitly rather
+    // than indexing with -1 and relying on the resulting undefined.
+    if (sourceIndex === -1 || targetIndex === -1) {
+      return [];
     }
 
     // Parse data rows

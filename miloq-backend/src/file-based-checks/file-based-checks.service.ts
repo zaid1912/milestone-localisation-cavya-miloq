@@ -34,6 +34,19 @@ import {
   decryptProject,
 } from '../common/crypto/crypto-records';
 
+/** Page size used when a caller does not ask for one. */
+export const DEFAULT_CHECKS_PAGE_SIZE = 100;
+
+/**
+ * Upper bound on an explicitly requested page size.
+ *
+ * The Excel export asks for everything in one request, so this ceiling is what
+ * decides whether a report is complete. It was 500, which silently truncated
+ * every export of a run with more findings than that — the caller asked for
+ * 10000 and got 500 back with no error.
+ */
+export const MAX_CHECKS_PAGE_SIZE = 5000;
+
 @Injectable()
 export class FileBasedChecksService {
   constructor(
@@ -494,6 +507,7 @@ export class FileBasedChecksService {
       search?: string;
       isConfirmed?: boolean;
       hasComments?: boolean;
+      grouped?: boolean;
       page?: number;
       limit?: number;
     },
@@ -509,7 +523,9 @@ export class FileBasedChecksService {
 
     const page = filters?.page && filters.page > 0 ? filters.page : 1;
     const limit =
-      filters?.limit && filters.limit > 0 ? Math.min(filters.limit, 500) : 100;
+      filters?.limit && filters.limit > 0
+        ? Math.min(filters.limit, MAX_CHECKS_PAGE_SIZE)
+        : DEFAULT_CHECKS_PAGE_SIZE;
     const skip = (page - 1) * limit;
 
     const where: any = { check_run_id: checkRunId };
@@ -563,7 +579,20 @@ export class FileBasedChecksService {
             },
           },
         },
-        orderBy: [{ files: { fileName: 'asc' } }, { segment_order: 'asc' }],
+        // Grouping is assembled client-side from consecutive rows, and this
+        // list is paginated, so every member of a group has to land together
+        // inside one page. Ordering by the group key components first
+        // guarantees contiguity; without it a group would be split across
+        // page boundaries and could not be reassembled.
+        orderBy: filters?.grouped
+          ? [
+              { check_type: 'asc' },
+              { expected_value: 'asc' },
+              { description: 'asc' },
+              { files: { fileName: 'asc' } },
+              { segment_order: 'asc' },
+            ]
+          : [{ files: { fileName: 'asc' } }, { segment_order: 'asc' }],
         skip,
         take: limit,
       }),

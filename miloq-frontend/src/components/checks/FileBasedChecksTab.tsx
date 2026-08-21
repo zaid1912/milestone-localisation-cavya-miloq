@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback } from "react";
+import { useState, useMemo, useCallback, Fragment } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -29,6 +29,9 @@ import { toast } from "sonner";
 import { FileBasedCheckModal } from "./FileBasedCheckModal";
 import FileBasedCheckDetailPanel from "./FileBasedCheckDetailPanel";
 import { CommentIndicator } from "../CommentIndicator";
+import { groupChecks, type CheckGroup } from "./groupChecks";
+import { Switch } from "@/components/ui/switch";
+import { Label } from "@/components/ui/label";
 import {
   fileBasedChecksApi,
   projectsApi,
@@ -44,6 +47,13 @@ interface FileBasedChecksTabProps {
 }
 
 const PAGE_SIZE = 100;
+
+/**
+ * Rows requested in one call when exporting. Must not exceed the server's
+ * MAX_CHECKS_PAGE_SIZE, which silently clamps instead of erroring — asking for
+ * more than the server allows produces a truncated report with no warning.
+ */
+const EXPORT_ROW_LIMIT = 5000;
 
 const categoryLabels: Record<string, string> = {
   TAGS: "Tags",
@@ -165,6 +175,9 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
   const [commentFilter, setCommentFilter] = useState<
     "all" | "with" | "without"
   >("all");
+  // The same error recurring across many segments is the common case, so
+  // grouping is the default view; the flat list stays one toggle away.
+  const [groupSimilar, setGroupSimilar] = useState(true);
   const [page, setPage] = useState(1);
   const [selectedCheckIds, setSelectedCheckIds] = useState<string[]>([]);
   const [selectedCheck, setSelectedCheck] = useState<FileBasedQACheck | null>(
@@ -182,6 +195,7 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
       searchTerm,
       confirmationFilter,
       commentFilter,
+      groupSimilar,
       page,
     ],
     [
@@ -192,6 +206,7 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
       searchTerm,
       confirmationFilter,
       commentFilter,
+      groupSimilar,
       page,
     ],
   );
@@ -240,15 +255,23 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
             : commentFilter === "without"
               ? false
               : undefined,
+        grouped: groupSimilar,
         page,
         limit: PAGE_SIZE,
       }),
     enabled: !!selectedRunId,
   });
 
-  const checks = checksPage?.data ?? [];
+  // Memoised because `?? []` would otherwise hand back a fresh array on every
+  // render, which would defeat the grouping memo below.
+  const checks = useMemo(() => checksPage?.data ?? [], [checksPage?.data]);
   const totalItems = checksPage?.total ?? 0;
   const totalPages = checksPage?.totalPages ?? 1;
+
+  const groups = useMemo(
+    () => (groupSimilar ? groupChecks(checks, checkTypeLabels) : []),
+    [checks, groupSimilar],
+  );
 
   // Fetch stats for selected run
   const { data: stats } = useQuery({
@@ -390,6 +413,119 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
     setIsDetailPanelOpen(true);
   };
 
+  /** Select or clear every member of a group in one action. */
+  const handleGroupSelect = (group: CheckGroup, selected: boolean) => {
+    const ids = group.checks.map((c) => c.id);
+    setSelectedCheckIds((prev) =>
+      selected
+        ? [...prev, ...ids.filter((id) => !prev.includes(id))]
+        : prev.filter((id) => !ids.includes(id)),
+    );
+  };
+
+  /**
+   * One check as a table row, shared by the grouped and flat views so the two
+   * cannot drift apart.
+   *
+   * `hideDescription` blanks the Description cell for rows sitting under a
+   * group header, which already states it.
+   */
+  const renderCheckRow = (check: FileBasedQACheck, hideDescription: boolean) => {
+    const isSelected = selectedCheckIds.includes(check.id);
+    return (
+      <tr
+        key={check.id}
+        className={`border-b hover:bg-muted/50 cursor-pointer ${
+          isSelected ? "bg-muted" : ""
+        }`}
+        onClick={(e) => {
+          if (
+            !(e.target as HTMLElement).closest("button") &&
+            !(e.target as HTMLElement).closest('[role="checkbox"]')
+          ) {
+            handleRowClick(check);
+          }
+        }}
+      >
+        <td className="p-3" onClick={(e) => e.stopPropagation()}>
+          <Checkbox
+            checked={isSelected}
+            onCheckedChange={() => handleCheckSelect(check.id)}
+          />
+        </td>
+        <td className="p-3 text-sm text-muted-foreground">
+          <CommentIndicator
+            count={check.file_based_check_comments?.length ?? 0}
+          />
+          {check.segmentOrder}
+        </td>
+        <td className="p-3 text-sm break-words">
+          {check.files?.fileName || "-"}
+        </td>
+        <td className="p-3">
+          <Badge variant="outline" className="whitespace-wrap">
+            {categoryLabels[check.checkCategory as CheckCategory] ||
+              check.checkCategory}
+          </Badge>
+        </td>
+        <td className="p-3 text-sm break-words">{check.sourceText}</td>
+        <td className="p-3 text-sm break-words">{check.targetText}</td>
+        <td className="p-3 text-sm text-muted-foreground break-words">
+          {hideDescription ? "" : check.description}
+        </td>
+        <td className="p-3" onClick={(e) => e.stopPropagation()}>
+          <button
+            onClick={() =>
+              confirmMutation.mutate({
+                checkId: check.id,
+                isConfirmed: !check.isConfirmed,
+              })
+            }
+            disabled={confirmMutation.isPending}
+            className="hover:opacity-70 transition-opacity cursor-pointer disabled:opacity-50"
+            title={check.isConfirmed ? "Click to unconfirm" : "Click to confirm"}
+          >
+            {check.isConfirmed ? (
+              <CheckCircle className="h-5 w-5 text-green-600" />
+            ) : (
+              <XCircle className="h-5 w-5 text-yellow-600" />
+            )}
+          </button>
+        </td>
+      </tr>
+    );
+  };
+
+  /** Shaded heading naming the error once, above its affected segments. */
+  const renderGroupHeader = (group: CheckGroup) => {
+    const allSelected = group.checks.every((c) =>
+      selectedCheckIds.includes(c.id),
+    );
+    return (
+      <tr key={`${group.key}-header`} className="border-b bg-muted/60">
+        <td className="p-3">
+          <Checkbox
+            checked={allSelected}
+            onCheckedChange={(checked) =>
+              handleGroupSelect(group, checked as boolean)
+            }
+            aria-label={`Select all segments for ${group.label}`}
+          />
+        </td>
+        <td colSpan={7} className="p-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-semibold break-words">
+              {group.label}
+            </span>
+            <Badge variant="secondary" className="whitespace-nowrap">
+              {group.checks.length} segments
+            </Badge>
+          </div>
+        </td>
+      </tr>
+    );
+  };
+
   const handleExportToExcel = async () => {
     // Fetch ALL unconfirmed checks across all pages for export
     let projectName = "project";
@@ -410,7 +546,8 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
         checkType: selectedCheckType || undefined,
         fileId: selectedFileId || undefined,
         isConfirmed: false,
-        limit: 10000,
+        grouped: true,
+        limit: EXPORT_ROW_LIMIT,
       },
     );
 
@@ -419,54 +556,64 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
       return;
     }
 
-    const exportData = allUnconfirmed.data.map((check) => {
-      let commentsText = "";
-      if (
-        check.file_based_check_comments &&
-        check.file_based_check_comments.length > 0
-      ) {
-        commentsText = check.file_based_check_comments
-          .map((comment, idx) => `[${idx + 1}] ${comment.content}`)
-          .join(" | ");
+    const commentsFor = (check: FileBasedQACheck) =>
+      check.file_based_check_comments?.length
+        ? check.file_based_check_comments
+            .map((comment, idx) => `[${idx + 1}] ${comment.content}`)
+            .join(" | ")
+        : "";
+
+    // One block per distinct error: a merged heading naming it once, then a
+    // row per affected segment. Built as an array of arrays rather than
+    // json_to_sheet because the heading rows do not share the member rows'
+    // column layout.
+    const HEADERS = [
+      "Segment Number",
+      "Source",
+      "Translation",
+      "File Name",
+      "Comments",
+    ];
+    const rows: (string | number)[][] = [HEADERS];
+    const merges: XLSX.Range[] = [];
+
+    for (const group of groupChecks(allUnconfirmed.data, checkTypeLabels)) {
+      const category =
+        categoryLabels[group.checks[0].checkCategory as CheckCategory] ||
+        group.checks[0].checkCategory;
+      const segmentCount = group.checks.length;
+
+      merges.push({
+        s: { r: rows.length, c: 0 },
+        e: { r: rows.length, c: HEADERS.length - 1 },
+      });
+      rows.push([
+        `${category} — ${group.label} · ${segmentCount} segment${
+          segmentCount === 1 ? "" : "s"
+        }`,
+      ]);
+
+      for (const check of group.checks) {
+        rows.push([
+          check.segmentOrder,
+          check.sourceText,
+          check.targetText,
+          check.files?.fileName || "Unknown",
+          commentsFor(check),
+        ]);
       }
+    }
 
-      return {
-        "Segment Number": check.segmentOrder,
-        Source: check.sourceText,
-        Translation: check.targetText,
-        Category:
-          categoryLabels[check.checkCategory as CheckCategory] ||
-          check.checkCategory,
-        Description: check.description,
-        "Segment Comments": commentsText || "No comments",
-        "File Name": check.files?.fileName || "Unknown",
-      };
-    });
-
-    const worksheet = XLSX.utils.json_to_sheet(exportData);
+    const worksheet = XLSX.utils.aoa_to_sheet(rows);
+    worksheet["!merges"] = merges;
 
     worksheet["!cols"] = [
-      { wch: 12 },
-      { wch: 35 },
-      { wch: 35 },
-      { wch: 18 },
-      { wch: 50 },
+      { wch: 16 },
+      { wch: 45 },
+      { wch: 45 },
       { wch: 30 },
       { wch: 30 },
     ];
-
-    const range = XLSX.utils.decode_range(worksheet["!ref"] || "A1");
-    for (let R = range.s.r; R <= range.e.r; ++R) {
-      for (let C = range.s.c; C <= range.e.c; ++C) {
-        const cellAddress = XLSX.utils.encode_cell({ r: R, c: C });
-        if (!worksheet[cellAddress]) continue;
-        if (!worksheet[cellAddress].s) worksheet[cellAddress].s = {};
-        worksheet[cellAddress].s.alignment = {
-          wrapText: true,
-          vertical: "top",
-        };
-      }
-    }
 
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, "Rule Based QA");
@@ -794,12 +941,31 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
           )}
 
           {/* Actions Bar */}
-          <div className="flex items-center justify-between">
-            <Button size="sm" variant="outline" onClick={handleSelectAll}>
-              {selectedCheckIds.length === checks.length && checks.length > 0
-                ? "Deselect All"
-                : "Select All"}
-            </Button>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-4">
+              <Button size="sm" variant="outline" onClick={handleSelectAll}>
+                {selectedCheckIds.length === checks.length && checks.length > 0
+                  ? "Deselect All"
+                  : "Select All"}
+              </Button>
+
+              <div className="flex items-center gap-2">
+                <Switch
+                  id="group-similar"
+                  checked={groupSimilar}
+                  onCheckedChange={(checked) => {
+                    setGroupSimilar(checked);
+                    resetPage();
+                  }}
+                />
+                <Label
+                  htmlFor="group-similar"
+                  className="cursor-pointer text-sm font-normal"
+                >
+                  Group similar issues
+                </Label>
+              </div>
+            </div>
 
             <Button size="sm" variant="outline" onClick={handleExportToExcel}>
               <Download className="mr-2 h-4 w-4" />
@@ -868,95 +1034,24 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
                       </tr>
                     </thead>
                     <tbody>
-                      {checks.map((check) => {
-                        const isSelected = selectedCheckIds.includes(check.id);
-                        return (
-                          <tr
-                            key={check.id}
-                            className={`border-b hover:bg-muted/50 cursor-pointer ${
-                              isSelected ? "bg-muted" : ""
-                            }`}
-                            onClick={(e) => {
-                              if (
-                                !(e.target as HTMLElement).closest("button") &&
-                                !(e.target as HTMLElement).closest(
-                                  '[role="checkbox"]',
-                                )
-                              ) {
-                                handleRowClick(check);
-                              }
-                            }}
-                          >
-                            <td
-                              className="p-3"
-                              onClick={(e) => e.stopPropagation()}
-                            >
-                              <Checkbox
-                                checked={isSelected}
-                                onCheckedChange={() =>
-                                  handleCheckSelect(check.id)
-                                }
-                              />
-                            </td>
-                            <td className="p-3 text-sm text-muted-foreground">
-                              <CommentIndicator
-                                count={
-                                  check.file_based_check_comments?.length ?? 0
-                                }
-                              />
-                              {check.segmentOrder}
-                            </td>
-                            <td className="p-3 text-sm break-words">
-                              {check.files?.fileName || "-"}
-                            </td>
-                            <td className="p-3">
-                              <Badge
-                                variant="outline"
-                                className="whitespace-wrap"
-                              >
-                                {categoryLabels[
-                                  check.checkCategory as CheckCategory
-                                ] || check.checkCategory}
-                              </Badge>
-                            </td>
-                            <td className="p-3 text-sm break-words">
-                              {check.sourceText}
-                            </td>
-                            <td className="p-3 text-sm break-words">
-                              {check.targetText}
-                            </td>
-                            <td className="p-3 text-sm text-muted-foreground break-words">
-                              {check.description}
-                            </td>
-                            <td
-                              className="p-3"
-                              onClick={(e) => e.stopPropagation()}
-                            >
-                              <button
-                                onClick={() =>
-                                  confirmMutation.mutate({
-                                    checkId: check.id,
-                                    isConfirmed: !check.isConfirmed,
-                                  })
-                                }
-                                disabled={confirmMutation.isPending}
-                                className="hover:opacity-70 transition-opacity cursor-pointer disabled:opacity-50"
-                                title={
-                                  check.isConfirmed
-                                    ? "Click to unconfirm"
-                                    : "Click to confirm"
-                                }
-                              >
-                                {check.isConfirmed ? (
-                                  <CheckCircle className="h-5 w-5 text-green-600" />
-                                ) : (
-                                  <XCircle className="h-5 w-5 text-yellow-600" />
+                      {groupSimilar
+                        ? groups.map((group) =>
+                            group.checks.length === 1 ? (
+                              // A one-off error gains nothing from a heading.
+                              renderCheckRow(group.checks[0], false)
+                            ) : (
+                              <Fragment key={group.key}>
+                                {renderGroupHeader(group)}
+                                {group.checks.map((check) =>
+                                  // The description is stated once on the
+                                  // header; repeating it per row is the exact
+                                  // duplication this view removes.
+                                  renderCheckRow(check, true),
                                 )}
-                              </button>
-                            </td>
-                          </tr>
-                        );
-                      })}
+                              </Fragment>
+                            ),
+                          )
+                        : checks.map((check) => renderCheckRow(check, false))}
                     </tbody>
                   </table>
                 </div>

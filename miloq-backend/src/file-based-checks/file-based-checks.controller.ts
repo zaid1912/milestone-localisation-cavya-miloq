@@ -172,6 +172,13 @@ export class FileBasedChecksController {
       'Filter by whether the check has reviewer comments (true = commented only)',
   })
   @ApiQuery({
+    name: 'grouped',
+    required: false,
+    enum: ['true', 'false'],
+    description:
+      'Order results so members of the same recurring error are contiguous within a page, allowing the client to group them',
+  })
+  @ApiQuery({
     name: 'page',
     required: false,
     description: 'Page number (default: 1)',
@@ -179,7 +186,7 @@ export class FileBasedChecksController {
   @ApiQuery({
     name: 'limit',
     required: false,
-    description: 'Items per page (default: 100, max: 500)',
+    description: 'Items per page (default: 100, max: 5000)',
   })
   @ApiResponse({
     status: 200,
@@ -196,6 +203,7 @@ export class FileBasedChecksController {
     @Query('search') search?: string,
     @Query('isConfirmed') isConfirmedStr?: string,
     @Query('hasComments') hasCommentsRaw?: string,
+    @Query('grouped') groupedRaw?: string,
     @Query('page') pageStr?: string,
     @Query('limit') limitStr?: string,
   ) {
@@ -211,6 +219,8 @@ export class FileBasedChecksController {
         : hasCommentsRaw === 'false'
           ? false
           : undefined;
+    const grouped =
+      groupedRaw === 'true' ? true : groupedRaw === 'false' ? false : undefined;
     const page = pageStr ? parseInt(pageStr, 10) : undefined;
     const limit = limitStr ? parseInt(limitStr, 10) : undefined;
 
@@ -226,6 +236,7 @@ export class FileBasedChecksController {
         search,
         isConfirmed,
         hasComments,
+        grouped,
         page,
         limit,
       },
