@@ -410,6 +410,17 @@ export class FileBasedChecksService {
     };
   }
 
+  private transformComment(comment: any) {
+    return {
+      id: comment.id,
+      checkId: comment.check_id,
+      userId: comment.user_id,
+      content: comment.content,
+      createdAt: comment.created_at,
+      updatedAt: comment.updated_at,
+    };
+  }
+
   /**
    * Transform snake_case to camelCase for checks
    */
@@ -436,7 +447,11 @@ export class FileBasedChecksService {
       reviewedAt: check.reviewed_at,
       createdAt: check.created_at,
       updatedAt: check.updated_at,
-      file_based_check_comments: check.file_based_check_comments,
+      file_based_check_comments: check.file_based_check_comments
+        ? check.file_based_check_comments.map((c: any) =>
+            this.transformComment(c),
+          )
+        : check.file_based_check_comments,
       files: check.files,
     };
   }
@@ -506,7 +521,6 @@ export class FileBasedChecksService {
       fileId?: string;
       search?: string;
       isConfirmed?: boolean;
-      hasComments?: boolean;
       grouped?: boolean;
       page?: number;
       limit?: number;
@@ -547,14 +561,6 @@ export class FileBasedChecksService {
     }
     if (filters?.isConfirmed !== undefined) {
       where.is_confirmed = filters.isConfirmed;
-    }
-    // Reviewer comments are a relation, so "has a comment" has to be filtered
-    // here rather than client-side — this list is paginated, and a client-side
-    // filter would only ever see the current page.
-    if (filters?.hasComments !== undefined) {
-      where.file_based_check_comments = filters.hasComments
-        ? { some: {} }
-        : { none: {} };
     }
     if (filters?.search) {
       const term = filters.search;
@@ -856,7 +862,9 @@ export class FileBasedChecksService {
   async addCheckComment(checkId: string, userId: string, content: string) {
     const checkMeta = await this.prisma.file_based_qa_checks.findFirst({
       where: { id: checkId },
-      select: { file_based_check_runs: { select: { project_id: true } } },
+      select: {
+        file_based_check_runs: { select: { project_id: true, user_id: true } },
+      },
     });
     if (!checkMeta) throw new NotFoundException('Check not found');
     await assertProjectOwnership(
@@ -865,7 +873,12 @@ export class FileBasedChecksService {
       userId,
     );
 
-    return this.prisma.file_based_check_comments.create({
+    // Both read paths decrypt with the run owner's id, so the write has to use
+    // the same key. Encrypting with the commenter's id instead meant a comment
+    // left by anyone other than the owner could never be read back.
+    const ownerId = checkMeta.file_based_check_runs.user_id;
+
+    const created = await this.prisma.file_based_check_comments.create({
       data: encryptComment(
         {
           id: uuidv4(),
@@ -873,9 +886,13 @@ export class FileBasedChecksService {
           user_id: userId,
           content,
         },
-        userId,
+        ownerId,
       ),
     });
+
+    // create() echoes back what was written — i.e. the ciphertext — so the
+    // caller has to be handed the readable version.
+    return this.transformComment(decryptComment(created, ownerId));
   }
 
   /**
@@ -901,7 +918,9 @@ export class FileBasedChecksService {
       orderBy: { created_at: 'desc' },
     });
 
-    return comments.map((c) => decryptComment(c, ownerId));
+    return comments.map((c) =>
+      this.transformComment(decryptComment(c, ownerId)),
+    );
   }
 
   /**

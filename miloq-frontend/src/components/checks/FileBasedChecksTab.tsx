@@ -28,7 +28,6 @@ import {
 import { toast } from "sonner";
 import { FileBasedCheckModal } from "./FileBasedCheckModal";
 import FileBasedCheckDetailPanel from "./FileBasedCheckDetailPanel";
-import { CommentIndicator } from "../CommentIndicator";
 import { groupChecks, type CheckGroup } from "./groupChecks";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
@@ -172,9 +171,6 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
   const [confirmationFilter, setConfirmationFilter] = useState<
     "all" | "confirmed" | "unconfirmed"
   >("all");
-  const [commentFilter, setCommentFilter] = useState<
-    "all" | "with" | "without"
-  >("all");
   // The same error recurring across many segments is the common case, so
   // grouping is the default view; the flat list stays one toggle away.
   const [groupSimilar, setGroupSimilar] = useState(true);
@@ -194,7 +190,6 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
       selectedFileId,
       searchTerm,
       confirmationFilter,
-      commentFilter,
       groupSimilar,
       page,
     ],
@@ -205,7 +200,6 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
       selectedFileId,
       searchTerm,
       confirmationFilter,
-      commentFilter,
       groupSimilar,
       page,
     ],
@@ -247,12 +241,6 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
           confirmationFilter === "confirmed"
             ? true
             : confirmationFilter === "unconfirmed"
-              ? false
-              : undefined,
-        hasComments:
-          commentFilter === "with"
-            ? true
-            : commentFilter === "without"
               ? false
               : undefined,
         grouped: groupSimilar,
@@ -454,9 +442,6 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
           />
         </td>
         <td className="p-3 text-sm text-muted-foreground">
-          <CommentIndicator
-            count={check.file_based_check_comments?.length ?? 0}
-          />
           {check.segmentOrder}
         </td>
         <td className="p-3 text-sm break-words">
@@ -865,23 +850,6 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
                 <SelectItem value="all">All Checks</SelectItem>
                 <SelectItem value="confirmed">Confirmed</SelectItem>
                 <SelectItem value="unconfirmed">Unconfirmed</SelectItem>
-              </SelectContent>
-            </Select>
-
-            <Select
-              value={commentFilter}
-              onValueChange={(v) => {
-                setCommentFilter(v as "all" | "with" | "without");
-                resetPage();
-              }}
-            >
-              <SelectTrigger className="w-full sm:w-[180px]">
-                <SelectValue placeholder="All Comments" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Comments</SelectItem>
-                <SelectItem value="with">With comments</SelectItem>
-                <SelectItem value="without">Without comments</SelectItem>
               </SelectContent>
             </Select>
 

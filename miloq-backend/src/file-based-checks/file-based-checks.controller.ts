@@ -165,13 +165,6 @@ export class FileBasedChecksController {
     description: 'Filter by confirmation status',
   })
   @ApiQuery({
-    name: 'hasComments',
-    required: false,
-    enum: ['true', 'false'],
-    description:
-      'Filter by whether the check has reviewer comments (true = commented only)',
-  })
-  @ApiQuery({
     name: 'grouped',
     required: false,
     enum: ['true', 'false'],
@@ -202,7 +195,6 @@ export class FileBasedChecksController {
     @Query('fileId') fileId?: string,
     @Query('search') search?: string,
     @Query('isConfirmed') isConfirmedStr?: string,
-    @Query('hasComments') hasCommentsRaw?: string,
     @Query('grouped') groupedRaw?: string,
     @Query('page') pageStr?: string,
     @Query('limit') limitStr?: string,
@@ -211,12 +203,6 @@ export class FileBasedChecksController {
       isConfirmedStr === 'true'
         ? true
         : isConfirmedStr === 'false'
-          ? false
-          : undefined;
-    const hasComments =
-      hasCommentsRaw === 'true'
-        ? true
-        : hasCommentsRaw === 'false'
           ? false
           : undefined;
     const grouped =
@@ -235,7 +221,6 @@ export class FileBasedChecksController {
         fileId,
         search,
         isConfirmed,
-        hasComments,
         grouped,
         page,
         limit,
