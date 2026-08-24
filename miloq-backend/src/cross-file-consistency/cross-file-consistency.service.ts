@@ -120,7 +120,10 @@ export class CrossFileConsistencyService {
             })
           : null;
       const projectForLanguages = projectForLanguagesRow
-        ? (decryptProject(projectForLanguagesRow as any, '') as typeof projectForLanguagesRow)
+        ? (decryptProject(
+            projectForLanguagesRow as any,
+            '',
+          ) as typeof projectForLanguagesRow)
         : null;
 
       // Parse all source files (XLIFF or CSV)
@@ -172,11 +175,10 @@ export class CrossFileConsistencyService {
       // Parse term list if provided
       let termsList: TermListEntry[] = [];
       if (termListFile) {
-        const termListContent = await this.downloadFileContent(
-          termListFile.fileUrl,
+        termsList = await this.parseTermListFile(termListFile);
+        console.log(
+          `[Consistency] Loaded ${termsList.length} terms from ${termListFile.fileName}`,
         );
-        termsList =
-          this.fileValidationService.parseTermListToJSON(termListContent);
       }
 
       // Run the three types of consistency checks
@@ -228,18 +230,26 @@ export class CrossFileConsistencyService {
     xliffFilesData: XLIFFFileData[],
   ): CheckResult[] {
     const results: CheckResult[] = [];
-    const sourceTextMap = new Map<string, AffectedFileInfo[]>();
-
+    // Keyed by the lowercased source text; the original casing of the first
+    // occurrence is kept alongside so the reported sourceText is the actual
+    // source string (it must never be taken from a segment's targetText).
+    const sourceTextMap = new Map<
+      string,
+      { sourceText: string; occurrences: AffectedFileInfo[] }
+    >();
     // Build a map of source texts to their occurrences across files
     xliffFilesData.forEach((fileData) => {
       fileData.segments.forEach((segment) => {
         const sourceKey = segment.sourceText.toLowerCase().trim();
 
         if (!sourceTextMap.has(sourceKey)) {
-          sourceTextMap.set(sourceKey, []);
+          sourceTextMap.set(sourceKey, {
+            sourceText: segment.sourceText.trim(),
+            occurrences: [],
+          });
         }
 
-        sourceTextMap.get(sourceKey)!.push({
+        sourceTextMap.get(sourceKey)!.occurrences.push({
           fileId: fileData.fileId,
           fileName: fileData.fileName,
           segmentId: segment.segmentId,
@@ -250,7 +260,7 @@ export class CrossFileConsistencyService {
     });
 
     // Check for inconsistencies
-    sourceTextMap.forEach((occurrences, sourceKey) => {
+    sourceTextMap.forEach(({ sourceText, occurrences }) => {
       // Only check if this source text appears in multiple files
       const uniqueFileIds = new Set(occurrences.map((o) => o.fileId));
       if (uniqueFileIds.size < 2) {
@@ -275,8 +285,11 @@ export class CrossFileConsistencyService {
         results.push({
           checkType: CrossFileCheckType.CROSS_FILE_TARGET_INCONSISTENCY,
           severity: 'warning',
-          description: `The source text "${occurrences[0].targetText}" has ${uniqueTargets.size} different translations across ${uniqueFileIds.size} files: ${allVariants.join(', ')}`,
-          sourceText: occurrences[0].targetText, // Use original casing from first occurrence
+          description: `The source text "${sourceText}" has ${uniqueTargets.size} different translations across ${uniqueFileIds.size} files: ${allVariants.join(', ')}`,
+          sourceText,
+          // This issue is precisely that several targets exist, so record all
+          // of them rather than an arbitrary one.
+          targetText: allVariants.join(' | '),
           affectedFiles: occurrences,
           context: {
             allVariants,
@@ -408,7 +421,10 @@ export class CrossFileConsistencyService {
           checkType: CrossFileCheckType.CROSS_FILE_SOURCE_INCONSISTENCY,
           severity: 'info',
           description: `The target text "${targetText}" is used for ${uniqueSources.size} different source texts across ${uniqueFileIds.size} files: ${allVariants.join(', ')}`,
-          sourceText: allVariants[0], // Use first variant as primary source
+          // The issue is precisely that several sources share one target, so
+          // record all of them rather than an arbitrary one. Mirrors how the
+          // target-inconsistency check records all of its target variants.
+          sourceText: allVariants.join(' | '),
           targetText,
           affectedFiles: occurrences,
           context: {
@@ -483,6 +499,49 @@ export class CrossFileConsistencyService {
   private async downloadFileContent(fileUrl: string): Promise<string> {
     const buffer = await this.supabaseService.downloadFileAsBuffer(fileUrl);
     return buffer.toString('utf-8');
+  }
+
+  /**
+   * Parse an uploaded term list into source/target pairs.
+   *
+   * Term lists are stored in whatever format they were uploaded in, so an
+   * XLSX/XLS workbook must be converted to CSV before parsing — the same step
+   * QA analysis and rule-based checks already do. Reading a workbook's raw
+   * bytes as UTF-8 text yields binary garbage, which parsed to zero terms and
+   * silently skipped the term-violation check entirely.
+   *
+   * An unreadable term list is logged and treated as empty rather than failing
+   * the whole analysis, matching how the other checkers handle it — the
+   * cross-file target/source inconsistency results are still worth keeping.
+   */
+  private async parseTermListFile(termListFile: {
+    fileName: string;
+    fileUrl: string;
+  }): Promise<TermListEntry[]> {
+    const isSpreadsheet = /\.(xlsx|xls)$/i.test(termListFile.fileName);
+
+    if (isSpreadsheet) {
+      const buffer = await this.supabaseService.downloadFileAsBuffer(
+        termListFile.fileUrl,
+      );
+      const xlsxValidation =
+        this.fileValidationService.validateXLSXContent(buffer);
+
+      if (!xlsxValidation.isValid || !xlsxValidation.csvContent) {
+        console.error(
+          `[Consistency] Could not read term list "${termListFile.fileName}" — term violations will not be reported:`,
+          xlsxValidation.errors,
+        );
+        return [];
+      }
+
+      return this.fileValidationService.parseTermListToJSON(
+        xlsxValidation.csvContent,
+      );
+    }
+
+    const csvContent = await this.downloadFileContent(termListFile.fileUrl);
+    return this.fileValidationService.parseTermListToJSON(csvContent);
   }
 
   /**
@@ -672,6 +731,49 @@ export class CrossFileConsistencyService {
     });
 
     return decryptConsistencyCheck(updated, userId);
+  }
+
+  /**
+   * Confirm/unconfirm many checks at once.
+   *
+   * Mirrors the single-check isConfirmed path so a bulk-confirmed row is
+   * indistinguishable from an individually confirmed one: only isConfirmed
+   * and the reviewer stamp change, `status` is left alone. updateMany can't
+   * apply per-row conditions, so the reviewer stamp is always set to whoever
+   * performed this action (rather than preserving an earlier reviewer).
+   */
+  async bulkUpdateCheckConfirmation(
+    checkIds: string[],
+    userId: string,
+    isConfirmed: boolean,
+  ): Promise<{ count: number }> {
+    // updateMany bypasses the per-row lookup the single-check path relies on
+    // for authorisation, so ownership has to be asserted up front — otherwise
+    // any caller could confirm another user's checks by posting their ids.
+    const checks = await this.prisma.crossFileConsistencyCheck.findMany({
+      where: { id: { in: checkIds } },
+      select: {
+        consistencyAnalysis: { select: { projectId: true } },
+      },
+    });
+    const projectIds = [
+      ...new Set(checks.map((c) => c.consistencyAnalysis.projectId)),
+    ];
+    for (const projectId of projectIds) {
+      await assertProjectOwnership(this.prisma, projectId, userId);
+    }
+
+    const result = await this.prisma.crossFileConsistencyCheck.updateMany({
+      where: { id: { in: checkIds } },
+      data: {
+        isConfirmed,
+        reviewedById: userId,
+        reviewedAt: new Date(),
+        updatedAt: new Date(),
+      },
+    });
+
+    return { count: result.count };
   }
 
   /**

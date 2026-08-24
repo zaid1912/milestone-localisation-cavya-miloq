@@ -583,6 +583,24 @@ export interface QAAnalysisWithFiles extends QAAnalysis {
   };
 }
 
+export interface CostEstimateResponse {
+  fileId: string;
+  fileName: string;
+  /** False when the file predates segment stats, or the model has no price. */
+  estimable: boolean;
+  thresholdUSD: number;
+  exceedsThreshold: boolean;
+  totalSegments?: number;
+  aiSegments?: number;
+  batches?: number;
+  batchSize?: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  costUSD?: number;
+  lowUSD?: number;
+  highUSD?: number;
+}
+
 export interface StartQAAnalysisRequest {
   sourceFileId: string;
   termListFileId?: string;
@@ -858,6 +876,19 @@ export const qaAnalysisApi = {
   ): Promise<{ message: string }> => {
     const response = await api.delete<{ message: string }>(
       `/qa-analysis/comments/${commentId}`,
+    );
+    return response.data;
+  },
+
+  // Pre-flight cost estimate for a source file
+  estimateAnalysisCost: async (
+    projectId: string,
+    sourceFileId: string,
+    termListFileId?: string,
+  ): Promise<CostEstimateResponse> => {
+    const response = await api.get<CostEstimateResponse>(
+      `/qa-analysis/project/${projectId}/estimate`,
+      { params: { sourceFileId, termListFileId } },
     );
     return response.data;
   },
@@ -1372,6 +1403,7 @@ export const fileBasedChecksApi = {
       checkType?: string;
       search?: string;
       isConfirmed?: boolean;
+      grouped?: boolean;
       page?: number;
       limit?: number;
     },
@@ -1385,6 +1417,8 @@ export const fileBasedChecksApi = {
     if (filters?.search) params.append("search", filters.search);
     if (filters?.isConfirmed !== undefined)
       params.append("isConfirmed", String(filters.isConfirmed));
+    if (filters?.grouped !== undefined)
+      params.append("grouped", String(filters.grouped));
     if (filters?.page) params.append("page", String(filters.page));
     if (filters?.limit) params.append("limit", String(filters.limit));
 
@@ -1636,6 +1670,18 @@ export const consistencyAnalysisApi = {
     const response = await api.patch<CrossFileConsistencyCheck>(
       `/consistency-checks/${checkId}`,
       data,
+    );
+    return response.data;
+  },
+
+  // Bulk confirm/unconfirm checks
+  bulkUpdateCheckConfirmation: async (
+    checkIds: string[],
+    isConfirmed: boolean,
+  ): Promise<{ count: number }> => {
+    const response = await api.patch<{ count: number }>(
+      `/consistency-checks/bulk/confirm`,
+      { checkIds, isConfirmed },
     );
     return response.data;
   },

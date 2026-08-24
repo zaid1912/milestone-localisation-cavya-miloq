@@ -84,7 +84,10 @@ export class FileBasedChecksController {
     @Param('projectId') projectId: string,
     @Req() req: any,
   ) {
-    return this.fileBasedChecksService.getCheckRunsByProject(projectId, req.user.id);
+    return this.fileBasedChecksService.getCheckRunsByProject(
+      projectId,
+      req.user.id,
+    );
   }
 
   @Get('runs/:checkRunId')
@@ -105,7 +108,10 @@ export class FileBasedChecksController {
     status: 404,
     description: 'Check run not found',
   })
-  async getCheckRunById(@Param('checkRunId') checkRunId: string, @Req() req: any) {
+  async getCheckRunById(
+    @Param('checkRunId') checkRunId: string,
+    @Req() req: any,
+  ) {
     return this.fileBasedChecksService.getCheckRunById(checkRunId, req.user.id);
   }
 
@@ -159,6 +165,13 @@ export class FileBasedChecksController {
     description: 'Filter by confirmation status',
   })
   @ApiQuery({
+    name: 'grouped',
+    required: false,
+    enum: ['true', 'false'],
+    description:
+      'Order results so members of the same recurring error are contiguous within a page, allowing the client to group them',
+  })
+  @ApiQuery({
     name: 'page',
     required: false,
     description: 'Page number (default: 1)',
@@ -166,7 +179,7 @@ export class FileBasedChecksController {
   @ApiQuery({
     name: 'limit',
     required: false,
-    description: 'Items per page (default: 100, max: 500)',
+    description: 'Items per page (default: 100, max: 5000)',
   })
   @ApiResponse({
     status: 200,
@@ -182,6 +195,7 @@ export class FileBasedChecksController {
     @Query('fileId') fileId?: string,
     @Query('search') search?: string,
     @Query('isConfirmed') isConfirmedStr?: string,
+    @Query('grouped') groupedRaw?: string,
     @Query('page') pageStr?: string,
     @Query('limit') limitStr?: string,
   ) {
@@ -191,20 +205,27 @@ export class FileBasedChecksController {
         : isConfirmedStr === 'false'
           ? false
           : undefined;
+    const grouped =
+      groupedRaw === 'true' ? true : groupedRaw === 'false' ? false : undefined;
     const page = pageStr ? parseInt(pageStr, 10) : undefined;
     const limit = limitStr ? parseInt(limitStr, 10) : undefined;
 
-    return this.fileBasedChecksService.getChecksByRunId(checkRunId, req.user.id, {
-      category,
-      checkType,
-      severity,
-      status,
-      fileId,
-      search,
-      isConfirmed,
-      page,
-      limit,
-    });
+    return this.fileBasedChecksService.getChecksByRunId(
+      checkRunId,
+      req.user.id,
+      {
+        category,
+        checkType,
+        severity,
+        status,
+        fileId,
+        search,
+        isConfirmed,
+        grouped,
+        page,
+        limit,
+      },
+    );
   }
 
   @Get('runs/:checkRunId/stats')
@@ -222,7 +243,10 @@ export class FileBasedChecksController {
     status: 200,
     description: 'Statistics retrieved successfully',
   })
-  async getCheckStats(@Param('checkRunId') checkRunId: string, @Req() req: any) {
+  async getCheckStats(
+    @Param('checkRunId') checkRunId: string,
+    @Req() req: any,
+  ) {
     return this.fileBasedChecksService.getCheckStats(checkRunId, req.user.id);
   }
 

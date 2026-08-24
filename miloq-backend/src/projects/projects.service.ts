@@ -329,6 +329,18 @@ export class ProjectsService {
       },
     });
 
+    // Analyses whose model had no pricing row report totalCostUSD = null, and
+    // SUM skips nulls — so without this the total silently understates instead
+    // of showing that some cost is unknown.
+    const unpricedStats = await this.prisma.qAAnalysis.groupBy({
+      by: ['projectId'],
+      where: { pricingSource: 'missing' },
+      _count: { _all: true },
+    });
+    const unpricedMap = new Map(
+      unpricedStats.map((u) => [u.projectId, u._count._all]),
+    );
+
     // Aggregate style-guide auto-fill costs per project
     const allStyleGuideStats = await this.prisma.style_guide_analyses.groupBy({
       by: ['projectId'],
@@ -411,6 +423,8 @@ export class ProjectsService {
           files: filesByType,
           styleGuideCostUSD: styleGuideMap.get(project.id)?.costUSD || 0,
           styleGuideAutofills: styleGuideMap.get(project.id)?.calls || 0,
+          /** Analyses with no pricing row — their cost is excluded from totalCostUSD. */
+          unpricedAnalyses: unpricedMap.get(project.id) ?? 0,
         },
         deleted: false,
       };

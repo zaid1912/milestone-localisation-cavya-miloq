@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-unsafe-assignment */
 import {
   Injectable,
   BadRequestException,
@@ -10,6 +11,7 @@ import { SupabaseService } from '../supabase/supabase.service';
 import { AIService } from '../ai-processing/ai.service';
 import { FileValidationService } from './file-validation.service';
 import { UploadFileDto, XLIFFUploadResponseDto } from './dto/upload-file.dto';
+import { prefilterAndDedupeSegments } from '../ai-processing/segment-prefilter';
 import { FileType } from '@prisma/client';
 import { AIProvidersService } from '../ai-providers/ai-providers.service';
 import { AuthService } from '../auth/auth.service';
@@ -29,6 +31,47 @@ export class FilesService {
   ) {}
 
   // New method: Upload files only without triggering QA analysis
+  /**
+   * Segment statistics for pre-flight cost estimation, computed from the
+   * buffer that validation has already parsed. Stored on the File row so the
+   * estimate never has to re-download a large file from storage.
+   *
+   * aiSegmentCount runs the real prefilter, so duplicate-heavy files are
+   * estimated on the segments that actually reach the model.
+   */
+  private computeSegmentStats(
+    content: string,
+    isCsv: boolean,
+    sourceLanguage?: string,
+    targetLanguage?: string,
+  ): { segmentCount: number; aiSegmentCount: number; segmentChars: number } | null {
+    try {
+      const parsed = isCsv
+        ? this.fileValidationService.parseCSVForBilingual(
+            content,
+            sourceLanguage || '',
+            targetLanguage || '',
+          )
+        : this.fileValidationService.parseXLIFFContent(content);
+
+      const { uniqueForAI } = prefilterAndDedupeSegments(parsed.segments);
+      const segmentChars = uniqueForAI.reduce(
+        (sum, seg) =>
+          sum + (seg.sourceText?.length || 0) + (seg.targetText?.length || 0),
+        0,
+      );
+      return {
+        segmentCount: parsed.segments.length,
+        aiSegmentCount: uniqueForAI.length,
+        segmentChars,
+      };
+    } catch {
+      // Never fail an upload because the estimate could not be precomputed;
+      // the estimate endpoint falls back to parsing on demand.
+      return null;
+    }
+  }
+
   async uploadFilesOnly(
     xliffFile: Express.Multer.File | null,
     termListFile: Express.Multer.File | null,
@@ -52,13 +95,21 @@ export class FilesService {
     const projectRowUfo = await this.prisma.project.findFirstOrThrow({
       where: { id: uploadDto.projectId },
     });
-    const project = decryptProject(projectRowUfo, projectRowUfo.userId) as typeof projectRowUfo;
+    const project = decryptProject(
+      projectRowUfo,
+      projectRowUfo.userId,
+    ) as typeof projectRowUfo;
 
     await progressCallback(20);
 
     // Validate source file content (XLIFF or CSV)
     let sourceLanguage: string | undefined;
     let targetLanguage: string | undefined;
+    let segmentStats: {
+      segmentCount: number;
+      aiSegmentCount: number;
+      segmentChars: number;
+    } | null = null;
     const isCsvUpload = uploadDto.fileFormat === 'csv';
 
     if (xliffFile) {
@@ -82,6 +133,12 @@ export class FilesService {
 
         sourceLanguage = uploadDto.csvSourceLanguage;
         targetLanguage = uploadDto.csvTargetLanguage;
+        segmentStats = this.computeSegmentStats(
+          csvContent,
+          true,
+          sourceLanguage,
+          targetLanguage,
+        );
       } else {
         // XLIFF upload — language parsed from file (existing behavior)
         const xliffContent = xliffFile.buffer.toString('utf-8');
@@ -96,6 +153,7 @@ export class FilesService {
 
         sourceLanguage = xliffValidation.sourceLanguage;
         targetLanguage = xliffValidation.targetLanguage;
+        segmentStats = this.computeSegmentStats(xliffContent, false);
       }
     }
 
@@ -188,6 +246,9 @@ export class FilesService {
           fileUrl: xliffFileUrl,
           fileSize: xliffFile.size,
           mimeType: xliffFile.mimetype,
+          segmentCount: segmentStats?.segmentCount ?? null,
+          aiSegmentCount: segmentStats?.aiSegmentCount ?? null,
+          segmentChars: segmentStats?.segmentChars ?? null,
         },
       });
 
@@ -247,7 +308,10 @@ export class FilesService {
     const projectRowProg = await this.prisma.project.findFirstOrThrow({
       where: { id: uploadDto.projectId },
     });
-    const project = decryptProject(projectRowProg, projectRowProg.userId) as typeof projectRowProg;
+    const project = decryptProject(
+      projectRowProg,
+      projectRowProg.userId,
+    ) as typeof projectRowProg;
 
     await progressCallback(10);
 
@@ -484,9 +548,7 @@ export class FilesService {
           projectId: uploadDto.projectId,
           userId,
           aiProvider:
-            await this.aiProvidersService.resolveProviderLabel(
-              effectiveAIMode,
-            ),
+            await this.aiProvidersService.resolveProviderLabel(effectiveAIMode),
           projectInstructions: parsedProjectInstructions
             ? JSON.stringify(parsedProjectInstructions)
             : null,
@@ -506,6 +568,13 @@ export class FilesService {
           geminiOutputTokens:
             analysisResult.tokenUsage.gemini?.outputTokens || 0,
           totalCostUSD: analysisResult.tokenUsage.totalCostUSD,
+          modelName: analysisResult.tokenUsage.claude?.modelName ?? null,
+          cacheReadInputTokens:
+            analysisResult.tokenUsage.claude?.cacheReadInputTokens ?? 0,
+          cacheCreationInputTokens:
+            analysisResult.tokenUsage.claude?.cacheCreationInputTokens ?? 0,
+          pricingSource: analysisResult.tokenUsage.pricingSource,
+          costIsEstimate: true,
         } as any, // Temporary type assertion to bypass TypeScript error
       });
 
@@ -882,9 +951,7 @@ export class FilesService {
           projectId: uploadDto.projectId,
           userId,
           aiProvider:
-            await this.aiProvidersService.resolveProviderLabel(
-              effectiveAIMode,
-            ), // Actual AI mode used, expanded to the specific model when generic
+            await this.aiProvidersService.resolveProviderLabel(effectiveAIMode), // Actual AI mode used, expanded to the specific model when generic
           projectInstructions: parsedProjectInstructions
             ? JSON.stringify(parsedProjectInstructions)
             : null,
@@ -904,6 +971,13 @@ export class FilesService {
           geminiOutputTokens:
             analysisResult.tokenUsage.gemini?.outputTokens || 0,
           totalCostUSD: analysisResult.tokenUsage.totalCostUSD,
+          modelName: analysisResult.tokenUsage.claude?.modelName ?? null,
+          cacheReadInputTokens:
+            analysisResult.tokenUsage.claude?.cacheReadInputTokens ?? 0,
+          cacheCreationInputTokens:
+            analysisResult.tokenUsage.claude?.cacheCreationInputTokens ?? 0,
+          pricingSource: analysisResult.tokenUsage.pricingSource,
+          costIsEstimate: true,
         },
       });
 

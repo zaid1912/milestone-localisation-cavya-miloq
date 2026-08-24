@@ -27,7 +27,9 @@ export class ConsistencyChecker extends BaseChecker {
       const targets = sourceToTargets.get(sourceKey)!;
       const targetKey = segment.targetText.trim().toLowerCase();
 
-      const existing = targets.find((t) => t.target === targetKey);
+      const existing = targets.find(
+        (t) => t.target.toLowerCase() === targetKey,
+      );
       if (existing) {
         existing.segments.push(segment);
       } else {
@@ -43,7 +45,11 @@ export class ConsistencyChecker extends BaseChecker {
       if (targets.length > 1) {
         // Only report if there are at least 2 different translations
         const targetVariants = targets.map((t) => t.target).filter((t) => t);
-        const allAffectedSegments = targets.flatMap((t) => t.segments);
+        // Flattening groups the segments by variant, which reads as scrambled
+        // ("#1, #3, #5 ... #2, #4, ...") in the reported segment list.
+        const allAffectedSegments = targets
+          .flatMap((t) => t.segments)
+          .sort((a, b) => a.segmentOrder - b.segmentOrder);
 
         for (const targetInfo of targets) {
           for (const segment of targetInfo.segments) {

@@ -271,14 +271,50 @@ export class TextAnalyzer {
   /**
    * Check if text contains non-breaking spaces
    */
-  static findNonBreakingSpaces(text: string): Array<{ position: number }> {
+  static findNonBreakingSpaces(
+    text: string,
+    targetLanguage?: string,
+  ): Array<{ position: number }> {
     const nbspaces: Array<{ position: number }> = [];
+    // A non-breaking space is mandatory typography in several positions, so
+    // reporting those is noise rather than a finding — a French deliverable
+    // legitimately carries one in almost every segment.
+    const isFrench = targetLanguage?.toLowerCase().startsWith('fr');
+
+    // French requires a space before these, and it should be non-breaking so
+    // the mark cannot wrap onto its own line. Also inside guillemets.
+    const frenchRequiresSpaceBefore = [':', ';', '!', '?', '»'];
 
     for (let i = 0; i < text.length; i++) {
-      if (text.charCodeAt(i) === 160) {
-        // Non-breaking space
-        nbspaces.push({ position: i });
+      if (text.charCodeAt(i) !== 160) {
+        continue;
       }
+
+      const before = text[i - 1] ?? '';
+      const after = text[i + 1] ?? '';
+
+      if (isFrench) {
+        if (frenchRequiresSpaceBefore.includes(after)) {
+          continue;
+        }
+        if (before === '«') {
+          continue;
+        }
+      }
+
+      // Separating a value from its unit, and grouping thousands, is the SI
+      // recommendation and is correct in every target language.
+      const followsDigit = /[0-9]/.test(before);
+      const precedesUnitOrDigit = /[0-9\p{L}%°º˚′″]/u.test(after);
+      if (followsDigit && precedesUnitOrDigit) {
+        continue;
+      }
+      // "n° 1", "N° 1" — the ordinal indicator keeps its number attached.
+      if ((before === '°' || before === 'º') && /[0-9]/.test(after)) {
+        continue;
+      }
+
+      nbspaces.push({ position: i });
     }
 
     return nbspaces;

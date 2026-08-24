@@ -78,6 +78,11 @@ export function CrossFileConsistencyTab({
   const [selectedCheck, setSelectedCheck] =
     useState<CrossFileConsistencyCheck | null>(null);
   const [isDetailPanelOpen, setIsDetailPanelOpen] = useState(false);
+  // Bulk selection state
+  const [selectedCheckIds, setSelectedCheckIds] = useState<Set<string>>(
+    new Set(),
+  );
+  const [isBulkUpdating, setIsBulkUpdating] = useState(false);
 
   // Polling state for analysis status
   const [pollingAnalysisId, setPollingAnalysisId] = useState<string | null>(
@@ -135,6 +140,7 @@ export function CrossFileConsistencyTab({
   // Load checks when selected analysis changes
   useEffect(() => {
     if (selectedAnalysisId) {
+      setSelectedCheckIds(new Set());
       loadChecks(selectedAnalysisId);
     }
   }, [selectedAnalysisId]);
@@ -268,6 +274,12 @@ export function CrossFileConsistencyTab({
       await loadAnalyses(); // Refresh stats
     }
   };
+  const checkCountsByType = useMemo(() => {
+    return checks.reduce<Record<string, number>>((counts, check) => {
+      counts[check.checkType] = (counts[check.checkType] ?? 0) + 1;
+      return counts;
+    }, {});
+  }, [checks]);
 
   // Filter and search checks
   const filteredChecks = useMemo(() => {
@@ -310,6 +322,71 @@ export function CrossFileConsistencyTab({
 
     return result;
   }, [checks, selectedCheckType, selectedSeverity, filterType, searchTerm]);
+  // Keep the selection limited to rows that are actually visible, so changing a
+  // filter or the search term can never confirm a row the user can no longer see.
+  useEffect(() => {
+    setSelectedCheckIds((prev) => {
+      if (prev.size === 0) return prev;
+      const visibleIds = new Set(filteredChecks.map((c) => c.id));
+      const next = new Set(Array.from(prev).filter((id) => visibleIds.has(id)));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [filteredChecks]);
+
+  const allVisibleSelected =
+    filteredChecks.length > 0 &&
+    filteredChecks.every((check) => selectedCheckIds.has(check.id));
+
+  const toggleCheckSelection = (checkId: string) => {
+    setSelectedCheckIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(checkId)) {
+        next.delete(checkId);
+      } else {
+        next.add(checkId);
+      }
+      return next;
+    });
+  };
+
+  const handleSelectAllChecks = () => {
+    if (allVisibleSelected) {
+      setSelectedCheckIds(new Set());
+    } else {
+      setSelectedCheckIds(new Set(filteredChecks.map((check) => check.id)));
+    }
+  };
+
+  const handleBulkConfirm = async (isConfirmed: boolean) => {
+    if (selectedCheckIds.size === 0) return;
+
+    setIsBulkUpdating(true);
+    try {
+      const { count } =
+        await consistencyAnalysisApi.bulkUpdateCheckConfirmation(
+          Array.from(selectedCheckIds),
+          isConfirmed,
+        );
+
+      toast({
+        title: "Success",
+        description: `${count} issue(s) marked as ${
+          isConfirmed ? "confirmed" : "pending"
+        }`,
+      });
+
+      setSelectedCheckIds(new Set());
+      await handleCheckUpdate();
+    } catch (error) {
+      toast({
+        title: "Error",
+        description: `Failed to ${isConfirmed ? "confirm" : "unconfirm"} the selected issues`,
+        variant: "destructive",
+      });
+    } finally {
+      setIsBulkUpdating(false);
+    }
+  };
 
   const getSeverityIcon = (severity: Severity) => {
     switch (severity) {
@@ -525,6 +602,45 @@ export function CrossFileConsistencyTab({
           </CardHeader>
 
           <CardContent>
+            {/* Bulk Actions */}
+            {selectedCheckIds.size > 0 && (
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2 mb-4 p-3 bg-muted rounded-md">
+                <span className="text-sm font-medium">
+                  {selectedCheckIds.size} selected
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    size="sm"
+                    onClick={() => handleBulkConfirm(true)}
+                    disabled={isBulkUpdating}
+                  >
+                    {isBulkUpdating ? (
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    ) : (
+                      <CheckCircle className="mr-2 h-4 w-4" />
+                    )}
+                    Confirm
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => handleBulkConfirm(false)}
+                    disabled={isBulkUpdating}
+                  >
+                    <AlertCircle className="mr-2 h-4 w-4" />
+                    Unconfirm
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setSelectedCheckIds(new Set())}
+                    disabled={isBulkUpdating}
+                  >
+                    Clear
+                  </Button>
+                </div>
+              </div>
+            )}
             {/* Filters and Search */}
             <div className="flex flex-col sm:flex-row gap-4 mb-4">
               {/* Search */}
@@ -541,26 +657,24 @@ export function CrossFileConsistencyTab({
               </div>
 
               {/* Check Type Filter */}
-              {/* <Select
+              <Select
                 value={selectedCheckType}
                 onValueChange={setSelectedCheckType}
               >
-                <SelectTrigger className="w-full sm:w-[200px]">
+                <SelectTrigger className="w-full sm:w-[240px]">
                   <SelectValue placeholder="Check Type" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">All Types</SelectItem>
-                  <SelectItem value="cross_file_target_inconsistency">
-                    Target Inconsistency
-                  </SelectItem>
-                  <SelectItem value="terms_list_violation">
-                    Terms List Violation
-                  </SelectItem>
-                  <SelectItem value="cross_file_source_inconsistency">
-                    Source Inconsistency
-                  </SelectItem>
+                  <SelectItem value="all">All Types ({checks.length})</SelectItem>
+                  {(
+                    Object.keys(checkTypeLabels) as CrossFileCheckType[]
+                  ).map((type) => (
+                    <SelectItem key={type} value={type}>
+                      {checkTypeLabels[type]} ({checkCountsByType[type] ?? 0})
+                    </SelectItem>
+                  ))}
                 </SelectContent>
-              </Select> */}
+              </Select>
 
               {/* Status Filter */}
               <Select
@@ -606,6 +720,13 @@ export function CrossFileConsistencyTab({
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b bg-muted/50">
+                      <th className="p-2 text-left w-10">
+                        <Checkbox
+                          checked={allVisibleSelected}
+                          onCheckedChange={handleSelectAllChecks}
+                          aria-label="Select all issues"
+                        />
+                      </th>
                       <th className="p-2 text-left w-32">Type</th>
                       <th className="p-2 text-left">Source Text</th>
                       <th className="p-2 text-left">Issue Details</th>
@@ -620,6 +741,18 @@ export function CrossFileConsistencyTab({
                         className="border-b hover:bg-muted/50 cursor-pointer"
                         onClick={() => handleRowClick(check)}
                       >
+                        <td
+                          className="p-2"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <Checkbox
+                            checked={selectedCheckIds.has(check.id)}
+                            onCheckedChange={() =>
+                              toggleCheckSelection(check.id)
+                            }
+                            aria-label="Select issue"
+                          />
+                        </td>
                         <td className="p-2">
                           <Badge
                             variant="outline"

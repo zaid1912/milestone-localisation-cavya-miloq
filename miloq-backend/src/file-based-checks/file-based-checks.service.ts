@@ -34,6 +34,19 @@ import {
   decryptProject,
 } from '../common/crypto/crypto-records';
 
+/** Page size used when a caller does not ask for one. */
+export const DEFAULT_CHECKS_PAGE_SIZE = 100;
+
+/**
+ * Upper bound on an explicitly requested page size.
+ *
+ * The Excel export asks for everything in one request, so this ceiling is what
+ * decides whether a report is complete. It was 500, which silently truncated
+ * every export of a run with more findings than that — the caller asked for
+ * 10000 and got 500 back with no error.
+ */
+export const MAX_CHECKS_PAGE_SIZE = 5000;
+
 @Injectable()
 export class FileBasedChecksService {
   constructor(
@@ -133,7 +146,10 @@ export class FileBasedChecksService {
             })
           : null;
       const projectForLanguages = projectForLanguagesRow
-        ? (decryptProject(projectForLanguagesRow as any, '') as typeof projectForLanguagesRow)
+        ? (decryptProject(
+            projectForLanguagesRow as any,
+            '',
+          ) as typeof projectForLanguagesRow)
         : null;
 
       let termList: Array<{ source: string; target: string }> | null = null;
@@ -394,6 +410,17 @@ export class FileBasedChecksService {
     };
   }
 
+  private transformComment(comment: any) {
+    return {
+      id: comment.id,
+      checkId: comment.check_id,
+      userId: comment.user_id,
+      content: comment.content,
+      createdAt: comment.created_at,
+      updatedAt: comment.updated_at,
+    };
+  }
+
   /**
    * Transform snake_case to camelCase for checks
    */
@@ -420,7 +447,11 @@ export class FileBasedChecksService {
       reviewedAt: check.reviewed_at,
       createdAt: check.created_at,
       updatedAt: check.updated_at,
-      file_based_check_comments: check.file_based_check_comments,
+      file_based_check_comments: check.file_based_check_comments
+        ? check.file_based_check_comments.map((c: any) =>
+            this.transformComment(c),
+          )
+        : check.file_based_check_comments,
       files: check.files,
     };
   }
@@ -490,6 +521,7 @@ export class FileBasedChecksService {
       fileId?: string;
       search?: string;
       isConfirmed?: boolean;
+      grouped?: boolean;
       page?: number;
       limit?: number;
     },
@@ -505,7 +537,9 @@ export class FileBasedChecksService {
 
     const page = filters?.page && filters.page > 0 ? filters.page : 1;
     const limit =
-      filters?.limit && filters.limit > 0 ? Math.min(filters.limit, 500) : 100;
+      filters?.limit && filters.limit > 0
+        ? Math.min(filters.limit, MAX_CHECKS_PAGE_SIZE)
+        : DEFAULT_CHECKS_PAGE_SIZE;
     const skip = (page - 1) * limit;
 
     const where: any = { check_run_id: checkRunId };
@@ -551,7 +585,20 @@ export class FileBasedChecksService {
             },
           },
         },
-        orderBy: [{ files: { fileName: 'asc' } }, { segment_order: 'asc' }],
+        // Grouping is assembled client-side from consecutive rows, and this
+        // list is paginated, so every member of a group has to land together
+        // inside one page. Ordering by the group key components first
+        // guarantees contiguity; without it a group would be split across
+        // page boundaries and could not be reassembled.
+        orderBy: filters?.grouped
+          ? [
+              { check_type: 'asc' },
+              { expected_value: 'asc' },
+              { description: 'asc' },
+              { files: { fileName: 'asc' } },
+              { segment_order: 'asc' },
+            ]
+          : [{ files: { fileName: 'asc' } }, { segment_order: 'asc' }],
         skip,
         take: limit,
       }),
@@ -561,9 +608,10 @@ export class FileBasedChecksService {
     const decryptedChecks = checks.map((check) => {
       const decrypted = decryptFileBasedCheck(check, ownerId);
       if (decrypted.file_based_check_comments) {
-        decrypted.file_based_check_comments = decrypted.file_based_check_comments.map(
-          (c: any) => decryptComment(c, ownerId),
-        );
+        decrypted.file_based_check_comments =
+          decrypted.file_based_check_comments.map((c: any) =>
+            decryptComment(c, ownerId),
+          );
       }
       return this.transformCheck(decrypted);
     });
@@ -580,7 +628,10 @@ export class FileBasedChecksService {
   /**
    * Get check statistics for a check run
    */
-  async getCheckStats(checkRunId: string, userId: string): Promise<FileBasedCheckStatsDto> {
+  async getCheckStats(
+    checkRunId: string,
+    userId: string,
+  ): Promise<FileBasedCheckStatsDto> {
     const run = await this.prisma.file_based_check_runs.findFirst({
       where: { id: checkRunId },
       select: { project_id: true },
@@ -659,7 +710,9 @@ export class FileBasedChecksService {
   async getCheckById(checkId: string, userId: string) {
     const checkMeta = await this.prisma.file_based_qa_checks.findFirst({
       where: { id: checkId },
-      select: { file_based_check_runs: { select: { project_id: true, user_id: true } } },
+      select: {
+        file_based_check_runs: { select: { project_id: true, user_id: true } },
+      },
     });
     if (!checkMeta) throw new NotFoundException('Check not found');
     await assertProjectOwnership(
@@ -690,9 +743,10 @@ export class FileBasedChecksService {
 
     const decrypted = decryptFileBasedCheck(check, ownerId);
     if (decrypted.file_based_check_comments) {
-      decrypted.file_based_check_comments = decrypted.file_based_check_comments.map(
-        (c: any) => decryptComment(c, ownerId),
-      );
+      decrypted.file_based_check_comments =
+        decrypted.file_based_check_comments.map((c: any) =>
+          decryptComment(c, ownerId),
+        );
     }
 
     return this.transformCheck(decrypted);
@@ -808,7 +862,9 @@ export class FileBasedChecksService {
   async addCheckComment(checkId: string, userId: string, content: string) {
     const checkMeta = await this.prisma.file_based_qa_checks.findFirst({
       where: { id: checkId },
-      select: { file_based_check_runs: { select: { project_id: true } } },
+      select: {
+        file_based_check_runs: { select: { project_id: true, user_id: true } },
+      },
     });
     if (!checkMeta) throw new NotFoundException('Check not found');
     await assertProjectOwnership(
@@ -817,7 +873,12 @@ export class FileBasedChecksService {
       userId,
     );
 
-    return this.prisma.file_based_check_comments.create({
+    // Both read paths decrypt with the run owner's id, so the write has to use
+    // the same key. Encrypting with the commenter's id instead meant a comment
+    // left by anyone other than the owner could never be read back.
+    const ownerId = checkMeta.file_based_check_runs.user_id;
+
+    const created = await this.prisma.file_based_check_comments.create({
       data: encryptComment(
         {
           id: uuidv4(),
@@ -825,9 +886,13 @@ export class FileBasedChecksService {
           user_id: userId,
           content,
         },
-        userId,
+        ownerId,
       ),
     });
+
+    // create() echoes back what was written — i.e. the ciphertext — so the
+    // caller has to be handed the readable version.
+    return this.transformComment(decryptComment(created, ownerId));
   }
 
   /**
@@ -836,7 +901,9 @@ export class FileBasedChecksService {
   async getCheckComments(checkId: string, userId: string) {
     const checkMeta = await this.prisma.file_based_qa_checks.findFirst({
       where: { id: checkId },
-      select: { file_based_check_runs: { select: { project_id: true, user_id: true } } },
+      select: {
+        file_based_check_runs: { select: { project_id: true, user_id: true } },
+      },
     });
     if (!checkMeta) throw new NotFoundException('Check not found');
     await assertProjectOwnership(
@@ -851,7 +918,9 @@ export class FileBasedChecksService {
       orderBy: { created_at: 'desc' },
     });
 
-    return comments.map((c) => decryptComment(c, ownerId));
+    return comments.map((c) =>
+      this.transformComment(decryptComment(c, ownerId)),
+    );
   }
 
   /**
