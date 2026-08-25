@@ -411,14 +411,8 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
     );
   };
 
-  /**
-   * One check as a table row, shared by the grouped and flat views so the two
-   * cannot drift apart.
-   *
-   * `hideDescription` blanks the Description cell for rows sitting under a
-   * group header, which already states it.
-   */
-  const renderCheckRow = (check: FileBasedQACheck, hideDescription: boolean) => {
+ 
+  const renderCheckRow = (check: FileBasedQACheck) => {
     const isSelected = selectedCheckIds.includes(check.id);
     return (
       <tr
@@ -456,7 +450,7 @@ export function FileBasedChecksTab({ projectId }: FileBasedChecksTabProps) {
         <td className="p-3 text-sm break-words">{check.sourceText}</td>
         <td className="p-3 text-sm break-words">{check.targetText}</td>
         <td className="p-3 text-sm text-muted-foreground break-words">
-          {hideDescription ? "" : check.description}
+          {check.description}
         </td>
         <td className="p-3" onClick={(e) => e.stopPropagation()}>
           <button
