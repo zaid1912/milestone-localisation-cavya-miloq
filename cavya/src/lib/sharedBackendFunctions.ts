@@ -285,7 +285,10 @@ export async function generateGeminiCompletion(
   temperature: number = 0.2,
   isDocument: boolean = false,
 ) {
-  console.log("TEMPERATURE", temperature);
+  // `temperature` is accepted for call-site compatibility but NOT forwarded:
+  // Gemini 3.6+ ignores custom sampling params and upcoming models reject
+  // temperature/topP/topK with 400 INVALID_ARGUMENT.
+  console.log("TEMPERATURE (ignored for Gemini)", temperature);
 
   const resolvedModelName = await resolveGeminiModel(modelName);
 
@@ -293,7 +296,6 @@ export async function generateGeminiCompletion(
     model: resolvedModelName,
     generationConfig: {
       maxOutputTokens: maxTokens,
-      temperature,
     },
     systemInstruction: systemPrompt,
   });
@@ -565,6 +567,8 @@ export async function generateGeminiCompletionForMultipleFiles(
   systemPrompt: string,
   userPrompt: string,
   maxTokens: number = 4000,
+  // Not forwarded to Gemini — see generateGeminiCompletion.
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   temperature: number = 0.2,
 ) {
   const resolvedModelName = await resolveGeminiModel(modelName);
@@ -573,7 +577,6 @@ export async function generateGeminiCompletionForMultipleFiles(
     model: resolvedModelName,
     generationConfig: {
       maxOutputTokens: maxTokens,
-      temperature,
     },
     systemInstruction: systemPrompt,
   });
