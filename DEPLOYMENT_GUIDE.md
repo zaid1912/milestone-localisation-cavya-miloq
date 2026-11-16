@@ -65,12 +65,12 @@
 ```bash
 # ===== CORE AUTHENTICATION (Cavya's Supabase) =====
 NEXT_PUBLIC_SUPABASE_URL=https://iogrexubiooacjjjsyfo.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
-NEXT_PUBLIC_SUPABASE_SERVICE_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+NEXT_PUBLIC_SUPABASE_ANON_KEY=<your-key-here>
+SUPABASE_SERVICE_ROLE_KEY=<your-key-here>
 
 # ===== AI API KEYS =====
 ANTHROPIC_API_KEY=sk-ant-api03-xxx
-NEXT_PUBLIC_OPENAI_API_KEY=sk-proj-xxx
+OPENAI_API_KEY=sk-proj-xxx
 GEMINI_API_KEY=AIzaSyDxxx
 
 # ===== STRIPE (PAYMENTS) =====
@@ -105,15 +105,15 @@ JWT_EXPIRES_IN="7d"
 
 # ===== SUPABASE FILE STORAGE (Miloq's Supabase) =====
 SUPABASE_URL=https://zihbardprhkoylkdxgob.supabase.co
-SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
-SUPABASE_SERVICE_ROLE_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+SUPABASE_ANON_KEY=<your-key-here>
+SUPABASE_SERVICE_ROLE_KEY=<your-key-here>
 SUPABASE_BUCKET_NAME=miloq-backend
 
 # ===== CAVYA SUPABASE (For authentication & credits) =====
 # CRITICAL: These must match Cavya's Supabase credentials
 SUPABASE_AUTH_URL=https://iogrexubiooacjjjsyfo.supabase.co
-SUPABASE_AUTH_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
-SUPABASE_AUTH_SERVICE_ROLE_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+SUPABASE_AUTH_ANON_KEY=<your-key-here>
+SUPABASE_AUTH_SERVICE_ROLE_KEY=<your-key-here>
 
 # ===== AI API KEYS =====
 CLAUDE_API_KEY=sk-ant-api03-xxx
@@ -145,7 +145,7 @@ VITE_API_BASE_URL=https://your-miloq-backend.up.railway.app
 # ===== SUPABASE FILE STORAGE (Miloq's Supabase) =====
 # Used for file uploads only
 VITE_SUPABASE_URL=https://zihbardprhkoylkdxgob.supabase.co
-VITE_SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+VITE_SUPABASE_ANON_KEY=<your-key-here>
 ```
 
 ---
@@ -285,7 +285,7 @@ miloq-frontend
 ```bash
 VITE_API_BASE_URL=https://your-miloq-backend.up.railway.app
 VITE_SUPABASE_URL=https://zihbardprhkoylkdxgob.supabase.co
-VITE_SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+VITE_SUPABASE_ANON_KEY=<your-key-here>
 PORT=8080
 ```
 
@@ -345,12 +345,12 @@ In Vercel project settings → **Environment Variables**, add:
 ```bash
 # Supabase Auth (Cavya's Supabase)
 NEXT_PUBLIC_SUPABASE_URL=https://iogrexubiooacjjjsyfo.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
-NEXT_PUBLIC_SUPABASE_SERVICE_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+NEXT_PUBLIC_SUPABASE_ANON_KEY=<your-key-here>
+SUPABASE_SERVICE_ROLE_KEY=<your-key-here>
 
 # AI API Keys
 ANTHROPIC_API_KEY=sk-ant-api03-xxx
-NEXT_PUBLIC_OPENAI_API_KEY=sk-proj-xxx
+OPENAI_API_KEY=sk-proj-xxx
 GEMINI_API_KEY=AIzaSyDxxx
 
 # Stripe
@@ -604,7 +604,7 @@ Miloq Backend (Railway):  https://your-miloq-backend.up.railway.app
 Before going live:
 
 - [ ] All API keys are stored as environment variables (not in code)
-- [ ] `NEXT_PUBLIC_SUPABASE_SERVICE_KEY` is NOT exposed to client (only server-side)
+- [ ] `SUPABASE_SERVICE_ROLE_KEY` is NOT exposed to client (only server-side)
 - [ ] Stripe webhook secret is configured correctly
 - [ ] Supabase RLS (Row Level Security) policies are enabled
 - [ ] CORS is configured to only allow your domains

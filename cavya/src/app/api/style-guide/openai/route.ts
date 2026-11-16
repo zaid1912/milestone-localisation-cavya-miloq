@@ -15,7 +15,7 @@ import { createReadStream } from "fs";
 import path from "path";
 import axios from "axios";
 import { encryptGlossaryOrStyleguide } from "@/utils/encryption";
-const openai = new OpenAI({ apiKey: process.env.NEXT_PUBLIC_OPENAI_API_KEY });
+const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
 async function saveStyleGuideToDB(
   supabase: SupabaseClient,

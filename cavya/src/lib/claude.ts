@@ -1,8 +1,9 @@
+import "server-only";
 /*
 /!*import Anthropic from '@anthropic-ai/sdk';
 
 const anthropic = new Anthropic({
-  apiKey: process.env.NEXT_PUBLIC_ANTHROPIC_API_KEY,
+  apiKey: process.env.ANTHROPIC_API_KEY,
 });*!/
 
 export async function generateStyleGuide(content: string, params: any) {

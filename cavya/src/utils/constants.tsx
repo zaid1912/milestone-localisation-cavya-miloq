@@ -9,7 +9,8 @@ import { xml2js } from "xml-js";
 import Papa from "papaparse";
 import * as XLSX from "xlsx";
 import { toast } from "sonner";
-import { SupabaseClient } from "@supabase/supabase-js";
+import { createClient as createBrowserSupabaseClient } from "@/utils/supabase/client";
+import { createSignedFileUpload } from "@/lib/actions/storage-actions";
 
 export const INPUT_TOKEN_COST = 0.003;
 export const OUTPUT_TOKEN_COST = 0.03;
@@ -53,37 +54,27 @@ export const fileSizeinMB = 30;
 export const MAX_FILE_SIZE = fileSizeinMB * 1024 * 1024; // 30MB
 
 export const uploadFileToStorage = async (
-  supabase: SupabaseClient,
   file: File,
-  userId: string,
-  folder: string,
+  folder: "style-guides" | "glossary" | "analyser",
 ): Promise<string> => {
   try {
-    const fileExt = file.name.split(".").pop();
-    const fileName = `${userId}-${Date.now()}.${fileExt}`;
-    const filePath = `${folder}/${fileName}`;
+    // The server issues a one-time signed upload URL so the Supabase
+    // service-role key never reaches the browser.
+    const { path, token, publicUrl } = await createSignedFileUpload(
+      folder,
+      file.name,
+    );
 
-    // Upload file
-    const { error } = await supabase.storage
-      .from("pdf-uploads") // Your bucket name
-      .upload(filePath, file);
+    const { error } = await createBrowserSupabaseClient()
+      .storage.from("pdf-uploads")
+      .uploadToSignedUrl(path, token, file);
 
     if (error) {
       console.error("Error uploading file:", error);
       throw new Error(`Failed to upload file: ${error.message}`);
     }
 
-    // Get the public URL for the uploaded file
-    try {
-      const {
-        data: { publicUrl },
-      } = supabase.storage.from("pdf-uploads").getPublicUrl(filePath);
-
-      return publicUrl;
-    } catch (urlError) {
-      console.error("Error getting public URL:", urlError);
-      throw new Error("Failed to get public URL for uploaded file");
-    }
+    return publicUrl;
   } catch (error) {
     console.error("Error in uploadFileToStorage:", error);
     throw error instanceof Error

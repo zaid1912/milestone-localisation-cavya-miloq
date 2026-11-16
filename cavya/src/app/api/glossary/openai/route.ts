@@ -14,7 +14,7 @@ import path from "path";
 import axios from "axios";
 import { createClient } from "@/utils/supabase/server";
 import { encryptGlossaryOrStyleguide } from "@/utils/encryption";
-const openai = new OpenAI({ apiKey: process.env.NEXT_PUBLIC_OPENAI_API_KEY });
+const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
 export async function POST(request: NextRequest) {
   const startTime = Date.now();
