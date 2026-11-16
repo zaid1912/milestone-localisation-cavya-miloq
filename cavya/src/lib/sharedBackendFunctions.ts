@@ -1,3 +1,4 @@
+import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import { SupabaseClient } from "@supabase/supabase-js";
 import filterDocTypesFromPrompt from "./glossary/filterDocTypesFromPrompt";
@@ -16,7 +17,7 @@ const { GoogleGenerativeAI } = require("@google/generative-ai");
 const MODEL = await getActiveModel();
 
 const anthropic = new Anthropic({
-  apiKey: process.env.NEXT_PUBLIC_ANTHROPIC_API_KEY!,
+  apiKey: process.env.ANTHROPIC_API_KEY!,
 });
 
 export async function fetchPromptFromDB(
@@ -886,7 +887,7 @@ export async function updateGlossaryAssistant(
   instructions: string,
   model: string,
 ) {
-  const openai = new OpenAI({ apiKey: process.env.NEXT_PUBLIC_OPENAI_API_KEY });
+  const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
   // Step 1: Find and delete the existing assistant
   const { data: assistantData, error: assistantError } = await supabase
@@ -999,7 +1000,7 @@ export async function updateStyleGuideAssistant(
   instructions: string,
   model: string,
 ) {
-  const openai = new OpenAI({ apiKey: process.env.NEXT_PUBLIC_OPENAI_API_KEY });
+  const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
   customLog("🔄 Updating style guide assistant");
 
   // Step 1: Find and delete the existing assistant
@@ -1106,7 +1107,7 @@ export async function updateStyleGuideAssistant(
   }
 }
 export async function deleteStyleGuideAssistant(supabase: SupabaseClient) {
-  const openai = new OpenAI({ apiKey: process.env.NEXT_PUBLIC_OPENAI_API_KEY });
+  const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
   customLog("🗑️ Deleting existing style guide assistant");
 
   // Find the existing assistant

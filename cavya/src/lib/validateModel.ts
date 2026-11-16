@@ -1,10 +1,11 @@
+import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { GoogleGenerativeAI } = require("@google/generative-ai");
 import { ANTHROPIC_PROVIDER_ID, GEMINI_PROVIDER_ID } from "@/utils/modelLoader";
 
 const anthropic = new Anthropic({
-  apiKey: process.env.NEXT_PUBLIC_ANTHROPIC_API_KEY!,
+  apiKey: process.env.ANTHROPIC_API_KEY!,
 });
 
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY!);

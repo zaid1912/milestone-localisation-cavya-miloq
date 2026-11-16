@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useBeforeUnloadWarning } from "@/hooks/useBeforeUnloadWarning";
-import { createAdminClient } from "@/utils/supabase/admin";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import Markdown from "react-markdown";
@@ -119,12 +118,7 @@ const AnalyserForm = () => {
             return;
           }
         }
-        const fileUrl = await uploadFileToStorage(
-          await createAdminClient(),
-          file,
-          user!.id,
-          "analyser"
-        );
+        const fileUrl = await uploadFileToStorage(file, "analyser");
         fileUrls.push(fileUrl);
         types.push(file.type);
         names.push(file.name);

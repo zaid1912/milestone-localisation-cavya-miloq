@@ -28,7 +28,6 @@ import { useCredits } from "@/contexts/CreditsContext"; // Import the credits co
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Textarea } from "../ui/textarea";
-import { createAdminClient } from "@/utils/supabase/admin";
 import { MultiSelect } from "../shared/MultiSelect";
 import MultiFileUpload from "../shared/MultiFileUpload";
 import { getActiveModel } from "@/utils/modelLoader";
@@ -145,7 +144,6 @@ const GlossaryForm = () => {
       abortControllerRef.current = new AbortController();
       const { signal } = abortControllerRef.current;
 
-      const client = createAdminClient();
 
       const contents: string[] = [];
       const fileUrls: string[] = [];
@@ -167,12 +165,7 @@ const GlossaryForm = () => {
           }
         }
 
-        const fileUrl = await uploadFileToStorage(
-          client,
-          file,
-          user!.id,
-          "glossary"
-        );
+        const fileUrl = await uploadFileToStorage(file, "glossary");
         fileUrls.push(fileUrl);
         types.push(file.type);
         names.push(file.name);
